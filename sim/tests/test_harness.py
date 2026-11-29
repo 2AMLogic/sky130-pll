@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -87,6 +89,36 @@ class BuildMatrixTests(unittest.TestCase):
         )
         self.assertEqual(len(points), 1)
         self.assertEqual(points[0].corner_id, "tt_27c_1.80v")
+
+
+class NetlistSchematicKltTests(unittest.TestCase):
+    """`klt netlist` runs the binary `klt_submit.klt_command` selects: an
+    explicit `SKY130_PLL_KLT`, else the bare `klt` for PATH to resolve -- the
+    selection `klt sim` and `klt artifact put` already use (issue #617)."""
+
+    def netlisted_with(self, env) -> str:
+        """The binary `netlist_schematic` invoked under `env` (PATH holds no klt)."""
+        seen = {}
+
+        def run(cmd, **kw):
+            seen["klt"] = cmd[0]
+            Path(cmd[cmd.index("-o") + 1]).write_text("* netlist\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(runner.subprocess, "run", run):
+            runner.netlist_schematic(make_resolved_pdk(), Path(td) / "xschemrc",
+                                     Path(td) / "tb.sch", Path(td) / "out", Path(td))
+        return seen["klt"]
+
+    def test_env_klt_is_used(self):
+        self.assertEqual(
+            self.netlisted_with({"PATH": "/nonexistent", "SKY130_PLL_KLT": "env/klt"}),
+            "env/klt")
+
+    def test_defaults_to_klt_on_path(self):
+        self.assertEqual(self.netlisted_with({"PATH": "/nonexistent"}), "klt")
 
 
 class PatchNetlistTests(unittest.TestCase):

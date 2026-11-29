@@ -29,6 +29,12 @@ optionally ``KLT_ARTIFACT_REPO``), read by ``klt`` itself. This module never
 puts the broker URL in argv, a record or a message, and holds no credential:
 the broker identifies callers by network identity.
 
+The ``klt`` binary is the one the caller names (``klt=``), else
+``SKY130_PLL_KLT``, else ``klt`` from ``PATH`` -- the selection every harness
+``klt`` caller shares (:func:`klt_submit.klt_command`). The preflight and the
+puts that follow it run that same binary, so a manifest's ``producer`` is the
+``klt`` the flow declared.
+
 Stdlib only. The schema a manifest must pass before it is installed is the
 CI checker's (:func:`scripts.check_artifact_manifests.manifest_problems`), so
 a manifest this writer installs can never be one CI rejects; the git-tree and
@@ -48,6 +54,8 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from .klt_submit import klt_command
 
 # scripts/check_artifact_manifests.py lives at the repo root (shared with CI),
 # not under sim/, so it is reached the same way report.py imports
@@ -156,13 +164,16 @@ def probe_broker(base: str, repo: str, timeout: float = PROBE_TIMEOUT_S) -> None
                      f"{': ' + err if isinstance(err, str) else ''})")
 
 
-def preflight(repo_root: Path, *, klt: str = "klt", env=None,
+def preflight(repo_root: Path, *, klt: str | None = None, env=None,
               which=shutil.which, run=subprocess.run, probe=probe_broker) -> None:
-    """Raise :class:`StoreError` unless an evidence run could be stored."""
+    """Raise :class:`StoreError` unless an evidence run could be stored.
+    ``klt`` names the binary (None: ``SKY130_PLL_KLT``, then ``klt`` from
+    ``PATH``); the puts that follow must run the same one."""
     env = os.environ if env is None else env
     base = env.get(ENV_BROKER)
     if not base:
         raise StoreError(f"no artifact broker configured (${ENV_BROKER} is unset)")
+    klt = klt_command(klt, environ=env)
     exe = which(klt)
     if exe is None:
         raise StoreError(f"`{klt}` is not on PATH")
@@ -194,7 +205,7 @@ def _klt_error(stderr: str) -> str:
         return lines[-1][:300] if lines else "no diagnostic"
 
 def put_files(files: list[tuple[Path, str]], repo_root: Path, *,
-              klt: str = "klt", run=subprocess.run) -> tuple[dict, list[str]]:
+              klt: str | None = None, run=subprocess.run) -> tuple[dict, list[str]]:
     """Store every ``(path, name)`` and return ``(manifest, empty_names)``.
 
     One ``klt artifact put --name NAME`` per file, merged into a manifest in a
@@ -205,7 +216,9 @@ def put_files(files: list[tuple[Path, str]], repo_root: Path, *,
     (:func:`scripts.check_artifact_manifests.manifest_problems`) and every
     fresh upload is cross-checked against a local re-hash of its file. Any
     failure raises :class:`StoreError`; the manifest is then discarded.
+    ``klt`` is the binary (None: ``SKY130_PLL_KLT``, then ``klt`` from ``PATH``).
     """
+    klt = klt_command(klt)
     names = [n for _, n in files]
     if len(set(names)) != len(names):
         raise StoreError("two staged files map to the same evidence name")
@@ -396,7 +409,7 @@ def summary_section(manifest_rel: str, manifest: dict, empty: list[str]) -> str:
 
 def store_files(files: list[tuple[Path, str]], *, repo_root: Path, bench: str,
                 rid: str, summary_text: str, summary_path: Path,
-                put=None) -> Path:
+                put=None, klt: str | None = None) -> Path:
     """Store ``files``; commit only their manifest and the run's summary.
 
     Order matters for fail-closed: (1) refuse if the manifest or summary
@@ -404,7 +417,9 @@ def store_files(files: list[tuple[Path, str]], *, repo_root: Path, bench: str,
     after the CI schema check in :func:`install_manifest`; (4) write the
     summary exclusively, with a "Stored evidence" section that
     lists every object. A failure in (1)-(3) leaves nothing in the repo.
-    Returns the manifest path.
+    Returns the manifest path. ``klt`` names the binary for the real
+    :func:`put_files` (None: ``SKY130_PLL_KLT``, then ``PATH``), the one
+    :func:`preflight` checked; an injected ``put`` brings its own.
     """
     mpath = manifest_path(repo_root, bench, rid)
     for p in (mpath, summary_path):
@@ -413,7 +428,10 @@ def store_files(files: list[tuple[Path, str]], *, repo_root: Path, bench: str,
                              "to overwrite evidence")
     if not files:
         raise StoreError("nothing staged to store")
-    manifest, empty = (put or put_files)(files, repo_root)
+    if put is not None:
+        manifest, empty = put(files, repo_root)
+    else:
+        manifest, empty = put_files(files, repo_root, klt=klt)
     mrel = mpath.relative_to(repo_root).as_posix()
     install_manifest(manifest, mpath)
     summary_path.parent.mkdir(parents=True, exist_ok=True)

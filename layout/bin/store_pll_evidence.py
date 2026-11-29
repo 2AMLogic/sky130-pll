@@ -38,7 +38,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("preflight", "store"):
         p = sub.add_parser(name)
-        p.add_argument("--klt", default="klt")
+        p.add_argument("--klt", help="klt binary (default: $SKY130_PLL_KLT, then PATH)")
     sub.choices["store"].add_argument("--stage-dir", type=Path, required=True)
     sub.choices["store"].add_argument("--record-id", required=True)
     args = ap.parse_args(argv)
@@ -56,7 +56,7 @@ def main(argv=None) -> int:
         mpath = evidence_store.store_files(
             files, repo_root=REPO_ROOT, bench=BENCH, rid=args.record_id,
             summary_text=record.read_text(encoding="utf-8"),
-            summary_path=summary_path)
+            summary_path=summary_path, klt=args.klt)
     except evidence_store.StoreError as exc:
         print(f"store_pll_evidence.py: evidence NOT stored, nothing committed: {exc}. "
               f"Staged bytes are kept in {args.stage_dir if args.cmd == 'store' else 'scratch'} "
