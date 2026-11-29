@@ -21,6 +21,7 @@ from pathlib import Path
 from . import acmeasure as ac_mod
 from . import cpmeasure as cp_mod
 from . import executor as executor_mod
+from . import klt_submit
 from . import measure as measure_mod
 from .corners import PvtPoint
 from .montecarlo import McTrial
@@ -77,8 +78,10 @@ def netlist_schematic(
     netlist_path = out_dir / f"{stem}.spice"
     # `klt netlist` owns the headless xschem invocation (forces -x/-n/-s/-q and
     # kills a hung run); a raw `xschem` can hang the host in the Tk event loop.
+    # The binary is `SKY130_PLL_KLT`, else `klt` from PATH -- the selection
+    # `klt sim` and `klt artifact put` use for the same run.
     cmd = [
-        "klt",
+        klt_submit.klt_command(),
         "netlist",
         "--rcfile",
         str(xschemrc),

@@ -234,18 +234,24 @@ def group_done(recs: list) -> dict | None:
 
 class GroupStore:
     """Stages one finished group's bytes under the git-ignored `sim/build/` and
-    stores them with `klt artifact put` (DR-012, DR-013). `put=None` is the real
-    `klt`; tests inject a fake. `repo_root` decides where manifests land."""
+    stores them with `klt artifact put` (DR-012, DR-013). `put=None` and
+    `preflight=None` are the real `klt` paths; tests inject fakes, called with
+    `repo_root` alone. `repo_root` decides where manifests land. `klt` (None:
+    `SKY130_PLL_KLT`, then PATH) names the binary for the real ones -- the same
+    binary `klt sim` runs."""
 
-    def __init__(self, repo_root: Path = REPO_ROOT, put=None, preflight=E.preflight):
-        self.repo_root, self.put, self._preflight = repo_root, put, preflight
+    def __init__(self, repo_root: Path = REPO_ROOT, put=None, preflight=None, klt=None):
+        self.repo_root, self.put, self._preflight, self.klt = repo_root, put, preflight, klt
 
     @property
     def stage_root(self) -> Path:
         return self.repo_root / "sim" / "build" / BENCH
 
     def preflight(self) -> None:
-        self._preflight(self.repo_root)
+        if self._preflight is None:
+            E.preflight(self.repo_root, klt=self.klt)
+        else:
+            self._preflight(self.repo_root)
 
     def store_group(self, mid: str, stem: str, src: Path, lineage=()) -> str:
         """Stage `src`'s evidence files, store them, install the group manifest;
@@ -265,7 +271,10 @@ class GroupStore:
         if mpath.exists():
             raise E.StoreError(f"{mpath.name} already exists; refusing to overwrite evidence")
         files, supplied = E.split_resumed(files, E.lineage_index(self.repo_root, lineage))
-        manifest, _empty = (self.put or E.put_files)(files, self.repo_root)
+        if self.put is None:
+            manifest, _empty = E.put_files(files, self.repo_root, klt=self.klt)
+        else:
+            manifest, _empty = self.put(files, self.repo_root)
         E.add_supplied(manifest, supplied)
         E.install_manifest(manifest, mpath)
         return mpath.relative_to(self.repo_root).as_posix()
@@ -400,7 +409,7 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
                     help="with --resume/--max-groups, write the combined record even though "
                          "groups are missing or failed (they grade SIM_FAILED/absent)")
     args = ap.parse_args(argv)
-    store = store or GroupStore()
+    store = store or GroupStore(klt=args.klt)
     try:
         cands = [load_candidate(s) for s in args.candidate]
         if len({c["uid"] for c in cands}) != len(cands):

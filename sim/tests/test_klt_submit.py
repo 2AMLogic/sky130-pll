@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,39 @@ class ResolveKlt(unittest.TestCase):
     def test_unresolved_returns_none(self):
         with mock.patch.object(S.shutil, "which", return_value=None):
             self.assertIsNone(S.resolve_klt(None, environ={}))
+
+    def test_explicit_klt_is_returned_unresolved(self):
+        # `--klt klt` names the bare command; it is not re-resolved through PATH
+        # (a test's injected runner takes the command as given).
+        with mock.patch.object(S.shutil, "which", return_value=None):
+            self.assertEqual(S.resolve_klt("klt", environ={}), "klt")
+
+    def test_env_klt_skips_the_path_lookup(self):
+        with mock.patch.object(S.shutil, "which") as which:
+            self.assertEqual(S.resolve_klt(None, environ={"SKY130_PLL_KLT": "env/klt"}), "env/klt")
+            which.assert_not_called()
+
+
+class KltCommand(unittest.TestCase):
+    """The command handed to `subprocess.run`: same precedence as `resolve_klt`,
+    but it keeps the bare `klt` when nothing selects a binary (the caller's
+    PATH resolves it), so it is never None."""
+
+    def test_explicit_argument_wins(self):
+        self.assertEqual(S.klt_command("bin/klt", environ={"SKY130_PLL_KLT": "other/klt"}),
+                         "bin/klt")
+
+    def test_env_var_before_the_bare_command(self):
+        self.assertEqual(S.klt_command(None, environ={"SKY130_PLL_KLT": "env/klt"}), "env/klt")
+
+    def test_nothing_selected_keeps_the_bare_command(self):
+        with mock.patch.object(S.shutil, "which", return_value="/usr/bin/klt") as which:
+            self.assertEqual(S.klt_command(None, environ={}), "klt")
+            which.assert_not_called()
+
+    def test_reads_os_environ_by_default(self):
+        with mock.patch.dict(os.environ, {"SKY130_PLL_KLT": "env/klt"}, clear=True):
+            self.assertEqual(S.klt_command(), "env/klt")
 
 
 class PreflightBatch(unittest.TestCase):

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import http.server
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -29,12 +30,13 @@ from harness import evidence_store as es  # noqa: E402
 REPO = "owner/repo"
 
 
-def fake_klt(store: dict, *, fail=None, corrupt=False, fail_after=None):
-    """Emulate ``klt artifact put FILE --name N --manifest M --format json``."""
+def fake_klt(store: dict, *, fail=None, corrupt=False, fail_after=None, klt="klt"):
+    """Emulate ``klt artifact put FILE --name N --manifest M --format json``,
+    run as the binary ``klt``: every put must invoke exactly that command."""
     calls = {"n": 0}
 
     def run(cmd, **kw):
-        assert cmd[:3] == ["klt", "artifact", "put"], cmd
+        assert cmd[:3] == [klt, "artifact", "put"], cmd
         path, name, manifest = cmd[3], cmd[cmd.index("--name") + 1], cmd[cmd.index("--manifest") + 1]
         assert "--broker" not in cmd  # the broker URL never goes in argv
         calls["n"] += 1
@@ -322,6 +324,66 @@ class StoreTests(Base):
         (self.stage / "link").symlink_to(self.stage / "tt.log")
         with self.assertRaisesRegex(es.StoreError, "symlink"):
             es.stage_files(self.stage, "sim/b/corners/r1")
+
+
+class KltSelectionTests(Base):
+    """Which ``klt`` stores evidence (issue #617): an explicit argument, then
+    ``SKY130_PLL_KLT``, then ``klt`` from PATH -- the order ``klt sim`` uses.
+    PATH holds no ``klt`` and nothing else is set, so only the selection under
+    test can name the binary."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, {"PATH": "/nonexistent"}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def preflight_asked(self, klt=None, **env):
+        """``preflight`` with a recording ``which``; -> the name it looked up."""
+        seen = []
+
+        def which(name):
+            seen.append(name)
+            return "/bin/" + name.rsplit("/", 1)[-1]
+        env = {es.ENV_BROKER: "http://x", es.ENV_REPO: REPO, **env}
+        es.preflight(self.root, klt=klt, env=env, which=which,
+                     run=lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "", ""),
+                     probe=lambda *a: None)
+        return seen
+
+    def test_preflight_explicit_klt_wins(self):
+        self.assertEqual(self.preflight_asked("bin/klt", SKY130_PLL_KLT="env/klt"), ["bin/klt"])
+
+    def test_preflight_env_klt_before_path(self):
+        self.assertEqual(self.preflight_asked(SKY130_PLL_KLT="env/klt"), ["env/klt"])
+
+    def test_preflight_defaults_to_klt_on_path_and_fails_closed(self):
+        self.assertEqual(self.preflight_asked(), ["klt"])
+        with self.assertRaisesRegex(es.StoreError, "`klt` is not on PATH"):
+            es.preflight(self.root, env={es.ENV_BROKER: "http://x"}, which=lambda _: None)
+
+    def put(self, exe, klt=None, **env):
+        """``put_files`` under ``env``; every put must run ``exe``."""
+        with mock.patch.dict(os.environ, env, clear=True):
+            return es.put_files(self.files, self.root, klt=klt, run=fake_klt({}, klt=exe))
+
+    def test_put_files_explicit_klt_wins(self):
+        self.put("bin/klt", klt="bin/klt", SKY130_PLL_KLT="env/klt")
+
+    def test_put_files_env_klt_before_path(self):
+        self.put("env/klt", SKY130_PLL_KLT="env/klt")
+
+    def test_put_files_defaults_to_klt_on_path(self):
+        self.put("klt")
+
+    def test_store_files_forwards_klt_to_the_real_put_files(self):
+        manifest, _ = es.put_files(self.files, self.root, run=fake_klt({}))
+        with mock.patch.object(es, "put_files", return_value=(manifest, [])) as put:
+            mpath = es.store_files(self.files, repo_root=self.root, bench="b", rid="r1",
+                                   summary_text="# record\n", summary_path=self.summary,
+                                   klt="bin/klt")
+        put.assert_called_once_with(self.files, self.root, klt="bin/klt")
+        self.assertTrue(mpath.is_file())
 
 
 if __name__ == "__main__":

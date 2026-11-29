@@ -17,6 +17,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 from harness import evidence_store as E  # noqa: E402
@@ -362,6 +363,46 @@ class Evidence(Base):
         m2 = self.store.store_group("mid", "a.2", src)  # no lineage: nothing omitted
         self.assertTrue(all("uri" in e for e in
                             json.loads((self.root / m2).read_text())["entries"]))
+
+
+class KltSelection(Base):
+    """`--klt` names the binary for `klt artifact put` as well as `klt sim`
+    (issue #617): the store's real preflight and put receive it. With no
+    `--klt` the store gets None and `SKY130_PLL_KLT` / PATH decide."""
+
+    def own_store(self, *extra):
+        """`main` building its own `GroupStore` (none injected), with PATH
+        holding no `klt`; `E.preflight` records the call and refuses."""
+        k = FakeKlt()
+        args = [a for c in self.cands for a in ("--candidate", c)] + [
+            "--fixture", "--records-dir", str(self.tmp / "rec"), *extra]
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}, clear=True), \
+                mock.patch.object(E, "preflight", side_effect=E.StoreError("stop")) as pre, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = C.main(args, runner=k, sleep=lambda s: None, now=lambda: next(self.clock))
+        self.assertEqual((rc, k.calls), (1, []))  # refused before any fleet job
+        self.assertIn("cannot store evidence", err.getvalue())
+        return pre
+
+    def test_cli_klt_reaches_the_store_preflight_before_any_job(self):
+        self.own_store("--klt", "bin/klt").assert_called_once_with(C.REPO_ROOT, klt="bin/klt")
+
+    def test_cli_without_klt_leaves_the_selection_to_the_environment(self):
+        self.own_store().assert_called_once_with(C.REPO_ROOT, klt=None)
+
+    def test_group_store_passes_klt_to_the_real_put_files(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "report.json").write_text("{}\n")
+        store = C.GroupStore(self.root, klt="bin/klt")
+        with mock.patch.object(E, "put_files",
+                               side_effect=lambda files, root, **kw: fake_put(files, root)) as put:
+            mpath = store.store_group("mid", "a.1", src)
+        args, kw = put.call_args.args, put.call_args.kwargs
+        self.assertEqual(([n for _, n in args[0]], args[1], kw),
+                         (["sim/lockdet-timing/groups/mid/a.1/report.json"], self.root, {"klt": "bin/klt"}))
+        self.assertTrue((self.root / mpath).is_file())
 
 
 class Resume(Base):

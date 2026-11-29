@@ -1,4 +1,9 @@
-"""Shared `klt sim --backend batch` submit with capacity retry.
+"""Shared `klt` binary selection and `klt sim --backend batch` submit with
+capacity retry.
+
+Every harness caller of `klt` -- `klt sim`, `klt netlist`, `klt artifact put`
+-- names the binary the same way here: an explicit argument, then
+`SKY130_PLL_KLT`, then PATH.
 
 The fleet is shared and capped. A launch refused for capacity ran nothing, so
 waiting and resubmitting the same job is safe; any other failure is returned
@@ -14,12 +19,27 @@ from pathlib import Path
 CAPACITY_MARKERS = ("BATCH_MAX_CONCURRENT_INSTANCES", "batch_no_capacity", "no capacity in any")
 
 
+def _selected(klt, env):
+    """The binary an explicit argument names, else `SKY130_PLL_KLT`; None when
+    neither selects one."""
+    return klt or env.get("SKY130_PLL_KLT")
+
+
+def klt_command(klt=None, *, environ=None) -> str:
+    """The `klt` command for a caller that hands it to `subprocess.run`: an
+    explicit argument first, then `SKY130_PLL_KLT`, else the bare `"klt"` for
+    the caller's PATH to resolve (`evidence_store.preflight` is what refuses a
+    missing one). Same precedence as `resolve_klt`; never None."""
+    env = os.environ if environ is None else environ
+    return _selected(klt, env) or "klt"
+
+
 def resolve_klt(klt=None, *, environ=None):
     """Resolve the `klt` client binary: an explicit argument first, then
     `SKY130_PLL_KLT`, then PATH. -> the path string, or None when nothing
     resolves; callers fail closed on that in `preflight_batch`."""
     env = os.environ if environ is None else environ
-    return klt or env.get("SKY130_PLL_KLT") or shutil.which("klt")
+    return _selected(klt, env) or shutil.which("klt")
 
 
 def preflight_batch(klt, *, environ=None, error_cls=RuntimeError):
