@@ -809,6 +809,15 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   them. Same failure policy (raise, no record, no local fallback). These
   manifests are **not** auto-routed on a `KLT_SIM_BACKEND=batch` host: pass
   `--executor batch` explicitly.
+- **Fleet status of the `measure` route (2026-11-30)**: proven end to end.
+  `sim/pll-lock-smoke/records/20261130-060721-b431652.md` (job
+  `klt-sim-897f779e4753`, `c7i.4xlarge` spot, ngspice 47, one 50,001-sample
+  `wrdata` dump, PASS): the fleet ran the warm-started 1 us `pll-lock` deck
+  byte-for-byte, returned the dump, and the unchanged judge and reducer read
+  it to the same lock time, frequency and duty a local run of the same deck
+  gives -- the returned dump is byte-identical to the local run's. The smoke
+  starts warm because from DR-005's discharged loop filter `CLK` is flat for
+  the first ~20 us (see `sim/pll-lock-smoke/README.md`).
 - **Tests**: `sim/tests/test_cp_klt.py`, `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
   with `klt` 0.9.0) accepts `decks[]`, runs the caller-composed deck
@@ -830,7 +839,14 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   2.3 h, and cannot be the one deck this route submits per PVT point --
   `pfd-cp --executor batch` mints no record as it stands (issue #625, to
   split a point across the decks of one job). Size a `cp` deck to the
-  ceiling, as `sim/pfd-cp-smoke/` does.
+  ceiling, as `sim/pfd-cp-smoke/` does. A transient `measure` deck is bound
+  the same way: on the fleet 1 us of the oscillating closed loop costs about
+  83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
+  is about 1.9 h in one engine and cannot be the one deck this route submits
+  per PVT point either -- `--executor batch` on those manifests mints no
+  record as they stand (the grid, #218, needs a point split across decks or a
+  longer ceiling). Size a `measure` deck to the ceiling, as
+  `sim/pll-lock-smoke/` does.
 
 ## Monte Carlo (`--mc`)
 
