@@ -1,14 +1,12 @@
 """Driver for the divider Fmax characterization campaign (issue #244).
 
     python3 sim/run_fmax.py divider-fmax --dry-run
-    python3 sim/run_fmax.py divider-fmax --executor remote --subset-reason ... # subset
+    python3 sim/run_fmax.py divider-fmax --executor batch --subset-reason ...  # subset
     python3 sim/run_fmax.py divider-fmax --executor batch                      # full grid
-    python3 sim/run_fmax.py divider-fmax --executor remote                     # full grid (SSH fleet)
 
 The full DR-003 grid x the declared modulus set is thousands of ngspice runs
 and belongs on the Spot batch fleet. This driver therefore never silently runs
-a grid on the host it was started on: if the requested remote executor falls
-back to local, or `--executor local` is asked for more than
+a grid on the host it was started on: if `--executor local` is asked for more than
 `--max-local-probes` units, it stops before simulating. `--probe-mhz F` runs
 exactly one probe locally (a debug/validation aid; it writes no record).
 """
@@ -24,12 +22,14 @@ import tempfile
 from pathlib import Path
 
 from . import corners as corners_mod
+from . import evidence_store as evidence_store_mod
 from . import executor as executor_mod
 from . import fmax as fmax_mod
 from . import fmax_klt
 from . import fmax_report
 from . import measure as measure_mod
 from . import pdk as pdk_mod
+from . import records_guard
 from . import report as report_mod
 from . import runner as runner_mod
 
@@ -162,7 +162,7 @@ def run_batch(requests, *, manifest, spec, netlists, work_dir, backend, jobs, st
             manifest, spec, cell, freq, netlists[cell.modulus.n], work_dir
         )
         built.append((cell, idx, freq, unit, plan, mspec))
-    backend = backend.stage([b[3] for b in built])
+    backend.stage([b[3] for b in built])
 
     def work(item):
         cell, idx, freq, unit, plan, mspec = item
@@ -175,7 +175,7 @@ def run_batch(requests, *, manifest, spec, netlists, work_dir, backend, jobs, st
             cell.observed[idx] = verdict.status
             cell.probes.append(_probe_dict(
                 unit.corner_id, stage_no, cell, freq, plan, verdict,
-                fmax_mod.sha256_text(unit.netlist_text), outcome.log_path.name,
+                report_mod.sha256_bytes(unit.netlist_text.encode()), outcome.log_path.name,
                 _sha_file(outcome.log_path),
             ))
             log(f"  {unit.corner_id}: {verdict.status}: {verdict.reason}")
@@ -269,13 +269,26 @@ def cmd(args) -> int:
         return 0
 
     n_requested = 1 if args.probe_mhz is not None else n_stage1
-    name = executor_mod.resolve_name(args.executor, manifest)
-    if name not in executor_mod.EXECUTORS and name != fmax_klt.BATCH_EXECUTOR:
+    requested = (args.executor or manifest.get("executor") or "").strip()
+    if requested == fmax_klt.BATCH_EXECUTOR:
+        # The Fmax driver owns its own batch route (fmax_klt); resolve_name only
+        # knows the cp/measure batch adapters and would refuse this manifest.
+        name = requested
+    else:
+        try:
+            name = executor_mod.resolve_name(args.executor, manifest)
+        except executor_mod.ExecutorRefused as e:
+            print(f"run_fmax.py: {e}", file=sys.stderr)
+            return 1
+    # resolve_name returns an explicit name unvalidated ("An unknown name is
+    # rejected by the caller"); this guard is the rejection point for the
+    # manifest's `executor` key, which argparse choices never sees.
+    if name not in executor_mod.EXECUTORS:
         print(f"run_fmax.py: unknown executor {name!r}", file=sys.stderr)
         return 1
     if name == "local" and n_requested > args.max_local_probes:
         print(f"run_fmax.py: refusing to run {n_requested} probes on this host "
-              f"(--max-local-probes {args.max_local_probes}); use --executor remote "
+              f"(--max-local-probes {args.max_local_probes}); use --executor batch "
               "(Spot batch fleet) or narrow to one cell with --probe-mhz", file=sys.stderr)
         return 1
 
@@ -286,6 +299,15 @@ def cmd(args) -> int:
     if args.write and record_path.exists():
         print(f"run_fmax.py: {record_path} exists; records are append-only", file=sys.stderr)
         return 1
+    if args.write:
+        # DR-012: evidence bytes go to the artifact store, never to git. Refuse
+        # before spending probe time on a run that could not be stored.
+        try:
+            evidence_store_mod.preflight(REPO_ROOT)
+        except evidence_store_mod.StoreError as e:
+            print(f"run_fmax.py: cannot store evidence: {e}; no fallback to "
+                  "committing the bytes (DR-012)", file=sys.stderr)
+            return 1
 
     with tempfile.TemporaryDirectory(prefix=f"sky130-pll-fmax-{record_id}-") as tmp:
         work_dir = Path(tmp)
@@ -302,11 +324,36 @@ def cmd(args) -> int:
                 print(f"run_fmax.py: {e}", file=sys.stderr)
                 return 1
 
+        # Issue #503: same guard the PVT lane runs -- before any probe
+        # starts, since a missed --supersedes costs a whole campaign.
+        snapshot_text = "".join(
+            f"* ---- unpatched netlist for N={n} ----\n{netlists[n]}\n" for n in sorted(netlists)
+        )
+        analysis_identity = records_guard.fmax_search_identity(spec)
+        if args.write:
+            try:
+                records_guard.check(
+                    records_dir=exp_dir / "records",
+                    claim=manifest["claim"],
+                    matrix_key=records_guard.fmax_matrix_key(
+                        cells=cells, subset_reason=args.subset_reason
+                    ),
+                    netlist_sha=report_mod.sha256_bytes(snapshot_text.encode()),
+                    supersedes=args.supersedes,
+                    analysis=analysis_identity,
+                )
+            except records_guard.RecordsGuardError as e:
+                print(f"run_fmax.py: {e}", file=sys.stderr)
+                return 1
+
         if name == fmax_klt.BATCH_EXECUTOR:
+            if args.chunk_size < 1:
+                print("run_fmax.py: --chunk-size must be >= 1", file=sys.stderr)
+                return 1
             backend = fmax_klt.KltBatchBackend(
                 spec=spec, manifest=manifest, work_dir=work_dir,
                 cache_dir=Path(args.klt_cache) if args.klt_cache else None, log=print,
-                max_jobs=args.klt_jobs,
+                max_jobs=args.klt_jobs, chunk_size=args.chunk_size,
             )
             try:
                 backend.preflight()
@@ -316,10 +363,6 @@ def cmd(args) -> int:
         else:
             backend = executor_mod.build(name, pdk=pdk, spiceinit=spiceinit, jobs=jobs,
                                          manifest=manifest, log=print)
-        if name == "remote":
-            # A fleet-backed stage may silently fall back to local execution;
-            # for a grid that is exactly what this host must not do.
-            backend = _GuardedRemote(backend, args.max_local_probes)
 
         try:
             if args.probe_mhz is not None:
@@ -332,7 +375,7 @@ def cmd(args) -> int:
             backend = run_campaign(cells, grid_hz, manifest=manifest, spec=spec,
                                    netlists=netlists, work_dir=work_dir, backend=backend,
                                    jobs=jobs, log=print)
-        except (_LocalFallbackRefused, fmax_klt.KltBatchError) as e:
+        except fmax_klt.KltBatchError as e:
             print(f"run_fmax.py: {e}", file=sys.stderr)
             return 1
 
@@ -350,14 +393,14 @@ def cmd(args) -> int:
         if not args.write:
             return 0
 
-        snap_dir = exp_dir / "netlist-snapshots"
-        snap_dir.mkdir(parents=True, exist_ok=True)
-        snapshot = snap_dir / f"{record_id}.spice"
-        snapshot.write_text("".join(
-            f"* ---- unpatched netlist for N={n} ----\n{netlists[n]}\n" for n in sorted(netlists)
-        ))
-        corners_dir = exp_dir / "corners" / record_id
-        corners_dir.mkdir(parents=True, exist_ok=True)
+        # Evidence is staged in the git-ignored scratch tree (sim/build/), stored
+        # through the artifact store, and only its manifest and the record land
+        # in git (DR-012). The record cites the logical sim/<slug>/... names.
+        scratch = exp_dir.parent / "build" / slug / record_id
+        scratch.mkdir(parents=True, exist_ok=True)
+        snapshot = scratch.parent / f"{record_id}.spice"
+        snapshot.write_text(snapshot_text)
+        corners_dir = scratch
         for p in probes:
             src = work_dir / p["log_file"]
             if src.is_file():
@@ -374,42 +417,24 @@ def cmd(args) -> int:
             tool_versions=pdk_mod.tool_versions(), repo_root=REPO_ROOT,
             netlist_snapshot=snapshot, cells=results, probe_count=len(probes),
             subset_reason=args.subset_reason, supersedes=args.supersedes,
-            execution_note=note,
+            execution_note=note, analysis_identity=analysis_identity,
         )
-        record_path.parent.mkdir(parents=True, exist_ok=True)
-        record_path.write_text(text)
+        try:
+            evidence_store_mod.store_files(
+                evidence_store_mod.stage_files(corners_dir, f"sim/{slug}/corners/{record_id}")
+                + [(snapshot, f"sim/{slug}/netlist-snapshots/{record_id}.spice")],
+                repo_root=REPO_ROOT, bench=slug, rid=record_id,
+                summary_text=text, summary_path=record_path,
+            )
+        except evidence_store_mod.StoreError as e:
+            print(f"run_fmax.py: evidence NOT stored, no record written: {e}. The run's "
+                  f"bytes are kept in {scratch}; nothing was committed (DR-012, no "
+                  "fallback to committing bytes)", file=sys.stderr)
+            return 1
         print(f"run_fmax.py: wrote {record_path}")
         verdict, detail = fmax_report.overall(results)
         print(f"run_fmax.py: overall {verdict} ({detail})")
         return 0 if verdict == "PASS" else 2
-
-
-class _LocalFallbackRefused(RuntimeError):
-    pass
-
-
-class _GuardedRemote:
-    """Wrap a RemoteBackend so a fallback to local execution of more than
-    `max_local` units aborts instead of running a grid on this host."""
-
-    def __init__(self, inner, max_local: int):
-        self._inner, self._max_local = inner, max_local
-
-    def stage(self, units):
-        self._inner.stage(units)
-        if self._inner.name != "remote" and len(units) > self._max_local:
-            raise _LocalFallbackRefused(
-                f"remote executor unavailable ({self._inner.fallback_reason}); refusing to "
-                f"run {len(units)} probes locally (--max-local-probes {self._max_local}). "
-                "Fix the fleet configuration, or narrow the request."
-            )
-        return self
-
-    def execute(self, unit):
-        return self._inner.execute(unit)
-
-    def provenance(self):
-        return self._inner.provenance()
 
 
 def _note(prov) -> str | None:
@@ -429,13 +454,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--supply-tol", type=float)
     p.add_argument("--subset-reason")
     p.add_argument("--supersedes", help="record-id this run's record supersedes")
-    p.add_argument("--executor", choices=executor_mod.EXECUTORS + (fmax_klt.BATCH_EXECUTOR,),
+    p.add_argument("--executor", choices=executor_mod.EXECUTORS,
                    help="default: the manifest's, else local. `batch` submits through "
-                        "`klt sim --backend batch` (S3 job contract); `remote` needs the SSH fleet")
+                        "`klt sim --backend batch` (S3 job contract)")
     p.add_argument("--klt-jobs", type=int, default=2,
                    help="concurrent `klt sim` submissions for the batch executor (default 2)")
     p.add_argument("--klt-cache", help="directory for per-job requests/reports of the batch "
                    "executor; re-running with the same directory reuses collected reports")
+    p.add_argument("--chunk-size", type=int, default=4,
+                   help="DUT copies per batch job group (default 4). Lower it for moduli whose "
+                        "slowest probes exceed the fleet's whole-job ceiling: a group's job dies "
+                        "at the ceiling and every probe in it is lost (#244 measured N=25 chunk 0 "
+                        "dying at 3600 s; --chunk-size 2 fits)")
     p.add_argument("-j", "--jobs", type=int, default=1, help=f"local workers (capped at {MAX_JOBS})")
     p.add_argument("--max-local-probes", type=int, default=1,
                    help="most probes this host may simulate itself (default 1)")

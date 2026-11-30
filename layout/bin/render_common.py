@@ -8,7 +8,7 @@ rendering of all of that into the record's `## Provenance` section.
 
 Named `render_common.py` (underscore, not hyphen) so it can be imported
 normally -- unlike the two `render-*.py` scripts themselves, which are loaded
-by path (see `layout/tests/test_record_dirty_flag.py`) because a hyphenated
+by path (see `layout/tests/test_git_provenance.py`) because a hyphenated
 filename isn't a valid Python module name.
 """
 
@@ -20,14 +20,20 @@ import sys
 from pathlib import Path
 from typing import Any
 
-# scripts/git_status.py lives at the repo root (shared with
-# sim/harness/report.py -- sim/ and layout/ are otherwise independent trees
-# per CLAUDE.md's harness-bootstrap convention).
+# scripts/git_status.py and scripts/spec_rows.py live at the repo root
+# (shared with sim/harness/report.py and, for spec_rows,
+# measurements/aggregate.py -- sim/, layout/ and measurements/ are otherwise
+# independent trees per CLAUDE.md's harness-bootstrap convention).
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.git_status import is_dirty, run_git  # noqa: E402
+from scripts.spec_rows import (  # noqa: E402
+    SpecRowsError,
+    format_spec_rows,
+    parse_spec_rows_declaration,
+)
 
 
 def load_json(path: Path) -> Any:
@@ -105,10 +111,6 @@ def render_provenance(
     a("")
 
 
-class SpecRowsError(ValueError):
-    """A block's `spec-rows.json` declaration is missing or malformed."""
-
-
 def spec_rows_line(out_dir: Path) -> str:
     """Render the `- **Spec row(s)**: ...` line for a layout block's record.
 
@@ -119,6 +121,15 @@ def spec_rows_line(out_dir: Path) -> str:
     here means every record either cites a `spec/target-spec.md` row or says
     in its own body that it measures none -- by construction, not by an author
     remembering to add it (issue #152).
+
+    The declaration contract itself lives in `scripts/spec_rows.py`
+    (`parse_spec_rows_declaration`, shared with the sim renderer and the
+    aggregator) and is tested there; this is the layout adapter over it, and
+    owns only what is layout-specific: locating the file, requiring it to
+    exist, and reading it. Every way a `spec-rows.json` can be wrong --
+    missing, unreadable, not JSON, not an object, malformed -- surfaces as
+    `SpecRowsError`, so a render script dies with one sentence naming the
+    file instead of a `JSONDecodeError` / `AttributeError` traceback.
 
     `out_dir` is the run's own `layout/<block>/reports/<record-id>/`
     directory, so the block directory is two levels up.
@@ -133,25 +144,10 @@ def spec_rows_line(out_dir: Path) -> str:
             '`"spec_rows_note"` saying why it measures none. See '
             "measurements/README.md's citation convention."
         )
-    decl = load_json(path)
-    raw = decl.get("spec_rows")
-    if not isinstance(raw, list):
-        raise SpecRowsError(f"{path}: `spec_rows` must be a list of row numbers")
-    rows: list[int] = []
-    for entry in raw:
-        if isinstance(entry, bool) or not isinstance(entry, int) or entry < 0:
-            raise SpecRowsError(
-                f"{path}: `spec_rows` entry {entry!r} is not a non-negative "
-                "spec/target-spec.md row number"
-            )
-        rows.append(entry)
-    note = str(decl.get("spec_rows_note", "") or "").strip()
-    if not rows and not note:
-        raise SpecRowsError(
-            f'{path}: `"spec_rows": []` (this block measures no '
-            "spec/target-spec.md row) needs a `spec_rows_note` saying why -- "
-            "an explicit 'measures none' is a claim and must be argued, not "
-            "left blank"
-        )
-    body = ", ".join(str(n) for n in rows) if rows else "none"
-    return f"{body} -- {note}" if note else body
+    try:
+        decl = load_json(path)
+    except (OSError, ValueError) as e:
+        # json.JSONDecodeError (and a bad encoding's UnicodeDecodeError) are
+        # ValueErrors; OSError is an unreadable file that existed a moment ago.
+        raise SpecRowsError(f"{path} could not be read as JSON: {e}") from e
+    return format_spec_rows(*parse_spec_rows_declaration(decl, where=str(path)))

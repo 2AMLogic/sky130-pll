@@ -130,12 +130,15 @@ sim/
   | `integrator-floor` | the **integrator-error floor** under a free-running oscillator's period-jitter figure — a harness *null* control like `jitter-floor`, but with `design/vco/vco_ring5.sch`'s real ring as the DUT instead of an ideal source, because a ring's edges are placed by ngspice's timestep controller rather than by source breakpoints, and that controller's truncation error is exactly what an ideal source cannot show. Open loop at an ideal 0.86 V control voltage and ideal supply, `tt`/125 °C/1.80 V (`pll-lock-mc`'s base point, ~250 MHz), so the ring's true period jitter is zero by construction; reduced by the identical `linearize` → `wrdata` → `edge_times` → `period_jitter` path. Run as a family of variants, each record naming its own: **D** = ngspice defaults, 200 ps grid (the settings `pll-lock-mc`'s first record ran under) → **1.543 %** (and 243.8 MHz against the tighter runs' 251.1 MHz); **T** = `.options reltol=1e-4`, 200 ps grid → **0.658 %** (the residual is `jitter-floor`'s grid floor for this ~74 ps edge); **G** = `reltol=1e-4`, 20 ps grid, TMAX held at 200 ps → **0.005 %**. **Run and recorded**, 1/1 PASS each (`gate_on_bound` false — a null control cannot fail for reporting its finding): `20260925-201301-d8b1ab7` (D), `20260925-201647-d8b1ab7` (T), `20260925-203420-d8b1ab7` (G) | #202 |
   | `lf-c2-jitter-sensitivity` | how much of the closed-loop PLL's post-lock period jitter is set by **one loop-filter component** — `design/loop-filter`'s `C2`, the shunt capacitor at the charge-pump node whose stated design purpose is to attenuate reference-frequency ripple reaching `VCTRL`. Same DUT, sampling point, seed, reducer, dump grid and `reltol` as `pll-lock-mc`; a family of arms differing **only** in `C2`'s drawn area, every arm's schematic generated from the committed design files with a `--check` that fails on drift. Deliberately **not** `pll-lock-mc`'s window: the loop filter is pre-charged to 0.865 V and the window is 20 µs, so a sensitivity family is affordable — which is why it runs its own `nominal` arm and is read as a *ratio*, not as absolute figures borrowed across two conditions. No `spec_rows`: it is a sizing measurement for #195's negative control, not row 9's evidence. **Run and recorded**, 1/1 PASS each: `20260926-084846-e572408` (`nominal`, `C2` = 10.47 pF, **0.523 %** RMS), `20260926-084414-e572408` (`c2div4`, 2.64 pF, **0.551 %**), `20260926-084935-e572408` (`c2div9`, 1.19 pF, **0.566 %**). **The finding is negative and that is its value**: an 8.8× reduction in the ripple-rejection capacitor moves the measured figure by 8 % of itself, with `f_out`, duty and time-to-lock unchanged — so `C2` is not a lever on row 9's quantity at this operating point, and it is rejected as the negative control's knob by measurement rather than by opinion. The `nominal` arm also validates the method: 0.523 % against `pll-lock-mc`'s own 0.554 % at the same seed, 5.6 % apart | #195 |
   | `lf-c1-jitter-sensitivity` | sibling of `lf-c2-jitter-sensitivity` — byte-identical `measure` block, same draw, same window and initial conditions, **different degraded component**: `design/loop-filter`'s `C1`, the compensation-zero capacitor that per `design/loop-filter/DESIGN.md`'s own derivation sets *both* the loop crossover (row 6) and the phase margin (row 7), so shrinking it leaves a badly under-damped loop. It exists because its sibling's `C2` result came back negative. Has **no nominal arm of its own** — it cites the sibling's, and `sim/tests/test_negative_control_variant.py` asserts the two manifests still agree so that citation cannot go stale. **Run and recorded**, 1/1 PASS each: `20260926-110626-044c894` (`c1div9`, `C1` = 23.19 pF, **0.983 %** RMS, locked 347.4 ns), `20260926-130047-c2ecc77` (`c1div12`, 17.41 pF, **1.274 %**, locked 1.531 µs), `20260926-130144-c2ecc77` (`c1div16`, 13.07 pF, **3.086 %**, locked 13.13 µs), `20260926-110714-044c894` (`c1div25`, 8.39 pF, **no lock within 20 µs** — and therefore no jitter figure at all, row 9's population being post-lock). `C1` moves this figure by **490 % over a 16× change** where `C2` moved it by 8 % over 8.8×, and past area/16 the loop stops locking — so at this operating point the measured period jitter tracks the loop's **damping**, not the filter's ripple rejection. That bracket is the sizing answer #195 needed: `c1div12` is the arm that both misses the ratified bound (by 27 %) and locks with margin, and it is `pll-lock-mc-negative-control`'s DUT | #195 |
-  | `pll-lock-mc-negative-control` | **T1 item 6's deterministic negative control** for `pll-lock-mc`'s campaign: the same testbench, sampling point, reducer, window, lock criterion and ratified 1.0 % bound, drawn against a **deliberately degraded variant of the DUT** (`design/loop-filter`'s `C1` at a twelfth of its drawn area, sized by `lf-c1-jitter-sensitivity`). Unlike `jitter-floor` (a *null* control, #178) and `jitter-calibration` (a known-bad *measurement input*, #185), this one degrades the **design** — which is the kind `klt yield`'s `negative_control` and item 6's checklist ask for, and the reason neither of the other two can be declared as this campaign's control (`signoff/README.md` § "Why every other row is `unmet`" case 4b). Six draws, because per `analysis/negative-control/reachability.md` an all-failing control separates from the now 5-of-5 nominal population at six (Clopper-Pearson upper bound 0.459258 vs the nominal's lower bound 0.478176) and not at five — and only if every draw both locks *and* misses, since a no-lock draw is censored out of the control's own denominator. **Testbench only, no record yet**: the campaign is six 50 µs cold-start transients at `reltol=1e-4`, and no host is provisioned for the batch/remote fleet (`sim/executor-equivalence/README.md`, 2AMLogic/2am#934) | #195 |
+  | `pll-lock-mc-negative-control` | **T1 item 6's deterministic negative control** for `pll-lock-mc`'s campaign: the same testbench, sampling point, reducer, window, lock criterion and ratified 1.0 % bound, drawn against a **deliberately degraded variant of the DUT** (`design/loop-filter`'s `C1` at a twelfth of its drawn area, sized by `lf-c1-jitter-sensitivity`). Unlike `jitter-floor` (a *null* control, #178) and `jitter-calibration` (a known-bad *measurement input*, #185), this one degrades the **design** — which is the kind `klt yield`'s `negative_control` and item 6's checklist ask for, and the reason neither of the other two can be declared as this campaign's control (`signoff/README.md` § "Why every other row is `unmet`" case 4b). Six draws, because per `analysis/negative-control/reachability.md` an all-failing control separates from the now 5-of-5 nominal population at six (Clopper-Pearson upper bound 0.459258 vs the nominal's lower bound 0.478176) and not at five — and only if every draw both locks *and* misses, since a no-lock draw is censored out of the control's own denominator. **Testbench only, no record yet**: the campaign is six 50 µs cold-start transients at `reltol=1e-4`, and the spend has not been bought — `--executor batch` is the harness's fleet route and has produced records elsewhere (`sim/vco-2x-duty/records/`), but no record for this campaign exists on it or locally; the retired local/remote comparison fixture is noted in `sim/executor-equivalence/` | #195 |
   | `loop-ripple` | how large is the closed-loop PLL's own self-generated disturbance, in lock, on its shared `VDD` rail and on `VCTRL` — `DR-006`'s row 13 Budget 1 transient ripple measurement. Same DUT (`design/top/top.sch`), `DR-005` cold start, 100 µs window and lock criterion as `pll-lock`, but the ideal supply feeds the block's `VDD` through a 1 Ω resistive power-delivery stand-in (`RPDN`, a testbench assumption — without it `v(VDD)` ripple is zero by construction); reports `v(VDD)` and `v(VCTRL)` peak-to-peak over the final 5 µs via `sim/harness/measure.py`'s `ripple_pp`, labelled with whether that window was in lock. **Testbench only, no record yet** — see the manifest's `methodology_note` for the supply model, bandwidth and cost caveats (inherits `pll-lock`'s per-point cost, issue #103). **Re-tuned by issue #210's ngspice-tolerance audit before its first record is minted**: `.options reltol=1e-4`, a 20 ps dump grid, TMAX pinned at 200 ps, matching `pll-lock` (an invariant `sim/tests/test_harness.py` pins, so the two campaigns' lock columns stay comparable). Having *no* record is what made this the cheapest of the four campaigns to fix — there was no default-tolerance figure on file to audit, and nothing to supersede. A campaign whose entire output is the SIZE of a small self-generated disturbance must not run at a tolerance that manufactures disturbance of its own; the finer grid also widens the reported `v(VDD)` peak-to-peak, which stays an upper bound on `DR-006`'s 100 kHz–100 MHz band but a looser one — see the manifest's **Bandwidth** paragraph and `sim/tolerance-audit/README.md` | #166, #210 |
   | `vco` | frequency-vs-`VCTRL` characterization of `design/vco/vco_ring5.sch` alone (open loop, no PFD/charge pump/loop filter/divider), replacing the informal single-corner sanity check `design/vco/DESIGN.md` disclaims with real committed `sim/` evidence across the full PVT matrix. **Audited by issue #210 and cleared — no re-run, no accuracy change**: a paired comparison at tt/27 °C/1.80 V on one host, `20260927-081603-25bc597.md` (ngspice defaults) against `20260927-093607-25bc597.md` (`reltol=1e-4`, 5 ps grid, TMAX at this campaign's own 50 ps), moved f_out by **+0.03 %** at VCTRL = 0.900 V and **+1.35 %** at 1.600 V, and the endpoint-to-endpoint mean slope by **+1.96 %** (1022 → 1042 MHz/V). Rows 2 and 5 are both DRAFT and this ring clears the only numbers ever floated for them by ~5× and ~7×, so nothing in the reading changes. Leg A also reproduced the standing record on a second platform (Linux x86-64 against its Darwin arm64). The shift is **not uniform across the sweep** — it tracks dump-grid steps per output period, and the VCTRL ≥ 1.4 V rows sit at ~14–27 — so see the manifest's own caveat and `sim/tolerance-audit/README.md` before quoting a top-of-band figure as a number | #52, #210 |
   | `vco-supply-pushing` | sibling of `vco`, same DUT and open-loop harness, opposite independent variable: `VCTRL` is held FIXED at four operating points (0.8, 0.9, 1.2, 1.5 V) while `VDD` is the swept quantity, supplied by the corner runner's own 1.62/1.80/1.98 V axis — frequency-vs-`VDD` supply-pushing characterization (fractional `%/V`), the first of the two prerequisites `DR-006` names for a future ratification of spec row 13 Budget 1 (the AC supply-ripple limit), replacing the 1.67x realized-over-floor ratio borrowed from gf180-pll. The cross-point `%/V` derivation (`sim/vco-supply-pushing/analysis/pushing.py`) is appended to the record, not rendered by `sim/harness/report.py` itself. **Run and recorded**: `sim/vco-supply-pushing/records/20260923-141525-e514bb0.md` (45/45 PASS). **Audited by issue #210 and cleared — no re-run, no accuracy change.** What this campaign claims per triple is an ABOVE/BELOW-floor classification, so the audit ran the triple whose classification the smallest shift can flip: **ff/125 °C/VCTRL=0.900 V**, `|S_span|` = 56.1 %/V against the 55.6 %/V floor — 0.5 %/V, 0.9 % of its own magnitude, the tightest of all 60 triples. Paired legs `20260927-093811-25bc597.md` (defaults) / `20260927-093854-25bc597.md` (`reltol=1e-4`, 5 ps grid, TMAX 50 ps) moved `S_span` from **−56.1 to −56.3 %/V**: no flip, and the margin *widens*. A second pair at sf/125 °C/VCTRL=1.200 V (`20260927-072223-25bc597.md` / `20260927-080253-25bc597.md`) moved it +49.9 → +51.9 %/V (+4.0 % of itself, 35 % of that triple's margin) and also did not flip. Both leg-A runs reproduced the standing record's rows exactly on a second platform. The first pair's own claim text wrongly calls sf/125/1.200 the tightest triple — it is sixth; `sim/tolerance-audit/README.md` carries that correction, since the append-only rule forbids editing the record | #165, #210 |
   | `clk-output` | **V_OH, V_OL, duty and 10–90 % edge time at the buffered `CLK` pin** (`design/clk-buf`, issue #232) into the provisional 1 pF `CLK`-to-`GND` characterization load of `DR-008`, over the full 45-point PVT grid. Open loop, `VCTRL` fixed at 0.865 V (the near-250 MHz point `vco-clk-transition` uses), measured at the pin rather than the ring-side net, reduced by `sim/harness/measure.py`'s new `measure.levels` block (settled V_OH/V_OL as medians, true extremes printed beside them) next to the existing `duty_cycle`/`transition` reductions. Reported against the DRAFT rows 14/15 bounds and never gated on them; the load is lumped, so no figure is pad/package/ESD capability. **Manifest and testbench committed; the 45-point campaign has not been run** — the harness's batch executor only accepts `cp` manifests, and this dispatch host does not run grids locally (see the PR for #232). Any single-point record minted for it is labeled as a subset | #232 |
-  | `vco-buffered` | buffered half of the paired VCO tuning sweep for issue #232: `sim/vco`'s own manifest (same DUT, six `VCTRL` values, 45-point grid, transient and defaults) with `design/clk-buf` and the 1 pF `DR-008` load attached to the VCO's `CLK` node; the measured node is the ring-side net the divider taps, so the per-point difference from the unbuffered record `sim/vco/records/20260904-163130-f3ae976.md` is the tuning shift the buffer's input capacitance causes. **Manifest and testbench committed; the 45-point campaign has not been run** (same executor limitation as `clk-output`) | #232 |
+  | `vco-2x-duty` | **Operator-ruled single-corner (tt / 27 °C / 1.80 V) measurement of open-loop VCO oscillation and output duty at the VCTRL values reaching 50 / 100 / 200 / 400 MHz** (`docs/phase-output-proposal.md` §10.3, DR-010 interface question). Run on the batch fleet (`--executor batch`), two records, one job each: `20261102-172016-7b7f96b` (11-value grid, 0.3–1.0 V; no oscillation at VCTRL ≤ 0.60 V, none of its points within ±10 % of 50/100/200 MHz) and the one allowed refinement `20261102-172209-7b7f96b` (10 values; it refines the first record, it does not supersede it). Result: 51.97 MHz @ 0.720 V (D 50.6 %), 103.9 MHz @ 0.770 V (50.6 %), 200.6 MHz @ 0.835 V (50.6 %), 395.3 MHz @ 0.940 V (50.3 %) — all within ±10 % of target and oscillating, every duty inside the consumer window (5–95 / 10–90 / 20–80 %), so **no ruled stop condition fired**. Derived (closed form, not measured; no ÷2 stage simulated) CLK–CLK90 offset `180·D` ≈ 91.1° at each of 50 / 100 / 200 MHz (≈ 9.7 / 4.9 / 2.5 ns) and ≈ 90.5° at the 400 MHz check. Cost: two ~26 s Spot jobs on `c7i.8xlarge`, far under the $20 cap (the fleet reports no billed dollars; at the on-demand rate ≲ $0.02 total — an upper bound, not an invoice). Open loop, one corner; DR-010 stays Proposed and nothing is ratified | #387 |
+  | `vco-2x-iq-scan` | **Stage 1 of issue #422 (parent #332): VCTRL-vs-frequency scan of the open-loop 2x VCO driving the transistor-level I/Q ÷2 (`design/divider-iq`) over the 45-point DR-003 PVT set**; locates each corner's VCTRL for 25 / 50 MHz output. `analysis/make_vctrl_tables.py` turns its record into the per-corner VCTRL brackets in the two graded manifests. Frequency characterization only; ratifies nothing. |
+  | `vco-2x-iq-25mhz`, `vco-2x-iq-50mhz` | **Stage 2 of issue #422: graded CLK-to-CLK90 offset and CLK/CLK90 duty, measured from simulated waveforms of the DR-010 (Proposed) I/Q ÷2 over the 45-point DR-003 PVT set at 25 / 50 MHz output (50 / 100 MHz VCO)**, graded against #332's DRAFT consumer window (90° ± 81° / ± 72°) and the DRAFT 45–55 % duty bound. Simulated, not measured silicon; ratifies nothing, DR-010 stays Proposed. |
+  | `vco-buffered` | Buffered half of the paired VCO tuning sweep. It keeps `sim/vco`'s original six `VCTRL` values (0.8, 0.9, 1.0, 1.2, 1.4, 1.6 V), 45-point PVT grid, transient and simulator defaults for point-for-point comparison with the [unbuffered baseline](vco/records/20260904-163130-f3ae976.md). The ring drives `design/clk-buf`, which drives the 1 pF `DR-008` load. The frequency difference at the ring-side divider tap measures the tuning shift caused by the buffer's input capacitance. **Manifest and testbench committed; the 45-point campaign has not been run** (same executor limitation as `clk-output`) | #232 |
 
   | `loop-ac` | linearized open-loop AC characterization of the loop dynamics — unity-gain crossover frequency (row 6, loop bandwidth) and phase margin (row 7), from a real ngspice `ac` sweep of `design/loop-filter/loop_filter.sch`'s own sky130 R/C network, with the charge pump / VCO / divider applied as a swept scalar loop gain `A = Icp*Kvco/N`. Replaces `design/loop-filter/DESIGN.md`'s explicitly hand-calculated, single-design-point, no-stated-corner `f_c` and phase-margin figures with committed `sim/` evidence. It is the AC/linearized-model testbench `sim/harness/measure.py`'s own docstring defers these two rows to | #52 |
   | `divider` | does the standalone programmable integer-N feedback divider (`design/divider/divider_intN.sch`, retimed to a dual-modulus /2-/3 prescaler front-end by issue #114) divide a fixed ~1.10 GHz ideal CLK — at or above the VCO's own characterized top free-running frequency — by N=25 (`NSEL[5:0]`=`011000`, the same modulus `sim/pll-lock` straps) cleanly across the full PVT corner matrix, turning `design/divider/DESIGN.md`'s informal, uncommitted "Issue #114" diagnostic table into a committed `sim/` evidence record. **Run and recorded**: `sim/divider/records/20260910-234943-ec91425.md` (45/45 PASS). | #129 |
@@ -243,26 +246,27 @@ python3 sim/run_corners.py pll-lock --jobs 8 --resume 20260911-071500-730c24b
   append-only rule below exists to prevent, so the harness will not do it
   even when asked.
 
-- **`--executor {local,remote}`** (default `local`, i.e. today's behaviour)
+- **`--executor {local,batch}`** (default `local`, i.e. today's behaviour)
   selects *where* each point's `ngspice -b` process runs: on this host, or
-  on klayout-tools' Spot fleet (`--jobs N` becomes the shard count). Like
+  on the Spot batch fleet through `klt sim` (`cp` and transient `measure`
+  manifests). `remote` (the SSH-fleet executor of #146) was retired in #425.
+  Like
   the two flags above it is execution-model only — the netlist, the
   per-point criterion, the measurement reducer and the record schema are the
   same code either way, and a `local` record is byte-for-byte the record it
   would have been before the seam existed.
 
-  A remote request that this host cannot honour (no cloud credentials, a
-  quota or cost-gate refusal, a lost shard) **falls back to local** with one
-  logged line and a `fallback_reason` recorded in the evidence, rather than
-  failing the campaign. Full contract, configuration and the reasoning:
-  `sim/harness/README.md` → "Where a unit runs"; the committed side-by-side
-  local/remote comparison lives in `sim/executor-equivalence/`.
+  A `batch` request never falls back to local: a refused or failed submit
+  fails the run and writes no record. Full contract:
+  `sim/harness/README.md` → "Where a unit runs"; the retired local/remote
+  comparison fixture is noted in `sim/executor-equivalence/`.
 
 - **`--stage-dir DIR`** (or `$SKY130_PLL_SIM_SCRATCH`; `--no-stage` to opt
   out) puts a campaign's *working* files — per-point netlists, logs, waveform
-  dumps and the checkpoint — outside the checkout while it runs, and copies
-  the committed artifacts into `corners/<record-id>/` when the record is
-  written. **This is automatic when the checkout is a linked git worktree**,
+  dumps and the checkpoint — under a root outside every checkout while it
+  runs, instead of the git-ignored scratch tree
+  `sim/build/<slug>/<record-id>/` a run otherwise works in.
+  **This is automatic when the checkout is a linked git worktree**,
   because a worktree is a directory another process can remove mid-campaign:
   issue #212 records a 4 h 26 min Monte Carlo campaign destroyed exactly that
   way, checkpoint included. A staged campaign survives its checkout — from any
@@ -271,9 +275,11 @@ python3 sim/run_corners.py pll-lock --jobs 8 --resume 20260911-071500-730c24b
   only the rest.
 
   Like the three flags above, this is execution-model only: the record, its
-  text, and the location and contents of every committed artifact are
-  identical either way. Details: `sim/harness/README.md` → "Staging a
-  campaign's work outside the checkout".
+  text, and the set and contents of the artifacts stored for it are identical
+  either way — the evidence bytes go to the artifact store when the record is
+  written (DR-012) in both cases, and neither copies anything into the
+  checkout. Details: `sim/harness/README.md` → "Staging a campaign's work
+  outside the checkout".
 
 The checkpoint is **run state, not evidence**: it is deleted the moment the
 record is written, and — when it is written in the tree at all — it is
@@ -468,7 +474,14 @@ report.py`) with these mandatory fields:
   netlist snapshot's SHA-256.
 - **Corner matrix run** — the explicit (process corner, temperature, supply)
   points actually executed, and whether it is a declared subset of the
-  manifest's default grid.
+  manifest's default grid. A measurement record also carries an
+  **Analysis identity** line in this block: the canonical form of the
+  injected analysis (the `.options` card, the `tran` card, each swept
+  point's values; the search grid for an Fmax record). It is what the
+  re-run guard (`sim/harness/records_guard.py`, issue #503) keys on, so a
+  committed record states exactly the analysis its key names -- records
+  minted before the line existed are recovered from their own rendered
+  text.
 - **Methodology / criteria / limitations** — the pass/fail criterion applied
   per point, and any known gap in what the record can support.
 - **Result** — per-point pass/fail table plus an overall verdict.
@@ -485,8 +498,10 @@ edited to add a back-reference — read forward to find what superseded it.
 
 ## Append-only rule
 
-`records/*.md`, `netlist-snapshots/*.spice`, and `corners/<record-id>/*` are
-written once and never edited or deleted after creation, even to fix a typo.
+`records/*.md`, `netlist-snapshots/*.spice`, `corners/<record-id>/*` and
+`manifests/artifacts/*.manifest.json` are written once and never edited or
+deleted after creation, even to fix a typo. (For a run minted after DR-012
+the last of these replaces the two middle ones; see "Retention policy".)
 A correction is a new record naming the one it supersedes. Only `testbench/`
 and this README are mutable.
 
@@ -506,26 +521,50 @@ above — which governs committed evidence — is unaffected.
 
 ## Retention policy
 
-| Artifact | Retained? | Why |
-|---|---|---|
-| Summary record (`records/<id>.md`) | **Always, committed** | the citable evidence object |
-| Frozen netlist snapshot (`netlist-snapshots/<id>.spice`) | **Always, committed** | the record's claim is meaningless without the exact DUT |
-| Raw per-point ngspice logs (`corners/<id>/*.log`) | **Always, committed** | the primary evidence the pass/fail table was read from |
-| Per-point patched netlists (`corners/<id>/*.spice`) | **Always, committed** | reproduces exactly what ngspice ran at that point |
-| Full waveform rawfiles (`.raw`) | **No, not committed** | regenerable from the frozen netlist + logged environment |
+Changed by [DR-012](../spec/decision-records/DR-012-evidence-bytes-in-artifact-store.md).
+Records minted **before** DR-012 committed their raw bytes, and those files
+stay in git exactly as they are: history is not rewritten and no existing
+record is edited. For a run minted **after** DR-012:
 
-Root `.gitignore` ignores `*.raw` and `*.log` tree-wide; a scoped negation
-un-ignores exactly the evidence path:
+| Artifact | Where | Why |
+|---|---|---|
+| Summary record (`records/<id>.md`) | **Committed** | the citable evidence object; ends with a "Stored evidence" table naming every stored object by sha256 |
+| Manifest (`manifests/artifacts/<bench>-<id>.manifest.json`) | **Committed** | names each stored object by sha256 and size; no storage location (see `manifests/README.md`) |
+| Frozen netlist snapshot (`netlist-snapshots/<id>.spice`) | **Artifact store** | the record's claim is meaningless without the exact DUT, so the manifest pins it |
+| Raw per-point ngspice logs (`corners/<id>/*.log`) | **Artifact store** | the primary evidence the pass/fail table was read from |
+| Per-point patched netlists (`corners/<id>/*.spice`) | **Artifact store** | reproduces exactly what ngspice ran at that point |
+| Full waveform rawfiles (`.raw`) | **No, not stored** | regenerable from the frozen netlist + logged environment |
+
+The record keeps citing the logical paths `sim/<slug>/corners/<id>/...` and
+`sim/<slug>/netlist-snapshots/<id>.spice`; they are the manifest `name`s of the
+stored objects, not files in the checkout. Check them with
+`klt artifact verify manifests/artifacts/<bench>-<id>.manifest.json` and fetch
+one with `klt artifact get <manifest>#<name> -o <out>` (needs
+`KLT_ARTIFACT_BROKER`).
+
+**How a run stores its bytes.** `run_corners.py` and `run_fmax.py` work in the
+git-ignored scratch tree `sim/build/<slug>/<record-id>/` (a linked worktree
+still stages under `$XDG_CACHE_HOME`, issue #212). Before simulating they check
+the store is usable (broker configured, `klt` with `artifact put`, broker
+reachable); when the run finishes they put every file with `klt artifact put`
+and only then install the manifest and the record. Any failure exits nonzero
+and commits nothing; the staged bytes stay in scratch and nothing falls back to
+committing them. `scripts/check_artifact_manifests.py` (in `npm run check:ci`)
+fails if a manifest is malformed, names a storage location, or if a tracked
+file has the same sha256 as a stored object.
+
+Root `.gitignore` ignores `*.raw` and `*.log` tree-wide, with no negation for
+`corners/`; the resume checkpoint stays ignored:
 
 ```gitignore
 *.raw
 *.log
-!sim/*/corners/**/*.log
 sim/*/corners/**/checkpoint.json
 ```
 
-(The last line keeps the transient resume checkpoint out of the committed
-trail — see "Interrupted and parallel runs" above.)
+`run_locktiming.py` follows the same rule (DR-013): its JSON records stay in
+git, and each group's request, body netlist, report and stderr go to the store
+under a per-group manifest named in the record's `jobs[].evidence_manifest`.
 
 **Nothing is pruned.** Old records stay after they are superseded.
 

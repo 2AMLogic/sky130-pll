@@ -6,13 +6,33 @@
     "analog": "Everything else: the ring-oscillator VCO (design/vco/vco_ring5.sch), the tri-state PFD and charge pump (design/pfd-cp/pfd_cp.sch), and the passive loop filter (design/loop-filter/loop_filter.sch)."
   },
   "evidence": {
+    "1.analog": {
+      "file": "signoff/evidence/attest-item1-analog.json",
+      "content_hash": "sha256:e68515a9bff37cf0c063314a85134f9c023c3d499cc77e53e9f53d7fba98893a"
+    },
+    "1.digital": {
+      "file": "signoff/evidence/attest-item1-digital.json",
+      "content_hash": "sha256:2134a77a6a5871bf485eaae93cbb6baaa817ead7323532be6640b64c4ec33ee1"
+    },
     "3": {
       "file": "layout/pll/reports/20261020-164647-ba142d6/drc.json",
       "content_hash": "sha256:5133a0ac0340a28a736414a3f6664a036b6a3361498ddfbbf2ba5ca8583abeb4"
     },
     "8.analog": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:9342763c067772a2f2bae175afdc2bbcc7724c3f869e5412773e95fbb7f65584"
+      "content_hash": "sha256:c5d4870b9b7c9d206ad36484f0834e07872548e9f276f2b8f1b582fb9af32522"
+    },
+    "9.analog": {
+      "file": "signoff/evidence/attest-item9-analog.json",
+      "content_hash": "sha256:19535143986a67a2c95a852875552618fe85f1785dd6fe1036e93a36b4ac3197"
+    },
+    "9.digital": {
+      "file": "signoff/evidence/attest-item9-digital.json",
+      "content_hash": "sha256:bb931685f13d494838bd6817237bbb297218788f08f11bfa2039c278d04a1f36"
+    },
+    "10": {
+      "file": "signoff/evidence/attest-item10.json",
+      "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55"
     }
   }
 }

@@ -3,10 +3,11 @@
 __pycache__/
 .DS_Store
 
-# sim/ harness: per-corner ngspice logs under corners/ are committed evidence
-# (append-only record trail, see sim/README.md), so they escape the *.log rule.
-!sim/*/corners/**/*.log
-# ...but the resume checkpoint next to them is transient run state, not
+# sim/ harness: runs minted before DR-012 committed their per-corner ngspice
+# logs under corners/ (those tracked files stay as they are, and ignore rules do
+# not touch tracked files). A run minted after DR-012 stores its raw bytes in
+# the artifact store, so the old negation of *.log for corners/ is gone: a new
+# log is never committed. The resume checkpoint is transient run state, not
 # evidence: it exists only while a campaign is incomplete (run_corners.py
 # --resume reads it, and deletes it once the record is written), so it must
 # never land in the committed append-only record trail. See sim/README.md's
@@ -23,6 +24,9 @@ sim/build/
 
 # layout/ DRC/LVS flow: local klt install, created by layout/bin/setup-venv.sh
 layout/.venv/
+# PLL layout flow scratch: raw outputs are staged here, then stored in the
+# artifact store (DR-012); only the manifest and record.md are committed.
+layout/pll/build/
 # >>> loom-managed (do not edit) >>>
 # Loom runtime state (don't commit these)
 .loom-in-use
@@ -51,7 +55,6 @@ layout/.venv/
 .loom/claims/
 .loom/locks/
 .loom/signals/
-.loom/sweep-dispatch-tap/
 .loom/status/
 .loom/retry-state/
 .loom/exit-codes/
@@ -88,6 +91,7 @@ layout/.venv/
 .loom/api-keys-*/
 .loom/account-health.json
 .loom/account-health.lock
+.loom/account-ranking.codex
 .loom/CANARY
 .loom/*.log
 .loom/*.sock
@@ -102,8 +106,11 @@ layout/.venv/
 .loom/gh-config-by-owner/
 .loom/gh-config-by-owner.*/
 .loom/gh-config-by-owner-*/
-.loom-local/
+/.loom-local/
 # <<< loom-managed <<<
 
 # Repo Skills machine-local install metadata (absolute source path + timestamp)
 .claude/skills/repo/.install-local.json
+
+# Repo Skills Codex-side machine-local install metadata (never committed)
+.agents/skills/repo/.install-local.json

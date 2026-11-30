@@ -17,6 +17,16 @@ One file per decision, DR-NNN-<slug>.md. See CLAUDE.md.
 | [DR-009](DR-009-phase-output-scope-and-consumer-clock-gaps.md) | Scope disposition of a phase-shifted / multiplied clock output and related consumer clock gaps (row 2 stays DRAFT) | proposed |
 | [DR-010](DR-010-phase-or-multiplied-output-proposal.md) | Proposal: quarter-cycle phase output (2x VCO + I/Q ÷2) vs. multiplied-clock output; follow-on to DR-009 on the operator's #332 response (rows 2/14/15 stay DRAFT) | proposed |
 | [DR-011](DR-011-500mhz-feasibility-plan.md) | Bounded feasibility plan for a proposed 500 MHz clock output (rows 2/14 stay DRAFT, row 9 unchanged; no stage authorized) | proposed |
+| [DR-012](DR-012-evidence-bytes-in-artifact-store.md) | Raw run evidence goes to the artifact store; git keeps the manifest and the Markdown record (no spec row touched) | ratified |
+| [DR-013](DR-013-locktiming-evidence-in-artifact-store.md) | The LOCK timing runner stores its group bytes in the artifact store; git keeps manifests and the JSON records (supersedes one sentence of DR-012; no spec row touched) | ratified |
+| [DR-014](DR-014-spiceinit-not-stored-evidence.md) | The boilerplate `.spiceinit` is not staged as run evidence (narrows what DR-012 stores; no spec row touched) | ratified |
+| [DR-015](DR-015-pinned-boilerplate-not-stored-evidence.md) | Boilerplate files pinned by (name, sha256) are not staged as run evidence (extends DR-014; no spec row touched) | proposed |
+| [DR-016](DR-016-resumed-run-dedupes-with-pointer.md) | A resumed run does not re-store bytes already committed under the record it resumed from; the manifest entry carries `supplied_by` (narrows DR-014's rejected dedupe; no spec row touched) | proposed |
+| [DR-017](DR-017-phase-window-miss-response.md) | Phase-window band miss: no tap count of the measured delay chains fits; proposed response — a PVT-tracking window realization (no spec row touched, DR-007 unchanged) | proposed |
 
 The "Status" column is authoritative only for records added with this index;
 for earlier records, the record's own header is the source of truth.
+
+Adding or removing a record edits this index, which the item 10 signoff
+inventory pins: the same PR must run the re-attestation chain documented in
+`signoff/README.md` ("Adding or removing a decision record").

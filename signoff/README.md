@@ -6,7 +6,8 @@ and re-checked in CI. Nothing in this repository hand-maintains a parallel
 met/unmet checklist; if a sentence anywhere claims this block does or does not
 clear a T1 item, the report is what settles it.
 
-Today the verdict is **3 of 22 T1 rows met** — item 3 (DRC clean), once per
+Today the verdict is **9 of 22 T1 rows met** — items 1 (design sources), 3
+(DRC clean), 9 (testbenches shipped) and 10 (repo hygiene), once per
 partition, and item 8 (characterization report) for the analog partition
 only — and `tier: null`. Every other row is `unmet` with `reason:
 "no_evidence"`. That is the correct, expected result for a block at this
@@ -23,14 +24,14 @@ reason this directory exists before the evidence does rather than after.
 | `evidence/characterization-report.json` | The `"kind": "generic"` envelope item 8 cites over `measurements/report.md`, with that report's SHA-256 pinned. Hand-edited, like the manifest; its `summary` states what the citation does **not** assert (see "Item 8" below). |
 | `tier-report.json` | `klt signoff --manifest … --format json` output. **Generated — do not edit.** Re-render with `bash signoff/run-signoff.sh`. |
 | `run-signoff.sh` | Renders the report (`bash signoff/run-signoff.sh`) or verifies the committed one (`--check`, which is what CI runs), after three guards `klt signoff` does not apply itself (see "Three guards this repo adds"). |
-| `readme-manifest-consistency.py` | Checks this README and `docs/t1-gap.md` against the manifest and the rendered report: item 3's record IDs, every "N of M T1 rows met" phrase, the block kind, and that item 8's envelope summary names every row its report records as FAIL or without evidence. Needs no `klt`; runs in `npm run check:ci`. |
+| `readme-manifest-consistency.py` | Checks this README and `docs/t1-gap.md` against the manifest and the rendered report: item 3's record IDs, every "N of M T1 rows met" phrase, the block kind, that item 8's envelope summary names every row its report records as FAIL or without evidence, and that this README restates no full 64-hex `sha256:` pin literal — the manifest and the cited envelopes are the authoritative holders of pin values, and hand-restated copies have gone stale on re-pin (see "Item 3"/"Item 8"). Needs no `klt`; runs in `npm run check:ci`. |
 | `item6_preconditions.py` | Re-derives, from the repo's own artifacts, which of T1 item 6's preconditions are still outstanding — the facts case **4b** below used to carry only in prose. Needs no `klt`, no PDK and no network; `--check` runs in `npm run check:ci`. |
 | `item6-preconditions.md` | That derivation. **Generated — do not edit.** Re-render with `python3 signoff/item6_preconditions.py --write`. Row 3 also states whether the control's `detected` verdict is *reachable* over the cited campaign at all, and rows 3 and 5 both name what it would cost to satisfy them together — see `sim/pll-lock-mc/analysis/negative-control/reachability.md`, which measures and derives both. |
 
 ## Reproducing
 
 ```sh
-pip install 'klayout-tools==0.7.0'
+pip install 'klayout-tools==0.8.0'
 bash signoff/run-signoff.sh --check    # verify the committed report
 bash signoff/run-signoff.sh            # re-render it after changing the manifest
 
@@ -101,45 +102,92 @@ not by `klt sta`/`klt functional-verification`/`klt place-and-route` outputs
 this repo has no flow to produce — but the *reason* differs from the sub-case
 as written, so it is stated here rather than borrowed.
 
-## Items 1, 9, 10: inventories awaiting `klt signoff --attest`
+## Items 1, 9, 10: tool-attested inventories
 
-Items 1, 9 and 10 are graded `unmet` / `no_evidence` although the substance is
-committed, because the manifest cites no artifact-anchored envelope for them.
-Those envelopes are meant to be tool-produced by `klt signoff --attest
-{1,9,10} --inventory <file>` (klayout-tools#2844), which landed after the
-0.7.0 release this repo pins (`signoff/run-signoff.sh`, `ci.yml`,
-`scripts/audit-headless.sh`). `klt signoff --help` at 0.7.0 shows no
-`--attest`.
+Items 1, 9 and 10 are cited from envelopes produced by `klt signoff --attest
+{1,9,10} --inventory <file>` (klt 0.8.0, the pin). Nothing here hand-writes an
+envelope or a hash; each envelope's `status` is derived from the checks klt ran.
 
-**Decision: wait for a klt release that contains `--attest`.** Nothing here
-hand-writes an envelope or a hash; a repo-local script faking one would defeat
-the tool-produced guarantee. What is committed now:
+- `signoff/inventory/` -- one `schema_version: 1` inventory per attested row
+  (`item1-analog`, `item1-digital`, `item9-analog`, `item9-digital`,
+  `item10`).
+- `signoff/evidence/attest-<inventory>.json` -- the produced envelope. The
+  manifest keys `1.analog`, `1.digital`, `9.analog`, `9.digital` and `10` pin
+  each inventory's content hash (the artifact the envelope binds).
+- `run-signoff.sh --check` re-attests every envelope
+  (`klt signoff --attest N --inventory F --check ENVELOPE`), so editing an
+  inventoried file, a netlist snapshot, or a pin fails the build instead of
+  leaving a stale `met`. Regenerate with
+  `klt signoff --attest N --inventory F -o signoff/evidence/attest-<name>.json`,
+  re-pin the inventory hash in the manifest, then `bash signoff/run-signoff.sh`.
 
-- `partition_boundary` in `block-manifest.json` (same files as the section
-  above), which the report carries onto every partitioned row.
-- `signoff/inventory/` -- one inventory per attested item (`item1-analog`,
-  `item1-digital`, `item9-analog`, `item9-digital`, `item10`) listing the exact
-  files, bench directories, cold-start and CI commands each claims. The layout
-  is provisional (no klt inventory schema exists at the pin) and
-  `signoff/tests/test_inventories.py` checks every listed path exists.
-  `design/lock-detector` has no block-level schematic and is not inventoried;
-  item 2 is out of scope (routed top level not LVS-clean, #18).
+What each attests, and what it does not:
 
-When a release lands: bump the three pins together, check with
-`uvx --from "klayout-tools==X.Y.Z" klt ...`, conform the inventories to the
-real schema, produce the envelopes into `signoff/evidence/`, pin their hashes
-in the manifest, and add the `--attest --check` re-attestation to
-`run-signoff.sh --check` (already run by CI). The open_pdks re-pin (#295-#299)
-changes `sim/pdk.json`, so it will turn item 9 stale by design.
+- Item 1: schematics plus derived netlist snapshots; freshness is
+  `signoff/design-snapshot-consistency.py` (snapshot-to-snapshot consistency,
+  not a schematic equivalence proof). `design/top` is listed under analog (the
+  integration level). `design/lock-detector` has no block-level schematic and
+  is not inventoried.
+- Item 9: the testbench definitions (`tb.json`, `tb_*.sch`, power requests)
+  of the bench directories backing each partition, `sim/selftest.sh` and
+  `sim/pdk.json`; the cold start is the headless default `bash
+  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.8.0.
+  It does not run simulations. The open_pdks re-pin (#295-#299) changes
+  `sim/pdk.json` and will turn item 9 stale by design.
+- Item 10: README, LICENSE, `ci.yml` and the tracked `spec/` files, with
+  `npm run check:ci` as a `local_only` check: `--check` carries its committed
+  outcome rather than re-running it (CI runs it as the preceding step, and
+  re-running it here would nest the signoff tests). The PDK smoke job is not
+  declared.
+- Item 2 stays out of scope (routed top level not LVS-clean, #18).
+
+Negative control (measured, scratch edit reverted): appending one space to
+`design/vco/netlist/vco_ring5.spice` makes `klt signoff --attest 1 --inventory
+signoff/inventory/item1-analog.json --check signoff/evidence/attest-item1-analog.json`
+exit 3 with `drift: attestation.checks.9.content_hash`.
+
+### Adding or removing a decision record: the item 10 re-attestation chain, in the same PR
+
+`spec/decision-records/README.md` -- the decision-record index -- is one of
+the files the item 10 inventory hashes, so **adding or removing a decision
+record always drifts the committed item 10 envelope**: the required index-row
+edit changes that pinned hash, and `run-signoff.sh --check` (the second CI
+gate) exits 1 until the same PR re-attests. A new record *file* itself is not
+asserted until it is listed in `signoff/inventory/item10.json` -- it is the
+index row that triggers the chain. The chain, concretely (step 0 is the
+inventory edit the regeneration text above presupposes; steps 1-3 are that
+text, specialized to item 10):
+
+0. for a **new** record, first add its path to the `hygiene` array in
+   `signoff/inventory/item10.json` -- the array is an explicit enumeration,
+   so an unlisted record is not attested, and following steps 1-3 alone ends
+   green with the new record silently missing; for a removal, drop its path;
+1. `klt signoff --attest 10 --inventory signoff/inventory/item10.json -o
+   signoff/evidence/attest-item10.json` (klt 0.8.0, the pin -- e.g. via
+   `uvx --from "klayout-tools==0.8.0"` where the host `klt` is not 0.8.0);
+2. when the record set changed, re-pin the inventory hash for key `10` in
+   `signoff/block-manifest.json` (the manifest pins the inventory's content
+   hash, which the envelope's `provenance.input.content_hash` repeats -- an
+   index-row-only edit leaves the inventory byte-identical and this pin
+   unchanged);
+3. `bash signoff/run-signoff.sh` to re-render `signoff/tier-report.json`.
+
+Worked precedent: `092453b`, `a0201ae` and `33872097` (the DR-015, DR-016 and
+DR-017 index rows), each touching the same four files -- the inventory (the
+new record added), the re-attested envelope, the re-pinned manifest and the
+re-rendered tier report.
 
 ## Item 3 (met, both partitions), and what it does and does not say
 
 Item 3 cites
 `layout/pll/reports/20261020-164647-ba142d6/drc.json` — the DRC envelope of
-the record `layout/pll/reports/LATEST` currently names — with its input pinned
-to `sha256:5133a0ac0340a28a736414a3f6664a036b6a3361498ddfbbf2ba5ca8583abeb4`,
-which is the SHA-256 of `pll_top.gds` committed in that same record directory
-(re-hashed on every run, see "Three guards this repo adds"). It is cited once,
+the record `layout/pll/reports/LATEST` currently names — with its input
+pinned, in the manifest's item-3 `content_hash`, to the SHA-256 of the
+`pll_top.gds` committed in that same record directory. This README does not
+restate that pin value — the manifest is its only authoritative holder, and
+a restated copy goes stale on the next re-pin — because guard 1 re-hashes
+the envelope's input from its live bytes on every run (see "Three guards
+this repo adds"). It is cited once,
 with a kind-independent `"3"` key, so it grades both partitions' rows: the
 stream it ran on is the composed `pll_top` cell, which contains both
 partitions' devices.
@@ -192,18 +240,18 @@ the expected direction of travel, not a regression to be argued away.
 This same record already carries evidence for exactly one of those 35 rules,
 and it complicates the forecast rather than simply confirming it. The
 record's own routed spot-check
-(`layout/pll/reports/20261020-164647-ba142d6/route-spot-check/drc.json`)
+(`layout/pll/reports/20260924-041509-c53e7c4/route-spot-check/drc.json`)
 reports `status: "clean"`, zero violations — but not because a full route
 passed `met1.space.1` clean. Per that same record's `record.md` ("Routing
 spot-check"), the router's spacing-aware collision check (new at `klt`
-0.6.0) declined 51 of the 929 undrawn two-pin legs specifically because
+0.6.0) declined 51 of the 923 undrawn two-pin legs specifically because
 drawing them would violate `met1.space.1`, which is exactly why the rule no
 longer appears in the spot-check's violation list. The zero reflects legs
 the router refused to draw, not legs it drew and that passed, so it does not
 establish that a fully-routed `pll_top` stays clean of `met1.space.1` once
 those legs are actually routed. An earlier, now-superseded record's own
 routed spot-check
-(`layout/pll/reports/20260906-195205-4a08c71/route-spot-check/drc.json`,
+(`layout/pll/reports/20260906-195205-4a08c71/route-spot-check/drc.json`, <!-- signoff-historical-record -->
 cited by this block-manifest before issue #157's pin bump) shows the failure
 mode directly: `status: "violations"`, `rule_counts: {"met1.space.1": 2}` —
 on a rule that is not in the `rules_skipped` list above, so it was fully
@@ -215,9 +263,10 @@ router declined to draw the legs that would have.
 
 Two further disclosures that belong with the claim:
 
-- The deck is `klt`'s own curated `sky130` deck, pinned by content hash
-  (`sha256:5afac7ab8561545859f5e2e74f4621c6ffc052756dc8fe344ea263398e96b240`),
-  and the envelope records `released: false` for it — `klt`'s deck-history
+- The deck is `klt`'s own curated `sky130` deck, pinned by content hash in
+  the cited envelope's `provenance.deck.content_hash` — the value lives only
+  there, not restated in this README, so it cannot go stale here — and the
+  envelope records `released: false` for it — `klt`'s deck-history
   lookup did not confirm that this deck revision ships in any released
   `klayout-tools` version. It is not a foundry signoff runset, and this row
   is not a foundry signoff result.
@@ -229,10 +278,12 @@ Two further disclosures that belong with the claim:
 Item 8 is cited under the key `"8.analog"` at
 `signoff/evidence/characterization-report.json`, a `"kind": "generic"`
 envelope — the only kind item 8 accepts at the pinned `klt` — whose
-`provenance.input.content_hash` and the manifest's pin are both
-`sha256:9342763c067772a2f2bae175afdc2bbcc7724c3f869e5412773e95fbb7f65584`, the
-SHA-256 of the committed `measurements/report.md`. Guard 1 re-hashes that file
-from its live bytes on every run.
+`provenance.input.content_hash` and the manifest's `8.analog` pin are the
+same value: the SHA-256 of the committed `measurements/report.md`. This
+README deliberately does not restate that value — the manifest and the
+envelope are its authoritative holders, and a restated copy goes stale on
+the next re-pin — while guard 1 re-hashes that file from its live bytes on
+every run.
 
 **Why the report is the artifact item 8 names, for the analog partition.**
 Item 8's text asks for "one aggregated, current artifact summarizing
@@ -251,16 +302,17 @@ figures; the numbers are in the records it points to.
 
 **Why the digital partition is not cited.** Item 8 adds, for a mixed-signal
 digital partition, "Fmax, area, and power across the corner set, not just
-functional pass/fail". The report's Fmax section holds no committed Fmax
-record yet, and it records
-`No evidence` for row 12 (power) and row 18 (area). Its only digital-partition
-evidence is row 4's divider records, which are functional pass/fail. The
-divider's maximum correct-division frequency exists only as an informal,
-uncommitted per-corner table in `design/divider/DESIGN.md` (see
-`sim/divider/testbench/tb.json`'s `analysis` note), which is not an evidence
-record and is not in the report. So `8.digital` stays `unmet` /
-`no_evidence`. Citing the same envelope for it would produce a green row
-that the checklist text contradicts.
+functional pass/fail". The report's Fmax section now holds committed Fmax
+records for modulus 4 (`sim/divider-fmax/records/20261116-065229-beef805.md`,
+which supersedes the 2026-11-14 record via a resumed re-run that reproduced
+its per-cell table exactly), modulus 5
+(`sim/divider-fmax/records/20261118-194915-d81bccb.md`) and modulus 25
+(`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), but the report still
+records `No evidence` for row 12 (power) and row 18 (area). That alone decides
+it: the checklist requires Fmax, area and power across the corner set, and two
+of the three still have no evidence at all.
+So `8.digital` stays `unmet` / `no_evidence`. Citing the same envelope for
+it would produce a green row that the checklist text contradicts.
 
 **What `status: "pass"` asserts, and what it does not.** It asserts only that
 the report is the artifact item 8 names. It does **not** assert that any spec

@@ -23,11 +23,24 @@ name: CI
 #   - `sim/run_corners.py pdk-smoke` (the harness's own liveness test: proves
 #     the pinned sky130 PDK models load in ngspice, xschem netlists
 #     headlessly, and the PVT knobs actually reach the simulator) via
-#     `sim/selftest.sh --quick --record --require-pdk` -> requires xschem +
-#     ngspice + the ~1 GB sky130 PDK via ciel, so per CLAUDE.md's
+#     `sim/selftest.sh --quick --require-pdk` -> requires xschem +
+#     ngspice + `klt` (the harness netlists schematics via `klt netlist`,
+#     never raw xschem) + the ~1 GB sky130 PDK via ciel, so per CLAUDE.md's
 #     "headless only" CI guideline it does NOT block every PR. It runs in the
 #     `pdk-smoke` job on a nightly schedule, on manual dispatch, and opt-in on
-#     a PR via the `run-pdk-smoke` label.
+#     a PR carrying the `run-pdk-smoke` label -- which is evaluated on that
+#     PR's next push or a manual `workflow_dispatch`, not at label-write time:
+#     the `on:` block below deliberately omits the `labeled` type (issue #487),
+#     because Loom drives this repo's PR lifecycle through label writes and
+#     each would re-run every job on an unchanged head, burning hosted minutes
+#     and racing post-verdict.sh's exact-head CI gate. The smoke runs WITHOUT
+#     `--record`
+#     (issue #526): recording mints an evidence record, which needs an
+#     artifact broker (`KLT_ARTIFACT_BROKER`, fail-closed per DR-012 with no
+#     fallback to committing the bytes) and CI has no broker -- evidence
+#     minting stays a human/agent run, not a CI step (see the `sim/` bullet
+#     below); the smoke still proves the toolchain works end to end, it just
+#     does not persist a record.
 #   - `layout/bin/run-trivial-cell-flow.sh` (the `klt` DRC/LVS flow's own
 #     gating proof) needs the sky130 PDK too and is not yet wired into this
 #     workflow -- run it by hand per layout/README.md; its checked-in
@@ -47,7 +60,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   schedule:
     # 06:00 UTC daily
     - cron: "0 6 * * *"
@@ -83,7 +96,7 @@ jobs:
         # layout/requirements.txt's (the flow that produces evidence moves on
         # its own schedule from the grader that reads it); both versions are
         # recorded in the report.
-        run: pip install 'klayout-tools==0.7.0'
+        run: pip install 'klayout-tools==0.8.0' && klt --version
 
       - name: signoff/run-signoff.sh --check (T1 tier verdict vs. the committed report)
         # signoff/tier-report.json is this block's T1 verdict of record --
@@ -96,7 +109,7 @@ jobs:
         run: bash signoff/run-signoff.sh --check
 
   pdk-smoke:
-    name: PDK-gated harness smoke test (nightly / workflow_dispatch / 'run-pdk-smoke' label)
+    name: PDK-gated harness smoke test (nightly / workflow_dispatch / 'run-pdk-smoke' label, effective on the next push)
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'schedule' ||
@@ -110,10 +123,61 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install ngspice + xschem
+      - name: Install ngspice + the xschem runtime libraries
+        # ngspice stays on apt; its pin is separate work. xschem is NOT an apt
+        # package here: the next step installs the fleet-pinned release asset
+        # (the version every committed schematic records; noble's apt package
+        # is older). That binary links a few system libraries, so this step
+        # declares exactly its direct NEEDED entries (`objdump -p
+        # /opt/eda/xschem/bin/xschem`, release 3.4.7-2am.1): libX11, libXpm,
+        # libcairo, libtcl8.6 and libtk8.6 -- apt pulls the rest (libXft,
+        # libXss, libxcb, ...) as their dependencies. The ubuntu-24.04 runner
+        # image ships tcl/tk (package `tk`) but nothing that pulls libxpm4
+        # (its published apt list, as of 2026-11-28); the #525 source build
+        # never noticed because its -dev build dependencies brought them all
+        # in. Ones already present are a no-op. Re-derive this list when
+        # .github/xschem-pin.json changes.
         run: |
           sudo apt-get update
-          sudo apt-get install -y ngspice xschem
+          sudo apt-get install -y ngspice libx11-6 libxpm4 libcairo2 libtcl8.6 libtk8.6
+
+      - name: Install xschem (fleet-pinned release asset, sha256-verified)
+        # .github/scripts/install-xschem.sh is a verbatim copy of
+        # 2AMLogic/klayout-tools scripts/install-xschem.sh @ 646532a (issue
+        # #613): it downloads the public release asset the pin names, checks
+        # its sha256 BEFORE anything is unpacked, and unpacks at
+        # /opt/eda/xschem -- the asset's compile-time prefix, which the tree
+        # cannot be relocated from, so xschem finds its own devices/*.sym
+        # without an --rcfile. XSCHEM_MANIFEST points at the vendored pin so
+        # the digest is the one committed in this repo, not whatever the
+        # fleet manifest on main says today.
+        #
+        # The script only PRINTS the PATH directory, on the install path and
+        # on its already-installed early return alike, so the GITHUB_PATH line
+        # is separate and unconditional (the #525 script's early return
+        # skipped its own GITHUB_PATH write, leaving later steps without
+        # xschem).
+        env:
+          XSCHEM_MANIFEST: ${{ github.workspace }}/.github/xschem-pin.json
+        run: |
+          .github/scripts/install-xschem.sh
+          echo /opt/eda/xschem/bin >> "$GITHUB_PATH"
+
+      - name: Install xschem again (already-installed branch, fresh GITHUB_PATH)
+        # Guards the early-return path. This step starts by emptying
+        # GITHUB_PATH, so the PATH line is shown to populate a fresh, empty
+        # file when the script installs nothing -- and that the script took
+        # the already-installed branch rather than reinstalling.
+        env:
+          XSCHEM_MANIFEST: ${{ github.workspace }}/.github/xschem-pin.json
+        run: |
+          : > "$GITHUB_PATH"
+          out="$(.github/scripts/install-xschem.sh 2>&1)"
+          printf '%s\n' "$out"
+          grep -q 'already installed' <<<"$out"
+          echo /opt/eda/xschem/bin >> "$GITHUB_PATH"
+          grep -qx /opt/eda/xschem/bin "$GITHUB_PATH"
+          echo "GITHUB_PATH: $(cat "$GITHUB_PATH")"
 
       - name: Install ciel
         run: pip install --user ciel==2.6.1
@@ -124,7 +188,59 @@ jobs:
           commit="$(python3 -c "import json;print(json.load(open('sim/pdk.json'))['open_pdks_commit'])")"
           ciel enable --pdk-family sky130 -l sky130_fd_pr "$commit"
 
+      - name: Install klt (klayout-tools) for the harness smoke run
+        # sim/harness/runner.py netlists every testbench schematic via
+        # `klt netlist` (the sanctioned headless entry; a raw `xschem` can
+        # hang in the Tk event loop), so the smoke needs `klt` on PATH too
+        # (issue #526): without it stage 3 dies with FileNotFoundError before
+        # any simulation runs. Pinned for the same reason as the checks job's
+        # install above, and deliberately its own literal rather than a read
+        # of layout/requirements.txt: the sim harness moves on its own
+        # schedule from the layout flow and the signoff grader (all three
+        # pins happen to sit at 0.8.0 today).
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          pip install --user 'klayout-tools==0.8.0' && klt --version
+
+      - name: Verify xschem (pinned install on PATH, pinned tag, headless netlist)
+        # Three checks, one per way a pinned-binary install goes wrong:
+        #  1. `xschem` resolves to /opt/eda/xschem/bin/xschem -- the
+        #     GITHUB_PATH line took effect and nothing else on the runner
+        #     shadows it;
+        #  2. the installed tree carries the pinned tag and digest. The
+        #     installer writes .installed-version only after the digest check
+        #     and the unpack, so the marker names the bytes that were
+        #     verified. Both values are read from the vendored pin: this step
+        #     carries no second copy of them;
+        #  3. a headless `klt netlist` of a committed testbench succeeds --
+        #     the sanctioned entry (a raw `xschem` can hang in the Tk event
+        #     loop). sim/pdk-smoke's testbench instantiates xschem's stock
+        #     devices/vsource.sym as well as a sky130_fd_pr symbol, so this
+        #     fails unless the binary found its own symbol library at the
+        #     compile-time prefix AND the PDK is enabled.
+        # `xschem --version` exits non-zero even when it works: the verdict is
+        # its banner, the same way a netlist is judged by its output file.
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          want="$(jq -er '.tools.xschem.tag' .github/xschem-pin.json)"
+          sha="$(jq -er '.tools.xschem.sha256' .github/xschem-pin.json)"
+          got="$(command -v xschem)"
+          echo "xschem resolves to: $got"
+          [ "$got" = /opt/eda/xschem/bin/xschem ]
+          marker="$(cat /opt/eda/xschem/.installed-version)"
+          echo "installed-version marker: $marker"
+          [ "$marker" = "${want} ${sha}" ]
+          ver="$(xschem --version 2>&1 || true)"
+          printf '%s\n' "$ver"
+          grep -Fx "XSCHEM V${want}" <<<"$ver"
+          mkdir -p "$RUNNER_TEMP/xschem-verify"
+          netlist="$RUNNER_TEMP/xschem-verify/tb_pdk_smoke.spice"
+          klt netlist --rcfile sim/xschemrc -o "$netlist" \
+            sim/pdk-smoke/testbench/tb_pdk_smoke.sch
+          grep -q '^V1 ' "$netlist"
+          grep -q 'sky130_fd_pr__res_generic_po' "$netlist"
+
       - name: Run sim/selftest.sh (quick PVT subset, PDK required)
         run: |
           export PATH="$HOME/.local/bin:$PATH"
-          bash sim/selftest.sh --quick --record --require-pdk
+          bash sim/selftest.sh --quick --require-pdk

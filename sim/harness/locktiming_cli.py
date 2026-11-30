@@ -14,7 +14,6 @@ reason; nothing is simulated locally and nothing is invented. Stdlib only.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import shutil
@@ -26,21 +25,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+from . import evidence_store as E
 from . import fmax_klt as K
+from . import klt_submit
 from . import locktiming as L
+from . import report as R
+from .klt_waveform import read_klt_waveform
 
 RECORD_SCHEMA = "sky130-pll.lockdet-timing.record/1"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RECORDS = REPO_ROOT / "sim" / "lockdet-timing" / "records"
+BENCH = "lockdet-timing"
+EVIDENCE_FILES = (K.REQUEST_NAME, K.NET_NAME, "report.json", "stderr.log")
+_NOT_RID = re.compile(r"[^A-Za-z0-9._-]")
 _STRIP = re.compile(r"^\s*(\.lib\s.*|\.end|\.control|\.endc)\s*$", re.IGNORECASE)
 
 
 class RunnerError(RuntimeError):
     pass
-
-
-def sha(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
 
 
 def required_traces(m: dict) -> list:
@@ -62,7 +64,8 @@ def load_candidate(spec: str) -> dict:
         raise RunnerError(f"{np_}: netlist must contain the @VDD@ supply placeholder")
     return {"manifest": m, "uid": (m["product_id"], m["candidate_id"]), "manifest_path": mp,
             "netlist_path": np_, "netlist": ntext.decode(),
-            "manifest_sha256": sha(mtext), "netlist_sha256": sha(ntext)}
+            "manifest_sha256": R.sha256_bytes(mtext),
+            "netlist_sha256": R.sha256_bytes(ntext)}
 
 
 def body_for(cand: dict, vdd: float) -> str:
@@ -111,9 +114,8 @@ def scope(points: list, which: str) -> str:
 def read_waves(path, names) -> dict:
     """{name: {t, v}} from a klt waveform JSON; absent names are omitted so the
     reducer reports a missing trace, never an invented one."""
-    wave = json.loads(Path(path).read_text())
-    cols = {v["name"].lower(): i for i, v in enumerate(wave["variables"])}
-    pts = wave["points"]
+    variables, pts = read_klt_waveform(path)
+    cols = {name.lower(): i for i, name in enumerate(variables)}
     return {n: {"t": [p[0] for p in pts], "v": [p[cols[f"v({n})"]] for p in pts]}
             for n in names if f"v({n})" in cols}
 
@@ -139,13 +141,14 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
     req = build_group_request(cand, g)
     (gdir / K.REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
     job = {"group": item["key"], "dir": item["key"], "supply_v": g.supply_v, "job_id": None,
-           "netlist_sha256": sha(body.encode()), "pdk": req["models"], "failure": None,
-           "request_sha256": sha((gdir / K.REQUEST_NAME).read_bytes())}
+           "netlist_sha256": R.sha256_bytes(body.encode()), "pdk": req["models"],
+           "failure": None,
+           "request_sha256": R.sha256_file(gdir / K.REQUEST_NAME)}
     out = {"job": job, "report": None, "gdir": gdir}
     cmd = [klt, "sim", str(gdir / K.REQUEST_NAME), "-o", str(gdir / "out"),
            "--backend", "batch", "--format", "json"]
     try:
-        proc, _ = K.submit_with_capacity_retry(
+        proc, _ = klt_submit.submit_with_capacity_retry(
             cmd, runner=runner, timeout=int(cand["manifest"]["windows"]["timeout_s"]) + 5400,
             usable_exit=K._USABLE_EXIT, retries=retries, wait_s=wait_s, sleep=sleep, log=log,
             label=f"  {item['key']}")
@@ -209,8 +212,9 @@ GROUP_SCHEMA = "sky130-pll.lockdet-timing.group/1"
 
 
 def matrix_id(cands, points) -> str:
-    return sha(json.dumps([[c["manifest_sha256"], c["netlist_sha256"]] for c in cands]
-                          + [sorted(points)]).encode())[:16]
+    return R.sha256_bytes(json.dumps(
+        [[c["manifest_sha256"], c["netlist_sha256"]] for c in cands]
+        + [sorted(points)]).encode())[:16]
 
 
 def load_group_records(gdir: Path) -> dict:
@@ -228,33 +232,93 @@ def group_done(recs: list) -> dict | None:
     return ok[-1] if ok else None
 
 
-def write_group_record(gdir: Path, item: dict, res: dict, rows: list, supersedes) -> Path:
-    """Persist one finished group immediately; exclusive create, never overwrite."""
+class GroupStore:
+    """Stages one finished group's bytes under the git-ignored `sim/build/` and
+    stores them with `klt artifact put` (DR-012, DR-013). `put=None` and
+    `preflight=None` are the real `klt` paths; tests inject fakes, called with
+    `repo_root` alone. `repo_root` decides where manifests land. `klt` (None:
+    `SKY130_PLL_KLT`, then PATH) names the binary for the real ones -- the same
+    binary `klt sim` runs."""
+
+    def __init__(self, repo_root: Path = REPO_ROOT, put=None, preflight=None, klt=None):
+        self.repo_root, self.put, self._preflight, self.klt = repo_root, put, preflight, klt
+
+    @property
+    def stage_root(self) -> Path:
+        return self.repo_root / "sim" / "build" / BENCH
+
+    def preflight(self) -> None:
+        if self._preflight is None:
+            E.preflight(self.repo_root, klt=self.klt)
+        else:
+            self._preflight(self.repo_root)
+
+    def store_group(self, mid: str, stem: str, src: Path, lineage=()) -> str:
+        """Stage `src`'s evidence files, store them, install the group manifest;
+        -> the manifest path relative to the repo. Raises `E.StoreError`, leaving
+        the staged bytes in place and nothing in git. `lineage` (resume only,
+        DR-016): committed record directories this run resumed from; a staged file
+        whose bytes already live there is not stored again and the manifest entry
+        carries `supplied_by` naming that committed path."""
+        rid = _NOT_RID.sub("_", stem)
+        stage = self.stage_root / mid / rid
+        stage.mkdir(parents=True, exist_ok=True)
+        for name in EVIDENCE_FILES:
+            if (src / name).is_file():
+                shutil.copy2(src / name, stage / name)
+        files = E.stage_files(stage, f"sim/{BENCH}/groups/{mid}/{rid}")
+        mpath = E.manifest_path(self.repo_root, BENCH, rid)
+        if mpath.exists():
+            raise E.StoreError(f"{mpath.name} already exists; refusing to overwrite evidence")
+        files, supplied = E.split_resumed(files, E.lineage_index(self.repo_root, lineage))
+        if self.put is None:
+            manifest, _empty = E.put_files(files, self.repo_root, klt=self.klt)
+        else:
+            manifest, _empty = self.put(files, self.repo_root)
+        E.add_supplied(manifest, supplied)
+        E.install_manifest(manifest, mpath)
+        return mpath.relative_to(self.repo_root).as_posix()
+
+
+def write_group_record(gdir: Path, item: dict, res: dict, rows: list, supersedes,
+                       store: GroupStore, lineage=()) -> Path:
+    """Persist one finished group immediately; exclusive create, never overwrite.
+    The group's bytes go to the artifact store first; only the small JSON record
+    (the resume state) and the manifest reference land in git."""
     gdir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     stem = f"{item['key']}.{stamp}"
     path = gdir / f"{stem}.json"
+    if path.exists():
+        raise FileExistsError(path)
+    res["job"]["evidence_manifest"] = store.store_group(gdir.name, stem, res["gdir"], lineage)
     rec = {"schema": GROUP_SCHEMA, "group": item["key"], "job": res["job"], "rows": rows,
            "supersedes": supersedes}
     with open(path, "x") as f:  # raises FileExistsError rather than editing a record
         f.write(json.dumps(rec, indent=1, sort_keys=True, default=list) + "\n")
-    dst = gdir / stem
-    dst.mkdir()
-    for name in (K.REQUEST_NAME, K.NET_NAME, "report.json", "stderr.log"):
-        if (res["gdir"] / name).is_file():
-            shutil.copy2(res["gdir"] / name, dst / name)
     return path
 
 
 def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
             sleep=time.sleep, log=print, split_temps=False, groups_dir=None,
-            resume=False, max_groups=None, only=None) -> dict:
+            resume=False, max_groups=None, only=None, store=None,
+            resume_from=None) -> dict:
     """Run the plan. With `groups_dir`, every finished group is written there at once
     (append-only). `resume` skips groups that already have a successful record;
     `max_groups` bounds the jobs submitted in this invocation. `pending` lists the
-    group keys still lacking a successful record."""
+    group keys still lacking a successful record. `store` (a `GroupStore`) is
+    required with `groups_dir`: the group bytes never go to git."""
+    if groups_dir and store is None:
+        raise RunnerError("group records need an evidence store (DR-013)")
     by_uid, jobs, pending, submitted = {}, [], [], 0
     prior = load_group_records(groups_dir) if groups_dir else {}
+    # DR-016: the group records this run resumed over (as they stood at its start)
+    # plus the combined record it supersedes are its declared lineage.
+    lineage = []
+    if resume and groups_dir:
+        lineage = [groups_dir / r["_stem"] for recs in prior.values() for r in recs]
+        if resume_from is not None:
+            lineage.append(resume_from)
     for item in plan(cands, points, split_temps):
         key, done = item["key"], group_done(prior.get(item["key"], []))
         if resume and done:
@@ -275,7 +339,7 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
         if groups_dir:
             hist = prior.get(key) or []
             write_group_record(groups_dir, item, res, rows,
-                               hist[-1]["_stem"] if hist else None)
+                               hist[-1]["_stem"] if hist else None, store, lineage)
         if res["job"].get("failure"):
             pending.append(key)
         jobs.append(res["job"])
@@ -319,7 +383,8 @@ def write_record(rec: dict, records_dir: Path, supersedes: str | None) -> Path:
     return path
 
 
-def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None) -> int:
+def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
+         store=None) -> int:
     ap = argparse.ArgumentParser(prog="run_locktiming.py", description=__doc__.split("\n")[0])
     ap.add_argument("--candidate", action="append", required=True, metavar="MANIFEST=NETLIST")
     ap.add_argument("--points", default="nominal", choices=("nominal", "all"))
@@ -344,6 +409,7 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None) -> int
                     help="with --resume/--max-groups, write the combined record even though "
                          "groups are missing or failed (they grade SIM_FAILED/absent)")
     args = ap.parse_args(argv)
+    store = store or GroupStore(klt=args.klt)
     try:
         cands = [load_candidate(s) for s in args.candidate]
         if len({c["uid"] for c in cands}) != len(cands):
@@ -371,18 +437,24 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None) -> int
         if args.fixture and not args.records_dir:
             raise RunnerError("--fixture needs an explicit --records-dir (never the default)")
         records_dir = args.records_dir or DEFAULT_RECORDS
+        try:  # DR-013: refuse before spending fleet time on a run that cannot be stored
+            store.preflight()
+        except E.StoreError as e:
+            raise RunnerError(f"cannot store evidence: {e}; no fallback to committing "
+                              "the bytes (DR-012)") from e
         with tempfile.TemporaryDirectory(prefix="sky130-pll-locktiming-") as tmp:
-            probe = K.KltBatchBackend(spec=None, manifest=None, work_dir=Path(tmp),
-                                      cache_dir=Path(tmp), klt=args.klt)
+            klt = klt_submit.resolve_klt(args.klt)
             try:
-                probe.preflight()
+                klt_submit.preflight_batch(klt, error_cls=K.KltBatchError)
             except K.KltBatchError as e:
                 raise RunnerError(f"{e}; no local fallback") from e
             mid = matrix_id(cands, points)
-            run = execute(cands, points, klt=probe.klt, runner=runner, work=Path(tmp),
+            run = execute(cands, points, klt=klt, runner=runner, work=Path(tmp),
                           sleep=sleep, split_temps=args.split_temps,
                           groups_dir=records_dir / "groups" / mid, resume=args.resume,
-                          max_groups=args.max_groups, only=args.only)
+                          max_groups=args.max_groups, only=args.only, store=store,
+                          resume_from=(records_dir / args.supersedes
+                                       if args.supersedes else None))
             if (args.resume or args.max_groups is not None or args.only) and run["pending"] \
                     and not args.finalize_incomplete:
                 print(f"{len(run['pending'])} group(s) still lacking a good record "
@@ -404,10 +476,13 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None) -> int
                    {"scope": "SUBSET", "products_absent": "required products not declared",
                     "handoff_ready": False}}
             path = write_record(rec, records_dir, args.supersedes)
-            probe.jobs = run["jobs"]  # retain request, body, report, stderr per group
-            probe.export_jobs(records_dir / rec["record_id"])
         print(f"wrote {path} ({rec['evidence_class']})")
         return 0
+    except E.StoreError as e:
+        print(f"run_locktiming.py: evidence NOT stored, group record not written: {e}. "
+              f"Staged bytes are kept under {store.stage_root}; nothing was committed "
+              "(DR-012, no fallback to committing bytes)", file=sys.stderr)
+        return 1
     except (RunnerError, L.LockTimingError, OSError) as e:
         print(f"run_locktiming.py: {e}", file=sys.stderr)
         return 1

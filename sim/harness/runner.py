@@ -21,6 +21,7 @@ from pathlib import Path
 from . import acmeasure as ac_mod
 from . import cpmeasure as cp_mod
 from . import executor as executor_mod
+from . import klt_submit
 from . import measure as measure_mod
 from .corners import PvtPoint
 from .montecarlo import McTrial
@@ -67,23 +68,25 @@ class McTrialResult:
 def netlist_schematic(
     pdk: ResolvedPdk, xschemrc: Path, schematic: Path, out_dir: Path, repo_root: Path
 ) -> str:
-    """Netlist `schematic` with xschem, headless, against the resolved PDK.
+    """Netlist `schematic` via `klt netlist` (headless xschem), against the resolved PDK.
 
     Returns the netlisted text. Raises NetlistError on any nonzero exit or
     missing output file.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = schematic.stem
+    netlist_path = out_dir / f"{stem}.spice"
+    # `klt netlist` owns the headless xschem invocation (forces -x/-n/-s/-q and
+    # kills a hung run); a raw `xschem` can hang the host in the Tk event loop.
+    # The binary is `SKY130_PLL_KLT`, else `klt` from PATH -- the selection
+    # `klt sim` and `klt artifact put` use for the same run.
     cmd = [
-        "xschem",
-        "-x",
-        "-n",
-        "-s",
-        "-q",
+        klt_submit.klt_command(),
+        "netlist",
         "--rcfile",
         str(xschemrc),
         "-o",
-        str(out_dir),
+        str(netlist_path),
         str(schematic),
     ]
     proc = subprocess.run(
@@ -92,12 +95,11 @@ def netlist_schematic(
         text=True,
         cwd=repo_root,
         env=_env_with_pdk(pdk),
-        timeout=120,
+        timeout=180,
     )
-    netlist_path = out_dir / f"{stem}.spice"
     if proc.returncode != 0 or not netlist_path.is_file():
         raise NetlistError(
-            f"xschem netlisting failed (exit {proc.returncode}):\n"
+            f"klt netlist failed (exit {proc.returncode}):\n"
             f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
         )
     return netlist_path.read_text()
@@ -265,7 +267,7 @@ def purge_unit_artifacts(work_dir: Path, corner_id: str) -> None:
 
     Executor-independent by construction (issue #150): called from
     `run_ngspice_locally` below for the local backend, and from
-    `executor.RemoteBackend.stage` for the remote one -- each backend purges
+    the batch backend's `stage` -- each backend purges
     exactly once, before it does anything that could write this unit's
     artifacts, so every present and future backend inherits the same
     clean-slate guarantee.
@@ -288,7 +290,7 @@ def run_ngspice_locally(
     """Write `unit`'s netlist + a per-run `.spiceinit` and execute ngspice
     batch mode on **this** host. Verbatim the body this module has always
     had -- it is now reachable as a backend (`executor.LocalBackend`) so a
-    remote backend can substitute for it without any of the judging,
+    another backend can substitute for it without any of the judging,
     patching or reducing around it changing.
     """
     work_dir = unit.work_dir
@@ -365,7 +367,7 @@ def judge(
 
     **This is the single judge for every executor.** It reads only the
     collected log text and the unit's return code -- never how or where
-    ngspice ran -- so a unit executed on a remote Spot instance is judged by
+    ngspice ran -- so a unit executed on a batch-fleet instance is judged by
     exactly the criterion a local unit is: ngspice exited 0, printed the
     manifest's completion marker, and emitted no `Error:` line.
     """
@@ -396,38 +398,28 @@ def judge(
 def _run_ngspice_and_judge(
     pdk: ResolvedPdk,
     spiceinit: Path,
-    patched: str,
-    corner_id: str,
-    work_dir: Path,
-    completion_marker: str = COMPLETION_MARKER,
-    timeout_s: int = 300,
+    unit: executor_mod.NgspiceUnit,
     execute=None,
-) -> tuple[bool, str, Path, Path]:
-    """Execute one unit through `execute` (the local backend by default) and
-    apply the shared plumbing pass/fail criterion. Returns (passed, reason,
-    log_path, spice_path); shared by `run_point` and `run_mc_trial` since
+) -> tuple[bool, str]:
+    """Execute one already-prepared unit (`prepare_point` /
+    `prepare_mc_trial`) through `execute` (the local backend by default)
+    and apply the shared plumbing pass/fail criterion. Returns the judge's
+    `(passed, reason)` pair; shared by `run_point` and `run_mc_trial` since
     the run-and-judge step is identical for a PVT point and an MC trial --
     only how the netlist got patched (`patch_netlist` vs.
-    `patch_netlist_mc`) differs.
+    `patch_netlist_mc`) differs. The unit is handed to the executor as-is,
+    so what runs is exactly the object the caller prepared.
 
     `execute` is the executor seam (issue #146): a callable taking an
     `executor.NgspiceUnit` and returning an `executor.NgspiceOutcome`.
     `None` means "run it here", which is byte-for-byte what this function
     always did. Whatever ran it, `judge` below is the same code.
     """
-    work_dir.mkdir(parents=True, exist_ok=True)
-    unit = executor_mod.NgspiceUnit(
-        corner_id=corner_id,
-        netlist_text=patched,
-        work_dir=work_dir,
-        completion_marker=completion_marker,
-        timeout_s=timeout_s,
-    )
+    unit.work_dir.mkdir(parents=True, exist_ok=True)
     if execute is None:
         execute = executor_mod.LocalBackend(pdk=pdk, spiceinit=spiceinit).execute
     outcome = execute(unit)
-    passed, reason = judge(outcome, completion_marker, timeout_s)
-    return passed, reason, outcome.log_path, outcome.spice_path
+    return judge(outcome, unit.completion_marker, unit.timeout_s)
 
 
 def _analysis_specs(manifest: dict) -> tuple:
@@ -468,7 +460,7 @@ def prepare_point(
 
     Pure: given the same netlist text, manifest and point it always produces
     the same unit. That is what lets an executor stage the whole unit set up
-    front (`executor.RemoteBackend.stage`) while `run_point` still derives
+    front (`CpBatchBackend.stage`) while `run_point` still derives
     the identical unit per point when it judges the result.
     """
     spec, ac_spec, cp_spec = _analysis_specs(manifest)
@@ -533,16 +525,7 @@ def run_point(
     spec, ac_spec, cp_spec = _analysis_specs(manifest)
     prefix = f"{point.corner_id}-"
     unit = prepare_point(manifest, netlist_text, point, work_dir)
-    passed, reason, _log_path, _spice_path = _run_ngspice_and_judge(
-        pdk,
-        spiceinit,
-        unit.netlist_text,
-        point.corner_id,
-        work_dir,
-        completion_marker=unit.completion_marker,
-        timeout_s=unit.timeout_s,
-        execute=execute,
-    )
+    passed, reason = _run_ngspice_and_judge(pdk, spiceinit, unit, execute=execute)
     measurements: tuple = ()
     if passed and spec is not None:
         measurements, passed, reason = _reduce_measurements(spec, point.supply_v, work_dir, prefix)
@@ -574,6 +557,7 @@ def _reduce_measurements(spec, supply_v: float, work_dir: Path, prefix: str):
     Monte Carlo trial, whose `McTrial` carries its own `supply_v` at the same
     fixed point every trial runs at).
     """
+    spec = spec.resolved(prefix)
     names = measure_mod.waveform_names(spec, prefix)
     labels = [p.label for p in spec.sweep] or [None]
     measurements = []
@@ -587,7 +571,7 @@ def _reduce_measurements(spec, supply_v: float, work_dir: Path, prefix: str):
             )
         try:
             extra = None
-            if spec.ripple is not None:
+            if spec.ripple is not None or spec.quadrature is not None:
                 # Multi-node dump: column order is `spec.dump_nodes`, whose
                 # first entry is always the measured clock node.
                 nodes = spec.dump_nodes
@@ -718,16 +702,7 @@ def run_mc_trial(
     spec = measure_mod.MeasureSpec.from_manifest(manifest)
     prefix = f"{trial.corner_id}-" if spec is not None else ""
     unit = prepare_mc_trial(manifest, netlist_text, trial, work_dir)
-    passed, reason, _log_path, _spice_path = _run_ngspice_and_judge(
-        pdk,
-        spiceinit,
-        unit.netlist_text,
-        trial.corner_id,
-        work_dir,
-        completion_marker=unit.completion_marker,
-        timeout_s=unit.timeout_s,
-        execute=execute,
-    )
+    passed, reason = _run_ngspice_and_judge(pdk, spiceinit, unit, execute=execute)
     measurements: tuple = ()
     if passed and spec is not None:
         measurements, passed, reason = _reduce_measurements(spec, trial.supply_v, work_dir, prefix)

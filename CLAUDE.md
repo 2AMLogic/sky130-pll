@@ -34,11 +34,12 @@ Apache-2.0.
   result that misses the spec is recorded as a miss, and the spec is changed
   only by a decision record that argues the change on its own merits, not to
   launder a failing number.
-- **Visibility / firewall**: this repo is **private for now** and binds under
-  the 2AM Logic invention firewall. The flip to public is an **operator**
-  action, never an agent one. Write every commit message, issue, and document
-  as if a stranger will read it. Nothing about business positioning, commercial
-  terms, or the contents of other 2AM Logic repositories belongs here.
+- **Visibility / firewall**: this repo is **public** and binds under the 2AM
+  Logic invention firewall. Changing the repository's visibility is an
+  **operator** action, never an agent one. Write every commit message, issue,
+  and document as if a stranger will read it — now one can. Nothing about
+  business positioning, commercial terms, or the contents of other 2AM Logic
+  repositories belongs here.
 - **Harness bootstrap**: seed the sim harness (PVT corner runner + testbench
   structure) from `2AMLogic/gf180-pll`, and the sky130 open-PDK flow (PDK
   install, `xschemrc`, `spiceinit`, sky130 `klt` DRC/LVS decks) from
@@ -54,7 +55,7 @@ bash scripts/audit-headless.sh
 ```
 
 It uses `uv` (a prerequisite it never installs; so are bash, node and npm) to
-build a cached Python 3.11 + `klayout-tools==0.7.0` environment outside the
+build a cached Python 3.11 + `klayout-tools==0.8.0` environment outside the
 checkout, then runs `npm run check:ci` and `bash signoff/run-signoff.sh --check`
 with that environment on PATH, stopping at the first failure. It never runs
 simulation, installs the PDK or regenerates signoff evidence. When reporting,
@@ -66,7 +67,7 @@ gap, not a repository regression. Do not call this wrapper from `check:ci`.
 This repository uses [Loom](https://github.com/rjwalters/loom) for AI-powered development orchestration — see the Loom repository for the full guide (roles, labels, worktrees, configuration). When installed, Loom also writes a locally-substituted copy of that guide to `.loom/CLAUDE.md`.
 <!-- END LOOM ORCHESTRATION -->
 <!-- BEGIN REPO-SKILLS -->
-This repository has [Repo Skills](https://github.com/rjwalters/repo) v0.24.3 installed —
+This repository has [Repo Skills](https://github.com/rjwalters/repo) v0.26.1 installed —
 general repository hygiene and environment commands invoked as `/repo:<command>`. Run
 `/repo:help` for the command list, or see `.claude/skills/repo/SKILL.md` for the full
 guide. Hygiene commands apply safe, reversible fixes by default and report each

@@ -22,13 +22,14 @@ wrong while still passing every existing test:
 
   - a campaign in a reapable checkout puts its checkpoint outside that
     checkout, automatically, with no flag;
-  - a campaign in a normal clone still writes exactly where it always did,
-    and its record and committed artifacts are unchanged;
+  - a campaign in a normal clone works in the git-ignored scratch tree and
+    stages nothing outside the checkout, and its record and stored artifacts
+    are unchanged;
   - after the originating worktree is deleted outright, a *different*
     checkout can resume the campaign and re-simulates only the unfinished
     units;
-  - promotion copies the committed artifact classes and never the waveform
-    dumps or the transient checkpoint;
+  - the committed-evidence filter selects the committed artifact classes and
+    never the waveform dumps or the transient checkpoint;
   - the resume fingerprint is not sensitive to which checkout netlisted the
     DUT -- but is still sensitive to the DUT.
 """
@@ -59,11 +60,11 @@ from test_execution import (  # noqa: E402
     RECORD_ID,
     _Harness,
     _point_result,
-    _StubPdk,
 )
+from pdk_fixture import make_resolved_pdk  # noqa: E402
 from scripts.test_support import record_table_rows  # noqa: E402
 
-ALL_POINT_IDS = [p.corner_id for p in corners_mod.build_matrix(MANIFEST, _StubPdk.process_corners)]
+ALL_POINT_IDS = [p.corner_id for p in corners_mod.build_matrix(MANIFEST, make_resolved_pdk().process_corners)]
 
 _UTC_STAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 
@@ -169,7 +170,6 @@ class ResolveTests(unittest.TestCase):
                 got.work_dir,
                 tmp / "cache" / "sky130-pll" / "sim-stage" / "fake-exp" / RECORD_ID,
             )
-            self.assertEqual(got.final_dir, exp_dir / "corners" / RECORD_ID)
             # Nothing inside the checkout, which is the entire claim.
             self.assertNotIn(str(exp_dir), str(got.work_dir))
             self.assertTrue(got.work_dir.is_dir())
@@ -255,23 +255,71 @@ class ResolveTests(unittest.TestCase):
             staged = (
                 tmp / "cache" / "sky130-pll" / "sim-stage" / "fake-exp" / RECORD_ID
             )
+            scratch_root = exp_dir.parent / "build"
+            scratch = scratch_root / "fake-exp" / RECORD_ID
+            legacy = exp_dir / "corners" / RECORD_ID
+
+            # Add checkpoints for the same ID in increasing priority order.
+            # None tells the caller to use the legacy in-tree directory.
+            for directory, expected in (
+                (staged, staged),
+                (legacy, None),
+                (scratch, scratch),
+            ):
+                with self.subTest(checkpoint_added=directory):
+                    directory.mkdir(parents=True, exist_ok=True)
+                    (directory / checkpoint_mod.CHECKPOINT_NAME).write_text("{}")
+                    got = staging_mod.resolve(
+                        exp_dir=exp_dir,
+                        slug="fake-exp",
+                        record_id=RECORD_ID,
+                        resuming=True,
+                        scratch_root=scratch_root,
+                        environ=environ,
+                    )
+                    self.assertEqual(got.work_dir if got else None, expected)
+
+    def test_a_resume_in_a_clone_respects_staging_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            exp_dir = self._exp_dir(tmp, worktree=False)
+            environ = self._environ(tmp)
+            staged = staging_mod.default_root(environ) / "fake-exp" / RECORD_ID
             staged.mkdir(parents=True)
             (staged / checkpoint_mod.CHECKPOINT_NAME).write_text("{}")
-            got = staging_mod.resolve(
-                exp_dir=exp_dir,
-                slug="fake-exp",
-                record_id=RECORD_ID,
-                resuming=True,
-                environ=environ,
-            )
-            self.assertIsNotNone(got)
-            self.assertEqual(got.work_dir, staged)
+            scratch_root = exp_dir.parent / "build"
+            env_root = tmp / "env"
+            environ[staging_mod.ENV_ROOT] = str(env_root)
+            explicit_root = tmp / "chosen"
+
+            for options, expected_root in (
+                ({}, env_root),
+                ({"explicit": str(explicit_root)}, explicit_root),
+                ({"disabled": True}, scratch_root),
+            ):
+                with self.subTest(expected_root=expected_root):
+                    got = staging_mod.resolve(
+                        exp_dir=exp_dir,
+                        slug="fake-exp",
+                        record_id=RECORD_ID,
+                        resuming=True,
+                        scratch_root=scratch_root,
+                        environ=environ,
+                        **options,
+                    )
+                    self.assertEqual(got.work_dir, expected_root / "fake-exp" / RECORD_ID)
 
 
-class PromotionTests(unittest.TestCase):
-    """What crosses from the staging directory into the committed tree."""
+class PromotableTests(unittest.TestCase):
+    """Which work-directory files cross into the committed evidence.
 
-    def _staged(self, tmp: Path) -> staging_mod.Staging:
+    `promotable()` is the filter `cli.py` hands to
+    `evidence_store.stage_files()`, so what it selects is what the run's
+    manifest names in the artifact store (DR-012). Nothing is copied into the
+    checkout, so this is the whole of the staged-vs-committed decision.
+    """
+
+    def _work_dir(self, tmp: Path) -> Path:
         work = tmp / "stage"
         work.mkdir()
         (work / "tb_fake.spice").write_text("* netlisted DUT\n")
@@ -281,35 +329,28 @@ class PromotionTests(unittest.TestCase):
         (work / "tt_27c_1.80v-v-clk.raw").write_text("0 1\n")
         (work / checkpoint_mod.CHECKPOINT_NAME).write_text("{}")
         (work / ".checkpoint-abc.tmp").write_text("{}")
-        return staging_mod.Staging(
-            work_dir=work, final_dir=tmp / "corners" / RECORD_ID, reason="test"
-        )
+        return work
 
-    def test_promotes_the_committed_classes_only(self):
+    def test_selects_the_committed_classes_only(self):
         with tempfile.TemporaryDirectory() as tmp:
-            staging = self._staged(Path(tmp))
-            staging_mod.promote(staging)
-            landed = sorted(p.name for p in staging.final_dir.iterdir())
+            work = self._work_dir(Path(tmp))
             self.assertEqual(
-                landed,
+                sorted(str(rel) for rel in staging_mod.promotable(work)),
                 [".spiceinit", "tb_fake.spice", "tt_27c_1.80v.log", "tt_27c_1.80v.spice"],
             )
-            # The waveform dump stays behind (sim/README.md's retention
-            # policy), and so does the transient checkpoint -- promoting it
-            # would put run state into the append-only evidence trail.
-            self.assertTrue((staging.work_dir / "tt_27c_1.80v-v-clk.raw").is_file())
-            self.assertFalse((staging.final_dir / checkpoint_mod.CHECKPOINT_NAME).exists())
+            # The waveform dump is left out (sim/README.md's retention
+            # policy), and so is the transient checkpoint -- storing it would
+            # put run state into the append-only evidence trail. Both stay in
+            # the work directory, which is scratch, and the in-flight atomic
+            # write is not an artifact at all.
+            self.assertTrue((work / "tt_27c_1.80v-v-clk.raw").is_file())
+            self.assertTrue((work / checkpoint_mod.CHECKPOINT_NAME).is_file())
 
-    def test_promotion_is_idempotent(self):
+    def test_a_work_dir_that_does_not_exist_selects_nothing(self):
+        """A run that failed before its first unit wrote anything selects an
+        empty set rather than raising."""
         with tempfile.TemporaryDirectory() as tmp:
-            staging = self._staged(Path(tmp))
-            first = staging_mod.promote(staging)
-            second = staging_mod.promote(staging)
-            self.assertEqual(sorted(first), sorted(second))
-            self.assertEqual(
-                (staging.final_dir / "tt_27c_1.80v.log").read_text(),
-                "Total analysis time\n",
-            )
+            self.assertEqual(staging_mod.promotable(Path(tmp) / "never-created"), [])
 
 
 class FingerprintPortabilityTests(unittest.TestCase):
@@ -322,7 +363,7 @@ class FingerprintPortabilityTests(unittest.TestCase):
             mode="pvt",
             manifest=MANIFEST,
             netlist_text=netlist,
-            pdk=_StubPdk(),
+            pdk=make_resolved_pdk(),
             units=[self.POINT],
             repo_root=repo_root,
         )
@@ -380,7 +421,7 @@ class LegacyCheckpointTests(unittest.TestCase):
             mode="pvt",
             manifest=MANIFEST,
             netlist_text=self.NETLIST_WITH_PATH,
-            pdk=_StubPdk(),
+            pdk=make_resolved_pdk(),
             units=[self.POINT],
             repo_root=repo_root,
         )
@@ -430,7 +471,7 @@ class LegacyCheckpointTests(unittest.TestCase):
                         mode="pvt",
                         manifest=MANIFEST,
                         netlist_text=other,
-                        pdk=_StubPdk(),
+                        pdk=make_resolved_pdk(),
                         units=[self.POINT],
                         repo_root=self.ROOT,
                     ),
@@ -451,7 +492,7 @@ class LegacyCheckpointTests(unittest.TestCase):
                         mode="pvt",
                         manifest=dict(MANIFEST, temps_c=[27]),
                         netlist_text=self.NETLIST_WITH_PATH,
-                        pdk=_StubPdk(),
+                        pdk=make_resolved_pdk(),
                         units=[self.POINT],
                         repo_root=self.ROOT,
                     ),
@@ -561,9 +602,10 @@ class ReapedWorktreeTests(unittest.TestCase):
             self.assertEqual(sum("second segment" in r for r in rows), 4)
 
             # The record landed in the surviving checkout, with its evidence
-            # artifacts promoted beside it in the usual place...
-            corners_dir = h2.exp_dir / "corners" / RECORD_ID
-            landed = sorted(p.name for p in corners_dir.iterdir())
+            # artifacts handed to the artifact store (DR-012), not to git...
+            prefix = f"sim/fake-exp/corners/{RECORD_ID}/"
+            landed = sorted(n[len(prefix):] for n in h2.stored if n.startswith(prefix))
+            self.assertFalse((h2.exp_dir / "corners").exists())
             self.assertIn(f"{ALL_POINT_IDS[2]}.log", landed)
             self.assertIn(f"{ALL_POINT_IDS[2]}.spice", landed)
             # ...without the waveform dumps or the checkpoint.
@@ -650,9 +692,9 @@ class ReapedWorktreeTests(unittest.TestCase):
 
             self.assertEqual(rc, 0, out)
             self.assertEqual(seen, ALL_POINT_IDS)
-            self.assertFalse(cache.exists())  # nothing was staged at all
-            self.assertNotIn("staging this campaign's work", out)
-            corners_dir = h.exp_dir / "corners" / RECORD_ID
+            self.assertFalse(cache.exists())  # nothing was staged under the cache
+            self.assertNotIn("sim-stage", out)
+            corners_dir = h.root / "build" / "fake-exp" / RECORD_ID  # git-ignored scratch
             # Including the waveform dumps, which an unstaged run has always
             # left in place next to the logs.
             self.assertTrue((corners_dir / f"{ALL_POINT_IDS[0]}-v-clk.raw").is_file())
@@ -684,18 +726,10 @@ class ReapedWorktreeTests(unittest.TestCase):
                 _without_run_time(plain.record_path.read_text()),
                 _without_run_time(staged.record_path.read_text()),
             )
-            # The promoted tree holds exactly what an unstaged run committed:
-            # the waveform dumps are the only difference, and they are not
+            # The staged run stores exactly what an unstaged run stores: the
+            # waveform dumps are the only difference, and they are not
             # committed evidence either way (sim/README.md's retention policy).
-            promoted = sorted(
-                p.name for p in (staged.exp_dir / "corners" / RECORD_ID).iterdir()
-            )
-            unstaged = sorted(
-                p.name
-                for p in (plain.exp_dir / "corners" / RECORD_ID).iterdir()
-                if not p.name.endswith(".raw")
-            )
-            self.assertEqual(promoted, unstaged)
+            self.assertEqual(sorted(staged.stored), sorted(plain.stored))
 
 
 if __name__ == "__main__":

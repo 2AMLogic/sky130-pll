@@ -9,14 +9,23 @@ record. `RenderRoundTripTests` covers the `--append`/`--check` CLI paths
 end-to-end against a scratch file, mirroring how `sim/run_corners.py` mints
 and later verifies the derived section.
 
+`MakeVctrlTablesTests` covers `sim/vco-2x-iq-scan/analysis/make_vctrl_tables.py`,
+which reads the same **Swept-axis measurements** table through the shared
+`sim/analysis_common.parse_swept_table`: the committed stage-1 scan must
+re-derive the per-corner VCTRL brackets both graded manifests carry, and a
+corner or record the table cannot support must be reported, never dropped.
+
     python3 -m unittest discover -s sim/tests -v
 """
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +35,18 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.test_support import load_module  # noqa: E402
 
 PUSHING_PATH = REPO_ROOT / "sim" / "vco-supply-pushing" / "analysis" / "pushing.py"
+VCTRL_TABLES_PATH = (
+    REPO_ROOT / "sim" / "vco-2x-iq-scan" / "analysis" / "make_vctrl_tables.py"
+)
+SCAN_RECORD = (
+    REPO_ROOT / "sim" / "vco-2x-iq-scan" / "records" / "20261110-175901-04538e4.md"
+)
+#: The two graded manifests whose `measure.sweep.per_point` the stage-1 scan
+#: record was turned into, keyed by the target output frequency each took.
+GRADED_MANIFESTS = {
+    25e6: REPO_ROOT / "sim" / "vco-2x-iq-25mhz" / "testbench" / "tb.json",
+    50e6: REPO_ROOT / "sim" / "vco-2x-iq-50mhz" / "testbench" / "tb.json",
+}
 
 # sim/vco-supply-pushing/analysis/ is not an importable package (the slug
 # directory name has hyphens, which are not valid in a Python package path),
@@ -33,6 +54,7 @@ PUSHING_PATH = REPO_ROOT / "sim" / "vco-supply-pushing" / "analysis" / "pushing.
 # sim/run_corners.py itself uses to reach sim/harness without an installed
 # package.
 pushing = load_module("pushing", PUSHING_PATH)
+make_vctrl_tables = load_module("make_vctrl_tables", VCTRL_TABLES_PATH)
 
 
 def swept_table(rows: list[tuple]) -> str:
@@ -74,6 +96,23 @@ class ParseHzTests(unittest.TestCase):
             pushing.parse_hz("not a frequency")
         with self.assertRaises(pushing.AnalysisError):
             pushing.parse_hz("12 Foo")
+
+    def test_non_numeric_token_is_an_analysis_error(self):
+        # `float()` raises a bare ValueError on these; a malformed cell is an
+        # analysis refusal like any other unreadable cell, so callers that
+        # catch AnalysisError (and nothing else) must see one.
+        for text in ("abc MHz", "1.2.3 MHz", "3,1 MHz", ".. MHz"):
+            with self.subTest(text=text):
+                with self.assertRaises(pushing.AnalysisError):
+                    pushing.parse_hz(text)
+
+    def test_non_positive_or_non_finite_value_is_an_analysis_error(self):
+        # `float()` accepts every one of these; none is a frequency a record
+        # can carry, and a zero would reach `1/f` downstream unchecked.
+        for text in ("0 Hz", "-5 MHz", "nan MHz", "inf MHz", "-inf GHz"):
+            with self.subTest(text=text):
+                with self.assertRaises(pushing.AnalysisError):
+                    pushing.parse_hz(text)
 
 
 class FloorTests(unittest.TestCase):
@@ -135,6 +174,24 @@ class ParseSweptTableTests(unittest.TestCase):
     def test_empty_table_raises(self):
         text = "- **Swept-axis measurements** (nothing follows):\n\n- **Other section**:\n"
         with self.assertRaises(pushing.AnalysisError):
+            pushing.parse_swept_table(text)
+
+    def test_empty_table_does_not_borrow_a_later_sections_rows(self):
+        # A later section's table can hold rows the swept-row regex also
+        # matches; the section boundary must end the table whether or not a
+        # row has been read yet, so this stays the empty-table refusal.
+        text = (
+            "- **Swept-axis measurements** (nothing follows):\n"
+            "\n"
+            "- **Other section**:\n"
+            "\n"
+            "  | Corner | Temp (C) | Supply (V) | VCTRL (V) | f_out | Duty | Note |\n"
+            "  |---|---|---|---|---|---|---|\n"
+            "  | tt | 27 | 1.80 | 0.900 | 300 MHz | 50.0% | - |\n"
+        )
+        with self.assertRaisesRegex(
+            pushing.AnalysisError, "parsed to zero rows"
+        ):
             pushing.parse_swept_table(text)
 
 
@@ -288,6 +345,198 @@ class RenderRoundTripTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             record_path = self._write_record(Path(tmp))
             self.assertEqual(pushing.main(["--check", str(record_path)]), 1)
+
+
+def scan_record_text() -> str:
+    """A scan-shaped swept table: one `tt` point that oscillates across
+    25 MHz, and one `ss` point whose every sample failed to oscillate."""
+    rows = [("ss", -40, 1.62, vctrl_v, "-", "no oscillation") for vctrl_v in (0.560, 0.600, 0.640)]
+    rows += [
+        ("tt", 27, 1.80, vctrl_v, freq, "-")
+        for vctrl_v, freq in (
+            (0.600, "16.22 MHz"),
+            (0.700, "23.50 MHz"),
+            (0.800, "31.00 MHz"),
+            (0.900, "38.50 MHz"),
+            (1.000, "46.00 MHz"),
+        )
+    ]
+    return swept_table(rows)
+
+
+class MakeVctrlTablesTests(unittest.TestCase):
+    """`make_vctrl_tables.py` reads its scan through the shared swept-table
+    parser (`sim/analysis_common.parse_swept_table`, the one `pushing.py`
+    uses), so it inherits that parser's refusals instead of scanning every
+    line of the record for a frequency-shaped row."""
+
+    OFFSETS = "-0.006,0,0.006"
+    TT = "tt_27c_1.80v"
+    SS = "ss_-40c_1.62v"
+
+    def _argv(self, record: str, target_hz: float = 25e6, *extra: str) -> list[str]:
+        # `--offsets=` is spelled with `=` because its value starts with `-`,
+        # which argparse would otherwise take for the next option.
+        return [record, "--target-hz", str(target_hz), f"--offsets={self.OFFSETS}", *extra]
+
+    def _run(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = StringIO(), StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = make_vctrl_tables.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _scratch_record(self, tmp: str, text: str) -> str:
+        path = Path(tmp) / "20260101-000000-abcdef0.md"
+        path.write_text(text)
+        return str(path)
+
+    def test_the_committed_scan_reproduces_both_graded_manifests(self):
+        # The stage-1 scan record is what the two graded campaigns' per-corner
+        # VCTRL brackets were derived from (sim/README.md, `vco-2x-iq-scan`);
+        # the shared parser must re-derive exactly the brackets the private
+        # one committed, at both target frequencies.
+        for target_hz, manifest in GRADED_MANIFESTS.items():
+            with self.subTest(target_hz=target_hz):
+                committed = json.loads(manifest.read_text())["measure"]["sweep"]
+                rc, out, err = self._run(self._argv(str(SCAN_RECORD), target_hz))
+                self.assertEqual((rc, err), (0, ""))
+                table = json.loads(out)
+                self.assertEqual(len(table), 45)
+                self.assertEqual(table, committed["per_point"])
+
+    def test_apply_writes_the_brackets_into_a_scratch_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tb_json = Path(tmp) / "tb.json"
+            tb_json.write_text(GRADED_MANIFESTS[25e6].read_text())
+            rc, out, err = self._run(self._argv(str(SCAN_RECORD), 25e6, "--apply", str(tb_json)))
+            self.assertEqual((rc, out, err), (0, "", ""))
+            text = tb_json.read_text()
+            self.assertTrue(text.endswith("\n"))
+            sweep = json.loads(text)["measure"]["sweep"]
+            committed = json.loads(GRADED_MANIFESTS[25e6].read_text())["measure"]["sweep"]
+            self.assertEqual(sweep["values"], [0.794, 0.8, 0.806])
+            self.assertEqual(sweep["per_point"], committed["per_point"])
+
+    def test_parse_scan_keeps_every_corner_and_only_oscillating_samples(self):
+        scan = make_vctrl_tables.parse_scan(scan_record_text())
+        self.assertEqual(sorted(scan), sorted([self.TT, self.SS]))
+        # A point that never oscillated is present with no samples, not absent.
+        self.assertEqual(scan[self.SS], [])
+        self.assertEqual([v for v, _ in scan[self.TT]], [0.6, 0.7, 0.8, 0.9, 1.0])
+        # `<number> * <unit scale>` is the parser's arithmetic; compare to
+        # almost-equality rather than to a float literal typed the other way.
+        for (_, f_hz), expected_hz in zip(scan[self.TT], (16.22e6, 23.5e6, 31e6, 38.5e6, 46e6)):
+            self.assertAlmostEqual(f_hz, expected_hz, places=3)
+
+    def test_a_corner_with_no_oscillating_sample_is_reported_not_dropped(self):
+        # Fewer than three oscillating samples already made the exit status
+        # nonzero; zero samples used to fall through the row regex entirely,
+        # so the corner vanished from the table and the run exited 0.
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, err = self._run(self._argv(self._scratch_record(tmp, scan_record_text())))
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            err, f"no estimate (fewer than 3 oscillating samples): ['{self.SS}']\n"
+        )
+        table = json.loads(out)
+        self.assertEqual(sorted(table), [self.TT])
+        self.assertEqual(len(table[self.TT]), 3)
+
+    def test_a_record_without_a_swept_table_fails_closed(self):
+        # An ordinary per-point result table: no swept-axis section at all.
+        # This used to print `{}` and exit 0, as if every corner were fine.
+        text = (
+            "# Record 20260101-000000-abcdef0\n\n"
+            "- **Result**:\n\n"
+            "  | Corner | Temp (C) | Supply (V) | Verdict | f_out | Duty | Detail |\n"
+            "  |---|---|---|---|---|---|---|\n"
+            "  | tt | 27 | 1.80 | PASS | 250.3 MHz | 50.0% | f_out 250.3 MHz |\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, err = self._run(self._argv(self._scratch_record(tmp, text)))
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertIn("no `Swept-axis measurements` table", err)
+
+    def test_an_empty_swept_table_fails_closed(self):
+        text = (
+            "- **Swept-axis measurements** (nothing follows):\n\n"
+            "- **Per-point tuning summary** (endpoint-to-endpoint slope):\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, err = self._run(self._argv(self._scratch_record(tmp, text)))
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertIn("parsed to zero rows", err)
+
+    def test_a_record_that_cannot_be_read_fails_closed(self):
+        rc, out, err = self._run(self._argv(str(REPO_ROOT / "sim" / "no-such-record.md")))
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertTrue(err.startswith("error: "), err)
+
+    def _apply_to(self, tmp: str, manifest: bytes) -> tuple[int, str, str, bytes]:
+        # `--apply` the committed scan (every corner estimated, so stderr is
+        # otherwise empty) to a scratch manifest holding `manifest`; return the
+        # run's result together with what the file holds after it.
+        tb_json = Path(tmp) / "tb.json"
+        tb_json.write_bytes(manifest)
+        rc, out, err = self._run(self._argv(str(SCAN_RECORD), 25e6, "--apply", str(tb_json)))
+        return rc, out, err, tb_json.read_bytes()
+
+    def test_an_apply_manifest_that_is_not_json_fails_closed(self):
+        # json.load raises JSONDecodeError, a ValueError the handler did not
+        # catch: the run ended in a traceback with exit status 1, the code
+        # that means a scan-coverage shortfall.
+        for label, manifest in (
+            ("not json", b"not json"),
+            ("empty file", b""),
+            ("not text", b"\xff\xfe"),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_without_measure_sweep_fails_closed(self):
+        # Valid JSON, but no `measure.sweep` object to write the tables into:
+        # a missing key raised KeyError and a non-object there raised
+        # TypeError, both uncaught.
+        for label, manifest in (
+            ("no measure", b"{}"),
+            ("no sweep", b'{"measure": {}}'),
+            ("sweep is a list", b'{"measure": {"sweep": []}}'),
+            ("measure is a list", b'{"measure": []}'),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertIn("measure.sweep", err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_whose_top_level_is_not_an_object_fails_closed(self):
+        for label, manifest in (
+            ("list", b"[]"),
+            ("null", b"null"),
+            ("string", b'"tb"'),
+            ("number", b"3"),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertIn("measure.sweep", err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_that_cannot_be_read_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, err = self._run(
+                self._argv(str(SCAN_RECORD), 25e6, "--apply", str(Path(tmp) / "no-such.json"))
+            )
+        self.assertEqual((rc, out), (2, ""))
+        self.assertTrue(err.startswith("error: "), err)
 
 
 if __name__ == "__main__":

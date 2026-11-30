@@ -17,8 +17,10 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
+from harness import evidence_store as E  # noqa: E402
 from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_locktiming import manifest, waves  # noqa: E402
@@ -39,6 +41,19 @@ def wave_json(w, drop=(), nonuniform=False, truncate=False):
     if nonuniform:
         pts[2][0] = pts[1][0]
     return {"variables": [{"name": "time"}] + [{"name": f"v({n})"} for n in names], "points": pts}
+
+
+def fake_put(files, repo_root):
+    """Stands in for `klt artifact put`: a valid manifest, nothing stored."""
+    entries = []
+    for path, name in files:
+        sha, size = E.sha256_file_with_size(path)
+        if size:
+            entries.append({"name": name, "sha256": sha, "size": size, "kind": "evidence",
+                            "uri": f"artifact:evidence/{sha}",
+                            "producer": {"tool": "klt", "version": "t",
+                                         "loom.repo": "o/r", "commit": None}})
+    return {"schema_version": 1, "entries": entries}, []
 
 
 class FakeKlt:
@@ -65,7 +80,13 @@ class FakeKlt:
                          self.mode == "refusal")}
                 if self.mode == "corner_error" and p == "ss":
                     c.update(status="error", diagnostics=[{"code": "timeout", "message": "t/o"}])
-                (d / "w.json").write_text(json.dumps(wave_json(waves(), **kw)))
+                wave = wave_json(waves(), **kw)
+                if self.mode == "short_row" and p == "ss":
+                    wave = {
+                        "variables": [{"name": "time"}, {"name": "v(tick)"}],
+                        "points": [[0, 0], [1]],
+                    }
+                (d / "w.json").write_text(json.dumps(wave))
                 corners.append(c)
         rep = {"corners": corners[:-3] if self.mode == "partial" else corners,
                "environment": {"engine_version": "46", "remote": {
@@ -87,6 +108,13 @@ class Base(unittest.TestCase):
         (self.tmp / "prov.sh").write_text("")
         self.cands = self.make(("p1", "c0"), ("p2", "c1"))
         self.clock = (datetime(2026, 1, 1) + timedelta(seconds=i) for i in range(100))
+        self.root = self.tmp / "repo"  # stands in for the repo: manifests + sim/build
+        self.puts = []
+        self.store = C.GroupStore(self.root, put=self.put, preflight=lambda root: None)
+
+    def put(self, files, repo_root):
+        self.puts.append([n for _, n in files])
+        return fake_put(files, repo_root)
 
     def make(self, *uids):
         out = []
@@ -97,12 +125,12 @@ class Base(unittest.TestCase):
             out.append(f"{self.tmp}/m{i}.json={self.tmp}/n{i}.spice")
         return out
 
-    def cli(self, *extra, runner=None, cands=None, now=None):
+    def cli(self, *extra, runner=None, cands=None, now=None, store=None):
         args = [a for c in (cands or self.cands) for a in ("--candidate", c)] + list(extra)
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = C.main(args, runner=runner or FakeKlt(), sleep=lambda s: None,
-                        now=now or (lambda: next(self.clock)))
+                        now=now or (lambda: next(self.clock)), store=store or self.store)
         return rc, out.getvalue(), err.getvalue()
 
     def fix(self, *extra, **kw):
@@ -146,6 +174,20 @@ class DryRun(Base):
 
 
 class Run(Base):
+    def test_short_row_fails_only_the_affected_point(self):
+        points = [("ss", 27.0, 1.8), ("tt", 27.0, 1.8)]
+        run = C.execute(
+            [C.load_candidate(self.cands[0])],
+            points,
+            work=self.tmp,
+            klt="klt",
+            runner=FakeKlt("short_row"),
+        )
+        bad, good = run["candidates"][0]["rows"]
+        self.assertEqual(bad["status"], L.SIM_FAILED)
+        self.assertIn("row 2: expected 2 columns, got 1", bad["reason"])
+        self.assertEqual(good["status"], L.OK)
+
     def test_round_trip_and_provenance(self):
         k = FakeKlt()
         rc, _, err = self.fix("--points", "all", "--required-products", "p1,p2,p3", runner=k)
@@ -160,7 +202,11 @@ class Run(Base):
         j = rec["jobs"][0]
         self.assertEqual((j["job_id"], j["exit_code"], j["version_skew"], j["pdk"]["pdk"]),
                          ("job-1", 0, True, "sky130A"))
-        body = (self.tmp / "rec" / rec["record_id"] / j["group"] / "body.spice").read_text()
+        man = json.loads((self.root / j["evidence_manifest"]).read_text())
+        self.assertEqual(sorted(e["name"].rsplit("/", 1)[1] for e in man["entries"]),
+                         ["body.spice", "report.json", "request.json"])  # stderr.log is empty
+        stage = self.root / "sim" / "build" / "lockdet-timing"
+        body = next(stage.glob(f"*/{j['group']}.*/body.spice")).read_text()
         self.assertIn("V1 VDD GND 1.62", body)
         self.assertNotIn(".lib", body)
         self.assertIn(".save v(in)", body)
@@ -173,8 +219,9 @@ class Run(Base):
         self.assertEqual([len(c["rows"]) for c in rec["candidates"]], [1, 1])
         self.assertEqual(rec["points_scope"], "SUBSET_POINTS:nominal")
         self.assertEqual({c["result"]["verdict"] for c in rec["candidates"]}, {L.INCONCLUSIVE})
+        stage = self.root / "sim" / "build" / "lockdet-timing"
         for j in rec["jobs"]:
-            report = self.tmp / "rec" / rec["record_id"] / j["group"] / "report.json"
+            report = next(stage.glob(f"*/{j['group']}.*/report.json"))
             self.assertEqual(json.loads(report.read_text())["environment"]["remote"]["job_id"],
                              j["job_id"])
 
@@ -224,6 +271,138 @@ class Run(Base):
         self.assertEqual(C.evidence_class({"jobs": [{"job_id": None, "failure": "x"}]}, False),
                          "incomplete-not-physical")
 
+
+
+class Evidence(Base):
+    def tracked_bytes(self):
+        """Every file the run left under records/ other than JSON records."""
+        return [p for p in (self.tmp / "rec").rglob("*") if p.is_file() and p.suffix != ".json"]
+
+    def test_no_bytes_in_records_and_manifest_cited(self):
+        self.assertEqual(self.fix()[0], 0)
+        self.assertEqual(self.tracked_bytes(), [])
+        rec = self.rec()
+        for j in rec["jobs"]:
+            self.assertRegex(j["evidence_manifest"], r"^manifests/artifacts/lockdet-timing-.*\.manifest\.json$")
+            self.assertTrue((self.root / j["evidence_manifest"]).is_file())
+        (g,) = [p for p in (self.tmp / "rec" / "groups").glob("*/p1*.json")]
+        self.assertEqual(json.loads(g.read_text())["job"]["evidence_manifest"],
+                         rec["jobs"][0]["evidence_manifest"])
+        self.assertEqual(len(self.puts), 2)
+
+    def test_failed_group_still_stores_stderr(self):
+        self.assertEqual(self.fix(runner=FakeKlt("boom"))[0], 0)
+        names = [n for put in self.puts for n in put]
+        self.assertTrue(any(n.endswith("/stderr.log") for n in names))
+        self.assertFalse(any(n.endswith("/report.json") for n in names))
+
+    def test_put_failure_fails_closed(self):
+        def boom(files, repo_root):
+            raise E.StoreError("klt artifact put x failed (exit 1): nope")
+        rc, _, err = self.fix(store=C.GroupStore(self.root, put=boom, preflight=lambda r: None))
+        self.assertEqual(rc, 1)
+        self.assertIn("evidence NOT stored", err)
+        self.assertEqual(list((self.tmp / "rec").rglob("*.json")), [])  # no record at all
+        self.assertFalse((self.root / "manifests").exists())
+        self.assertTrue(list((self.root / "sim" / "build").rglob("request.json")))  # kept
+
+    def test_preflight_refuses_before_any_job(self):
+        def no_broker(root):
+            raise E.StoreError("no artifact broker configured ($KLT_ARTIFACT_BROKER is unset)")
+        k = FakeKlt()
+        rc, _, err = self.fix(runner=k, store=C.GroupStore(self.root, preflight=no_broker))
+        self.assertEqual((rc, k.calls), (1, []))
+        self.assertIn("no fallback to committing the bytes", err)
+        self.assertFalse((self.tmp / "rec").exists())
+
+    def test_dry_run_needs_no_broker(self):
+        def no_broker(root):
+            raise E.StoreError("unset")
+        self.assertEqual(self.cli("--dry-run", store=C.GroupStore(self.root, preflight=no_broker))[0], 0)
+
+    def test_hash_mismatch_from_put_files_is_a_store_error(self):
+        def lying(files, repo_root):
+            raise E.StoreError("klt manifest entry for x does not match the file's local sha256/size")
+        rc, _, err = self.fix(store=C.GroupStore(self.root, put=lying, preflight=lambda r: None))
+        self.assertEqual(rc, 1)
+        self.assertIn("does not match", err)
+
+    def test_resume_cites_stored_bytes_and_stores_each_group_once(self):
+        args = ("--points", "all", "--split-temps")
+        self.assertEqual(self.fix(*args, "--max-groups", "3")[0], 0)
+        self.assertEqual(len(self.puts), 3)
+        self.assertEqual(self.fix(*args, "--resume")[0], 0)
+        self.assertEqual(len(self.puts), 18)  # 3 + 15, none re-stored
+        rec = self.rec()
+        self.assertEqual(len({j["evidence_manifest"] for j in rec["jobs"]}), 18)
+
+    def test_existing_manifest_is_never_overwritten(self):
+        self.assertEqual(self.fix()[0], 0)
+        m = next((self.root / "manifests" / "artifacts").iterdir())
+        stem = m.name[len("lockdet-timing-"):-len(".manifest.json")]
+        with self.assertRaises(E.StoreError):
+            self.store.store_group("mid", stem, self.tmp)
+
+
+    def test_lineage_bytes_are_pointed_to_not_restored_and_only_for_resume(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "request.json").write_text('{"same": 1}\n')
+        (src / "report.json").write_text('{"new": 2}\n')
+        old = self.root / "sim" / "lockdet-timing" / "records" / "old"
+        old.mkdir(parents=True)
+        (old / "request.json").write_text('{"same": 1}\n')
+        m = self.store.store_group("mid", "a.1", src, lineage=[old])
+        entries = {e["name"].rsplit("/", 1)[-1]: e
+                   for e in json.loads((self.root / m).read_text())["entries"]}
+        self.assertEqual(entries["request.json"]["supplied_by"],
+                         "sim/lockdet-timing/records/old/request.json")
+        self.assertNotIn("uri", entries["request.json"])
+        self.assertIn("uri", entries["report.json"])
+        self.assertEqual([n.rsplit("/", 1)[-1] for n in self.puts[-1]], ["report.json"])
+        m2 = self.store.store_group("mid", "a.2", src)  # no lineage: nothing omitted
+        self.assertTrue(all("uri" in e for e in
+                            json.loads((self.root / m2).read_text())["entries"]))
+
+
+class KltSelection(Base):
+    """`--klt` names the binary for `klt artifact put` as well as `klt sim`
+    (issue #617): the store's real preflight and put receive it. With no
+    `--klt` the store gets None and `SKY130_PLL_KLT` / PATH decide."""
+
+    def own_store(self, *extra):
+        """`main` building its own `GroupStore` (none injected), with PATH
+        holding no `klt`; `E.preflight` records the call and refuses."""
+        k = FakeKlt()
+        args = [a for c in self.cands for a in ("--candidate", c)] + [
+            "--fixture", "--records-dir", str(self.tmp / "rec"), *extra]
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}, clear=True), \
+                mock.patch.object(E, "preflight", side_effect=E.StoreError("stop")) as pre, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = C.main(args, runner=k, sleep=lambda s: None, now=lambda: next(self.clock))
+        self.assertEqual((rc, k.calls), (1, []))  # refused before any fleet job
+        self.assertIn("cannot store evidence", err.getvalue())
+        return pre
+
+    def test_cli_klt_reaches_the_store_preflight_before_any_job(self):
+        self.own_store("--klt", "bin/klt").assert_called_once_with(C.REPO_ROOT, klt="bin/klt")
+
+    def test_cli_without_klt_leaves_the_selection_to_the_environment(self):
+        self.own_store().assert_called_once_with(C.REPO_ROOT, klt=None)
+
+    def test_group_store_passes_klt_to_the_real_put_files(self):
+        src = self.tmp / "src"
+        src.mkdir()
+        (src / "report.json").write_text("{}\n")
+        store = C.GroupStore(self.root, klt="bin/klt")
+        with mock.patch.object(E, "put_files",
+                               side_effect=lambda files, root, **kw: fake_put(files, root)) as put:
+            mpath = store.store_group("mid", "a.1", src)
+        args, kw = put.call_args.args, put.call_args.kwargs
+        self.assertEqual(([n for _, n in args[0]], args[1], kw),
+                         (["sim/lockdet-timing/groups/mid/a.1/report.json"], self.root, {"klt": "bin/klt"}))
+        self.assertTrue((self.root / mpath).is_file())
 
 
 class Resume(Base):

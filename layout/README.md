@@ -5,7 +5,7 @@ Two flows live here, both headless and repeatable, both driven by
 
 | Directory | What it is | Issue |
 | --- | --- | --- |
-| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice` — start at `pll/README.md`, then the current record's `record.md` (`pll/reports/LATEST`) | #16 |
+| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice` — start at `pll/README.md`, then the current record's `record.md` (`pll/reports/LATEST`). **Newest record** `20261121-015858-147252b9`, the routing-lever measurement top (issue #548) — deliberately not `LATEST` yet, see `pll/README.md` | #16 |
 | [`pll/erc-reports/`](pll/erc-reports/) | **`klt erc` supply-spec evidence** against that same layout — the structural power-delivery read T1 item 11 is graded from, driven by [`pll/erc-supply-spec.json`](pll/erc-supply-spec.json) | #147 |
 | `trivial-cell/` | The DRC/LVS flow's own gating proof on a trivial known-good cell, plus its negative controls | #2 |
 
@@ -187,7 +187,8 @@ layout/
     run-trivial-cell-flow.sh  # the repeatable driver: gen -> drc -> extract -> lvs -> report
     render-record.py          # renders + verdict-checks a trivial-cell record's record.md
     pll_layout.py             # schematic -> layout plan -> `klt gen`/`draw`/`gen-compose`
-    run-pll-layout-flow.sh    # the PLL layout driver: plan -> draw -> compose -> drc/extract -> report
+    run-pll-layout-flow.sh    # the PLL layout driver: plan -> draw -> compose -> drc/extract -> report -> store (artifact store; fails closed)
+    store_pll_evidence.py     # the PLL flow's last step: klt artifact put + manifest + record.md (issue #371)
     render-pll-record.py      # renders + verdict-checks a PLL record's record.md
   tests/                      # PDK-free unit coverage
   .venv/                      # gitignored -- `klt` install, created by setup-venv.sh

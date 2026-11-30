@@ -19,21 +19,44 @@ from .corners import PvtPoint
 from .montecarlo import McTrial
 from .pdk import ResolvedPdk
 
-# scripts/git_status.py lives at the repo root (shared with
-# layout/bin/render-record.py -- sim/ and layout/ are otherwise independent
-# trees per CLAUDE.md's harness-bootstrap convention), so it isn't reachable
-# via the package-relative imports above.
+# scripts/git_status.py and scripts/spec_rows.py live at the repo root
+# (shared with layout/bin/render_common.py and, for spec_rows,
+# measurements/aggregate.py -- sim/, layout/ and measurements/ are otherwise
+# independent trees per CLAUDE.md's harness-bootstrap convention), so they
+# aren't reachable via the package-relative imports above.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.git_status import is_dirty, run_git  # noqa: E402
+from scripts.spec_rows import (  # noqa: E402
+    SpecRowsError,
+    format_spec_rows,
+    parse_spec_rows_declaration,
+)
+
+
+def sha256_bytes(b: bytes) -> str:
+    """Canonical bytes digest for the harness (issue #441).
+
+    Text callers encode at the call site (`sha256_bytes(text.encode())`).
+    Together with `sha256_file` below this is the harness' whole digest
+    surface; the one deliberate exception is
+    `evidence_store.sha256_file_with_size`, which is stdlib-only by design.
+    """
+
+    return hashlib.sha256(b).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    h.update(path.read_bytes())
-    return h.hexdigest()
+    """Canonical file digest for the harness: the hex digest, nothing else.
+
+    `evidence_store.sha256_file_with_size` is the streaming variant that also
+    reports the byte count a manifest entry needs; it returns a 2-tuple and is
+    deliberately named apart from this one.
+    """
+
+    return sha256_bytes(path.read_bytes())
 
 
 def git_info(repo_root: Path, ignore_prefixes: tuple = ()) -> dict:
@@ -54,82 +77,32 @@ def make_record_id(repo_root: Path) -> str:
     return f"{ts}-{sha}"
 
 
-class SpecRowsError(ValueError):
-    """A manifest's `spec_rows` declaration is missing or malformed.
-
-    Raised before any point is simulated (see `sim/harness/cli.py`) so a
-    forgotten declaration costs a second, not a corner run.
-    """
-
-
 def spec_rows_from_manifest(
     manifest: dict, *, section: dict | None = None
 ) -> tuple[list[int], str]:
     """Resolve the `(rows, note)` behind a record's `**Spec row(s)**:` line.
+
+    The declaration contract itself lives in `scripts/spec_rows.py`
+    (`parse_spec_rows_declaration`) and is tested there; this is the sim
+    adapter over it. `SpecRowsError` and `format_spec_rows` are re-exported
+    from the same module because `cli.py` / `fmax_cli.py` catch the former
+    and `cli.py` / `fmax_report.py` call the latter through this module.
 
     `spec_rows` is a **required** manifest key, not an optional one: the
     citation convention `measurements/README.md` documents decayed precisely
     because it depended on an author remembering it per record (issue #152).
     Making it mandatory at the manifest -- the one mutable file per
     experiment, per `sim/README.md`'s append-only rule -- means every record
-    this harness ever mints carries the line by construction.
-
-    - `"spec_rows": [6, 7]` -- this experiment measures spec/target-spec.md
-      rows 6 and 7. `spec_rows_note` is optional context.
-    - `"spec_rows": []` -- this experiment deliberately measures **no** spec
-      row (harness plumbing, a negative control, ...). `spec_rows_note` is
-      then **required**: an empty list is an explicit claim and has to say
-      why, so "measures none" is never confusable with "nobody thought about
-      it".
+    this harness ever mints carries the line by construction. It is raised
+    before any point is simulated (see `sim/harness/cli.py`) so a forgotten
+    or malformed declaration costs a second, not a corner run.
 
     `section` is an optional per-mode override block (today: the manifest's
     `monte_carlo` block), consulted only when it carries its own `spec_rows`
     key -- the same fall-back shape `claim`/`methodology_note`/`analysis`
     already use in `sim/harness/cli.py`.
     """
-    source = section if (section and "spec_rows" in section) else manifest
-    if "spec_rows" not in source:
-        raise SpecRowsError(
-            "manifest declares no `spec_rows` -- every testbench must state "
-            "which spec/target-spec.md row(s) it measures (e.g. "
-            '`"spec_rows": [6, 7]`), or declare `"spec_rows": []` with a '
-            '`"spec_rows_note"` saying why it measures none. See '
-            "measurements/README.md's citation convention."
-        )
-    raw = source["spec_rows"]
-    if not isinstance(raw, list):
-        raise SpecRowsError(
-            f"manifest's `spec_rows` must be a list of row numbers, got {type(raw).__name__}"
-        )
-    rows: list[int] = []
-    for entry in raw:
-        if isinstance(entry, bool) or not isinstance(entry, int) or entry < 0:
-            raise SpecRowsError(
-                f"manifest's `spec_rows` entry {entry!r} is not a non-negative "
-                "spec/target-spec.md row number"
-            )
-        rows.append(entry)
-
-    note = str(source.get("spec_rows_note", "") or "").strip()
-    if not rows and not note:
-        raise SpecRowsError(
-            'manifest declares `"spec_rows": []` (this testbench measures no '
-            "spec/target-spec.md row) without a `spec_rows_note` saying why -- "
-            "an explicit 'measures none' is a claim and must be argued, not "
-            "left blank"
-        )
-    return rows, note
-
-
-def format_spec_rows(rows: list[int], note: str) -> str:
-    """Render the value half of the `- **Spec row(s)**: ...` record line.
-
-    The row numbers come first and are comma-separated, so
-    `measurements/aggregate.py`'s `**Spec row(s)**: <digits>` match reads them
-    without having to understand the prose that may follow.
-    """
-    body = ", ".join(str(n) for n in rows) if rows else "none"
-    return f"{body} -- {note}" if note else body
+    return parse_spec_rows_declaration(manifest, section=section)
 
 
 def _render_header(
@@ -141,12 +114,29 @@ def _render_header(
     spec_rows_line: str,
     pdk: ResolvedPdk,
     tool_versions: dict,
-    git: dict,
-    netlist_sha: str,
+    repo_root: Path,
+    netlist_snapshot: Path,
 ) -> None:
-    """Append the `# Record` through `Host` lines shared by `render` (PVT)
-    and `render_mc` (Monte Carlo) -- same schema, see sim/README.md.
+    """Append the `# Record` through `Host` lines shared by `render` (PVT),
+    `render_mc` (Monte Carlo) and the Fmax renderer -- same schema, see
+    sim/README.md.
+
+    Owns the two derived header inputs so every renderer follows one rule:
+    the Git "dirty" check excludes only this run's own new artifacts (corner
+    directory, record, frozen netlist) -- an uncommitted edit to the testbench
+    itself still marks the record dirty, because that genuinely affects what
+    the evidence means -- and the netlist SHA-256 is read from the supplied
+    `netlist_snapshot` path.
     """
+    git = git_info(
+        repo_root,
+        ignore_prefixes=(
+            f"sim/{slug}/corners/{record_id}/",
+            f"sim/{slug}/records/{record_id}.md",
+            f"sim/{slug}/netlist-snapshots/{record_id}.spice",
+        ),
+    )
+    netlist_sha = sha256_file(netlist_snapshot)
     a = lines_append
     a(f"# Record {record_id}")
     a("")
@@ -645,12 +635,12 @@ def _render_sweep_tables(a, results, spec) -> None:
     a("  |---|---|---|---|---|---|---|")
     for r in results:
         p = r.point
-        for sweep_point, m in zip(spec.sweep, r.measurements):
+        for sweep_point, m in zip(spec.resolved(f"{p.corner_id}-").sweep, r.measurements):
             duty = f"{m.duty_cycle * 100:.1f}%" if m.duty_cycle is not None else "-"
             note = "-" if m.oscillating else "no oscillation"
             a(
                 f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | "
-                f"{sweep_point.value:.3f} | {measure_mod.format_hz(m.freq_hz)} | "
+                f"{measure_mod._fmt_sweep_v(sweep_point.value)} | {measure_mod.format_hz(m.freq_hz)} | "
                 f"{duty} | {note} |"
             )
         if len(r.measurements) < len(spec.sweep):
@@ -667,7 +657,7 @@ def _render_sweep_tables(a, results, spec) -> None:
         p = r.point
         live = [
             (sp, m)
-            for sp, m in zip(spec.sweep, r.measurements)
+            for sp, m in zip(spec.resolved(f"{p.corner_id}-").sweep, r.measurements)
             if m.oscillating and m.freq_hz is not None
         ]
         if len(live) < 2:
@@ -692,6 +682,70 @@ def _render_sweep_tables(a, results, spec) -> None:
         "for the shape. It is reported as characterization data; nothing here "
         "ratifies a spec row."
     )
+
+
+def _render_quadrature_tables(a, results, spec) -> None:
+    """CLK/CLK90 offset + duty tables for a `measure.quadrature` manifest (issue #422).
+
+    First every swept value (nothing dropped), then one graded row per PVT
+    point: the swept value whose `f_out` is nearest the manifest's
+    `target_freq_hz`. A point with no swept value inside the frequency
+    tolerance is reported UNGRADED-NO-TARGET-FREQUENCY and counts as a miss in
+    the tally -- it is never omitted.
+    """
+    q = spec.quadrature
+    a("")
+    a(f"- **CLK/CLK90 quadrature** (simulated, not measured silicon; {q.summary}; "
+      "thresholds are DRAFT/unratified; reported, not gated on):")
+    a("")
+    a("  | Corner | Temp (C) | Supply (V) | VCTRL (V) | f_out | Offset mean [min..max] (deg) | CLK duty | CLK90 duty | In freq band | Grade |")
+    a("  |---|---|---|---|---|---|---|---|---|---|")
+    graded = []
+    for r in results:
+        p = r.point
+        sweep = spec.resolved(f"{p.corner_id}-").sweep
+        best = None
+        for sp, m in zip(sweep, r.measurements):
+            qr = m.quad
+            if qr is None or qr.offset_mean_deg is None:
+                a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {measure_mod._fmt_sweep_v(sp.value)} | - | - | - | - | - | no oscillation |")
+                continue
+            band = "-" if qr.freq_in_band is None else ("yes" if qr.freq_in_band else "no")
+            a(
+                f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {measure_mod._fmt_sweep_v(sp.value)} | "
+                f"{measure_mod.format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} "
+                f"[{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}] | "
+                f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | {band} | {qr.grade} |"
+            )
+            if qr.freq_hz is not None and q.target_freq_hz:
+                err = abs(qr.freq_hz - q.target_freq_hz)
+                if best is None or err < best[0]:
+                    best = (err, sp, qr)
+        graded.append((p, best))
+    a("")
+    a(f"- **Graded point per PVT point** (swept value nearest {measure_mod.format_hz(q.target_freq_hz)}; "
+      f"must be within +/-{q.freq_tolerance * 100:g}% to count):")
+    a("")
+    a("  | Corner | Temp (C) | Supply (V) | VCTRL (V) | f_out | Offset (deg) | CLK duty | CLK90 duty | Verdict | Why |")
+    a("  |---|---|---|---|---|---|---|---|---|---|")
+    n_pass = 0
+    for p, best in graded:
+        if best is None or not best[2].freq_in_band:
+            f_txt = measure_mod.format_hz(best[2].freq_hz) if best else "-"
+            a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | - | {f_txt} | - | - | - | **FAIL** | "
+              "no swept value reached the target frequency band (a recorded miss, not dropped) |")
+            continue
+        _, sp, qr = best
+        ok = qr.grade == "PASS"
+        n_pass += ok
+        a(
+            f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {measure_mod._fmt_sweep_v(sp.value)} | "
+            f"{measure_mod.format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} | "
+            f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | "
+            f"{'PASS' if ok else '**FAIL**'} | {'; '.join(qr.reasons) or '-'} |"
+        )
+    a("")
+    a(f"  Quadrature tally: {n_pass}/{len(graded)} PVT points pass this frequency's grading.")
 
 
 _SI_PREFIXES = ((1e-15, "f"), (1e-12, "p"), (1e-9, "n"), (1e-6, "u"), (1e-3, "m"), (1.0, ""))
@@ -993,20 +1047,8 @@ def render(
     manifest_has_supply: bool = True,
     corner_note: str | None = None,
     execution_note: str | None = None,
+    analysis_identity: str = "",
 ) -> str:
-    # Only this run's own new artifacts are excluded from the dirty check --
-    # an uncommitted edit to the testbench itself still marks the record
-    # dirty, because that genuinely affects what the evidence means.
-    git = git_info(
-        repo_root,
-        ignore_prefixes=(
-            f"sim/{slug}/corners/{record_id}/",
-            f"sim/{slug}/records/{record_id}.md",
-            f"sim/{slug}/netlist-snapshots/{record_id}.spice",
-        ),
-    )
-    netlist_sha = sha256_file(netlist_snapshot)
-
     passed = [r for r in results if r.passed]
     failed = [r for r in results if not r.passed]
 
@@ -1020,8 +1062,8 @@ def render(
         spec_rows_line=spec_rows_line,
         pdk=pdk,
         tool_versions=tool_versions,
-        git=git,
-        netlist_sha=netlist_sha,
+        repo_root=repo_root,
+        netlist_snapshot=netlist_snapshot,
     )
     a("- **Corner matrix run**:")
     corners_used = sorted({p.corner for p in points})
@@ -1045,6 +1087,8 @@ def render(
         a(f"  - Corner-set note: {corner_note}")
     if subset_reason:
         a(f"  - **Subset of the manifest's default grid**: {subset_reason}")
+    if analysis_identity:
+        a(f"  - **Analysis identity**: {analysis_identity}")
     if execution_note:
         a(f"- **Execution**: {execution_note}")
     a("- **Methodology / criteria / limitations**:")
@@ -1081,6 +1125,8 @@ def render(
     a(f"  - **Overall: {overall}** ({len(passed)}/{len(results)} points passed)")
     if spec is not None and spec.sweep:
         _render_sweep_tables(a, results, spec)
+        if spec.quadrature is not None:
+            _render_quadrature_tables(a, results, spec)
     if ac_spec is not None:
         _render_ac_tables(a, results, ac_spec)
     if cp_spec is not None:
@@ -1108,6 +1154,7 @@ def render_mc(
     analysis: str,
     execution_note: str | None = None,
     spec=None,
+    analysis_identity: str = "",
 ) -> str:
     """Render a Monte Carlo evidence record. Same append-only schema and
     directory conventions as `render` (PVT) -- see sim/README.md -- adapted
@@ -1125,20 +1172,6 @@ def render_mc(
     a PVT record of that manifest would, instead of only the harness-plumbing
     check every Monte Carlo record used to be limited to.
     """
-    # Per-run artifacts for an MC record live under the same sim/<slug>/
-    # corners/<record-id>/ tree a PVT record uses (sim/README.md's
-    # <corner-id> convention just has two forms depending on run mode) -- so
-    # the same ignore-prefixes shape applies here.
-    git = git_info(
-        repo_root,
-        ignore_prefixes=(
-            f"sim/{slug}/corners/{record_id}/",
-            f"sim/{slug}/records/{record_id}.md",
-            f"sim/{slug}/netlist-snapshots/{record_id}.spice",
-        ),
-    )
-    netlist_sha = sha256_file(netlist_snapshot)
-
     passed = [r for r in results if r.passed]
     failed = [r for r in results if not r.passed]
 
@@ -1154,8 +1187,8 @@ def render_mc(
         spec_rows_line=spec_rows_line,
         pdk=pdk,
         tool_versions=tool_versions,
-        git=git,
-        netlist_sha=netlist_sha,
+        repo_root=repo_root,
+        netlist_snapshot=netlist_snapshot,
     )
     a("- **Statistical sampling point**:")
     a(f"  - Base process corner: {first.corner} (netlisted as `{first.lib_corner}`)")
@@ -1167,6 +1200,8 @@ def render_mc(
       f"one ngspice `.options seed=<N>` per trial)")
     if subset_reason:
         a(f"  - **Subset/override of the manifest's default `monte_carlo` config**: {subset_reason}")
+    if analysis_identity:
+        a(f"  - **Analysis identity**: {analysis_identity}")
     if execution_note:
         a(f"- **Execution**: {execution_note}")
     a("- **Methodology / criteria / limitations**:")

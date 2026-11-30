@@ -16,10 +16,12 @@ from . import checkpoint as checkpoint_mod
 from . import corners as corners_mod
 from . import cpmeasure as cp_mod
 from . import cp_klt as cp_klt_mod
+from . import evidence_store as evidence_store_mod
 from . import executor as executor_mod
 from . import measure as measure_mod
 from . import montecarlo as mc_mod
 from . import pdk as pdk_mod
+from . import records_guard
 from . import report as report_mod
 from . import runner as runner_mod
 from . import staging as staging_mod
@@ -93,11 +95,14 @@ def cmd_list(args: argparse.Namespace) -> int:
 def _corners_dir(write: bool, exp_dir: Path, record_id: str, staging=None):
     """Where per-corner .spice/.log artifacts go for this run.
 
-    When writing evidence, this is the real, committed
-    sim/<slug>/corners/<record-id>/ path -- unless `staging` says this
-    checkout is one another process can delete under a running campaign, in
-    which case the work goes to the staging directory and is promoted back
-    here when the record is written (issue #212, sim/harness/staging.py).
+    When writing evidence, this is the work directory `staging` names: the
+    git-ignored scratch tree sim/build/<slug>/<record-id>/, or -- when
+    `staging` says this checkout is one another process can delete under a
+    running campaign -- a staging directory outside every checkout (issue
+    #212, sim/harness/staging.py). Either way the artifacts are put in the
+    artifact store when the record is written (DR-012), not copied into the
+    checkout. With no `staging` at all it is the in-tree
+    sim/<slug>/corners/<record-id>/ path.
     When --no-write (the default for sim/selftest.sh and a plain CI check:ci
     run), it is a real temp directory that is cleaned up on exit -- otherwise
     every non-recording run (which still has to netlist and simulate for
@@ -191,46 +196,16 @@ def _executor_note(provenance: dict | None) -> str | None:
 
     `None` for a plain `--executor local` run -- that is deliberate, and is
     what keeps such a record byte-for-byte identical to every record minted
-    before this seam existed. A run that *asked* for `remote` always says
-    so, whether it got it or fell back.
+    before this seam existed. A `batch` run always says so.
     """
     if not provenance:
         return None
-    requested = provenance.get("requested", "local")
     executor = provenance.get("executor", "local")
-    fallback = provenance.get("fallback_reason")
-    if fallback:
-        return (
-            f"executor: `{executor}` (requested `{requested}`). This host could "
-            f"not dispatch remotely, so every unit ran locally instead -- "
-            f"fallback_reason: {fallback}. A fallback changes only *where* "
-            "ngspice ran: the pass/fail criterion, the measurement reducer and "
-            "this record's own shape are the local ones, unchanged."
-        )
     if executor == "batch":
         from . import cp_klt  # lazy: stdlib-only, but only a batch run needs it
 
         return cp_klt.execution_note(provenance)
-    if executor != "remote":
-        return f"executor: `{executor}`."
-    cost = provenance.get("estimated_fleet_hourly_cost_usd")
-    per_host = provenance.get("estimated_hourly_cost_usd")
-    return (
-        f"executor: `remote` (klayout-tools Spot fleet), "
-        f"hosts: {provenance.get('hosts')}, "
-        f"region: `{provenance.get('region')}`, "
-        f"instance_type: `{provenance.get('instance_type')}`, "
-        f"spot: `{str(provenance.get('spot')).lower()}`, "
-        f"estimated_hourly_cost_usd (per host): "
-        f"{'unknown' if per_host is None else per_host}, "
-        f"estimated_fleet_hourly_cost_usd: "
-        f"{'unknown' if cost is None else cost}. "
-        "Each unit ran as its own `ngspice -b` process on a per-job EC2 "
-        "instance against the same patched netlist a local run would have "
-        "simulated (only this host's absolute PDK paths are re-rooted onto the "
-        "AMI's own `$PDK_ROOT`); the collected log is then judged by exactly "
-        "the criterion a local unit is judged by."
-    )
+    return f"executor: `{executor}`."
 
 
 def _execution_note(
@@ -447,7 +422,6 @@ def _run_experiment(
 
     record_id = resume_id or report_mod.make_record_id(REPO_ROOT)
     exp_dir = manifest_path.parent.parent
-    snapshots_dir = exp_dir / "netlist-snapshots"
     records_dir = exp_dir / "records"
     record_path = records_dir / f"{record_id}.md"
     if args.write and record_path.exists():
@@ -470,6 +444,14 @@ def _run_experiment(
     # checkpoint that makes the finished ones resumable.
     staging = None
     if args.write:
+        # DR-012: evidence bytes go to the artifact store, never to git. Refuse
+        # before spending simulation time on a run that could not be stored.
+        try:
+            evidence_store_mod.preflight(REPO_ROOT)
+        except evidence_store_mod.StoreError as e:
+            print(f"run_corners.py: cannot store evidence: {e}; no fallback to "
+                  "committing the bytes (DR-012)", file=sys.stderr)
+            return 1
         try:
             staging = staging_mod.resolve(
                 exp_dir=exp_dir,
@@ -478,6 +460,7 @@ def _run_experiment(
                 explicit=getattr(args, "stage_dir", None),
                 disabled=not getattr(args, "stage", True),
                 resuming=bool(resume_id),
+                scratch_root=exp_dir.parent / "build",
             )
         except staging_mod.StagingError as e:
             print(f"run_corners.py: {e}", file=sys.stderr)
@@ -485,8 +468,8 @@ def _run_experiment(
         if staging is not None:
             print(
                 f"run_corners.py: staging this campaign's work in {staging.work_dir} "
-                f"({staging.reason}); its evidence artifacts are copied into "
-                f"{staging.final_dir} when the record is written"
+                f"({staging.reason}); its evidence artifacts are stored in the artifact "
+                "store when the record is written"
             )
 
     with _corners_dir(args.write, exp_dir, record_id, staging) as corners_dir:
@@ -498,6 +481,48 @@ def _run_experiment(
         except runner_mod.NetlistError as e:
             print(f"run_corners.py: {e}", file=sys.stderr)
             return 1
+
+        # Issue #503: a re-run of an already-recorded claim must not mint a
+        # "first record for this claim" without --supersedes. The lock-timing
+        # lane has refused that mechanically since its first release; this
+        # guard brings the PVT / --mc lane to parity, before any unit runs --
+        # the cost of a missed flag is a whole campaign's wall time.
+        if args.write:
+            subset_reason = args.subset_reason if is_subset else None
+            # One value for guard and record (the `subset_reason` discipline):
+            # the identity the guard keys on is the identity the renderer
+            # stamps into the matrix block, so the two cannot drift.
+            analysis = records_guard.measure_analysis_identity(
+                measure_mod.MeasureSpec.from_manifest(manifest), units
+            )
+            if mode == "mc":
+                mc_cfg = manifest.get("monte_carlo", {})
+                claim = mc_cfg.get(
+                    "claim", manifest.get("claim", "(no claim stated in manifest)")
+                )
+                matrix_key = records_guard.mc_matrix_key(
+                    trials=units, subset_reason=subset_reason
+                )
+            else:
+                claim = manifest.get("claim", "(no claim stated in manifest)")
+                matrix_key = records_guard.pvt_matrix_key(
+                    points=units,
+                    manifest_has_supply=manifest.get("supply_pattern") is not None,
+                    corner_note=manifest.get("corner_note"),
+                    subset_reason=subset_reason,
+                )
+            try:
+                records_guard.check(
+                    records_dir=records_dir,
+                    claim=claim,
+                    matrix_key=matrix_key,
+                    netlist_sha=report_mod.sha256_bytes(netlist_text.encode()),
+                    supersedes=args.supersedes,
+                    analysis=analysis,
+                )
+            except records_guard.RecordsGuardError as e:
+                print(f"run_corners.py: {e}", file=sys.stderr)
+                return 1
 
         # Checkpointing is tied to evidence: a --no-write run produces no
         # record, so there is nothing for a resume to finish.
@@ -574,7 +599,7 @@ def _run_experiment(
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
             try:
-                backend = backend.stage(
+                backend.stage(
                     [
                         prepare_unit(manifest, netlist_text, unit, corners_dir)
                         for unit in pending
@@ -644,22 +669,11 @@ def _run_experiment(
         failed = [r for r in results if not r.passed]
 
         if args.write:
+            # The snapshot lives beside (not inside) the work directory, in the
+            # git-ignored scratch tree; the record only hashes it.
+            snapshot_path = corners_dir.parent / f"{record_id}.spice"
             try:
-                snapshots_dir.mkdir(parents=True, exist_ok=True)
-                records_dir.mkdir(parents=True, exist_ok=True)
-                snapshot_path = snapshots_dir / f"{record_id}.spice"
                 snapshot_path.write_text(netlist_text)
-                if staging is not None:
-                    # Before the record is rendered, so it is written against
-                    # a tree that already holds every artifact it cites -- and
-                    # before the checkpoint is discarded, so a checkout that
-                    # went away leaves the campaign resumable rather than
-                    # half-landed.
-                    promoted = staging_mod.promote(staging)
-                    print(
-                        f"run_corners.py: copied {len(promoted)} staged artifact(s) "
-                        f"into {staging.final_dir}"
-                    )
             except OSError as e:
                 print(
                     _checkout_gone(e, staging, record_id, args, "writing this record's artifacts"),
@@ -667,7 +681,6 @@ def _run_experiment(
                 )
                 return 1
 
-            subset_reason = args.subset_reason if is_subset else None
             try:
                 record_md = render_record(
                     manifest=manifest,
@@ -678,6 +691,7 @@ def _run_experiment(
                     units=units,
                     results=results,
                     subset_reason=subset_reason,
+                    analysis_identity=analysis,
                     execution_note=_execution_note(
                         segments=ckpt.segments if ckpt is not None else [],
                         jobs=jobs,
@@ -686,7 +700,27 @@ def _run_experiment(
                         executor_note=_executor_note(backend.provenance()),
                     ),
                 )
-                record_path.write_text(record_md)
+                evidence = evidence_store_mod.stage_files(
+                    corners_dir,
+                    f"sim/{slug}/corners/{record_id}",
+                    skip=lambda p: p.relative_to(corners_dir) not in set(staging_mod.promotable(corners_dir)),
+                ) + [(snapshot_path, f"sim/{slug}/netlist-snapshots/{record_id}.spice")]
+                evidence_store_mod.store_files(
+                    evidence,
+                    repo_root=REPO_ROOT,
+                    bench=slug,
+                    rid=record_id,
+                    summary_text=record_md,
+                    summary_path=record_path,
+                )
+            except evidence_store_mod.StoreError as e:
+                print(
+                    f"run_corners.py: evidence NOT stored, no record written: {e}. The "
+                    f"run's bytes are kept in {corners_dir}; nothing was committed "
+                    "(DR-012, no fallback to committing bytes)",
+                    file=sys.stderr,
+                )
+                return 1
             except OSError as e:
                 print(
                     _checkout_gone(e, staging, record_id, args, "writing this record"),
@@ -727,7 +761,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
 
     def render_record(
-        *, manifest, slug, record_id, pdk, netlist_snapshot, units, results, subset_reason, execution_note
+        *, manifest, slug, record_id, pdk, netlist_snapshot, units, results, subset_reason, execution_note,
+        analysis_identity="",
     ):
         return report_mod.render(
             spec=measure_mod.MeasureSpec.from_manifest(manifest),
@@ -754,6 +789,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "methodology_note", "(no methodology_note stated in manifest)"
             ),
             analysis=manifest.get("analysis", "(no analysis stated in manifest)"),
+            analysis_identity=analysis_identity,
         )
 
     return _run_experiment(
@@ -811,7 +847,8 @@ def cmd_run_mc(args: argparse.Namespace) -> int:
         )
 
     def render_record(
-        *, manifest, slug, record_id, pdk, netlist_snapshot, units, results, subset_reason, execution_note
+        *, manifest, slug, record_id, pdk, netlist_snapshot, units, results, subset_reason, execution_note,
+        analysis_identity="",
     ):
         mc_cfg = manifest.get("monte_carlo", {})
         claim = mc_cfg.get("claim", manifest.get("claim", "(no claim stated in manifest)"))
@@ -841,6 +878,7 @@ def cmd_run_mc(args: argparse.Namespace) -> int:
             methodology_note=methodology_note,
             analysis=analysis,
             spec=measure_mod.MeasureSpec.from_manifest(manifest),
+            analysis_identity=analysis_identity,
         )
 
     return _run_experiment(
@@ -892,16 +930,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "where each unit's ngspice process runs: `local` (default -- this "
-            "host, today's behaviour, stdlib-only), `remote` (klayout-tools' "
-            "Spot fleet, one per-job EC2 instance per shard; `--jobs N` becomes "
-            "the shard count) or `batch` (`cp` manifests only: one `klt sim` "
-            "decks[] request per run on the Spot batch fleet, never a local "
-            "fallback; chosen automatically for a `cp` manifest when "
-            "KLT_SIM_BACKEND=batch). A manifest may opt in permanently with an "
-            "`\"executor\"` key, which this flag overrides. `remote` degrades to "
-            "`local` -- with one logged line and a `fallback_reason` in the "
-            "record -- on any host that is not provisioned for the fleet; see "
-            "sim/harness/README.md"
+            "host, today's behaviour, stdlib-only) or `batch` (`cp` and transient "
+            "`measure` manifests: one `klt sim` decks[] request per run on the "
+            "Spot batch fleet, never a local fallback; chosen automatically for a "
+            "`cp` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
+            "permanently with an `\"executor\"` key, which this flag overrides. "
+            "`remote` was retired (issue #425); see sim/harness/README.md"
         ),
     )
     p.add_argument(
@@ -922,9 +956,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "stage this campaign's working files (per-unit netlists, logs, "
             "waveform dumps and the --resume checkpoint) under DIR/<slug>/"
-            "<record-id>/ instead of inside the checkout, and copy the evidence "
-            "artifacts into sim/<slug>/corners/<record-id>/ when the record is "
-            "written. Also settable as $SKY130_PLL_SIM_SCRATCH. Staging is "
+            "<record-id>/ instead of the git-ignored scratch tree "
+            "sim/build/<slug>/<record-id>/ a run otherwise works in. Either way "
+            "the evidence artifacts are put in the artifact store when the record "
+            "is written (DR-012) and nothing is copied into the checkout. Also "
+            "settable as $SKY130_PLL_SIM_SCRATCH. Staging outside the checkout is "
             "automatic when the checkout is a linked git worktree -- which "
             "another process can remove mid-campaign, taking the checkpoint with "
             "it (issue #212) -- and the default root is "
@@ -937,10 +973,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         default=True,
         help=(
-            "write this campaign's working files into sim/<slug>/corners/"
-            "<record-id>/ even in a worktree, i.e. the behaviour before issue "
-            "#212. A campaign run this way is lost if its checkout is removed "
-            "while it runs"
+            "keep this campaign's working files in the git-ignored scratch tree "
+            "sim/build/<slug>/<record-id>/ even in a worktree, instead of staging "
+            "them outside the checkout, i.e. the behaviour before issue #212. A "
+            "campaign run this way is lost if its checkout is removed while it "
+            "runs"
         ),
     )
     p.add_argument(

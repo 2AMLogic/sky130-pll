@@ -1,9 +1,8 @@
 """`klt sim --backend batch` route for the divider Fmax campaign (issue #244).
 
 The Fmax grid is thousands of transient runs and belongs on the Spot batch
-fleet. `sim/harness/executor.py`'s `remote` backend needs the SSH fleet
-(`klayout_tools.remote_fleet`), which a dispatch worker is not provisioned
-for; the supported route there is the `klt sim` S3 job contract. This module
+fleet; the route there is the `klt sim` S3 job contract (the SSH-fleet
+`remote` executor was retired in issue #425). This module
 adapts the campaign to that route without touching the judge: every probe is
 still classified by `fmax.classify_waveform` from the divider output trace.
 
@@ -45,9 +44,7 @@ errored or timed out is an INCONCLUSIVE probe, never an electrical FAIL.
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -57,8 +54,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fmax as fmax_mod
+from . import report as report_mod
 from . import runner as runner_mod
-from .klt_submit import is_capacity_refusal, submit_with_capacity_retry  # noqa: F401
+from .klt_submit import preflight_batch, resolve_klt, submit_with_capacity_retry
+from .klt_waveform import read_klt_waveform
 
 #: Executor name accepted by `run_fmax.py --executor`.
 BATCH_EXECUTOR = "batch"
@@ -67,8 +66,57 @@ BATCH_EXECUTOR = "batch"
 #: limit failed; this campaign declares no limits, but 3 is harmless).
 _USABLE_EXIT = (0, 3)
 
+#: Seconds `klt sim` itself waits for fleet capacity before reporting a launch
+#: refusal (request field `batch.capacity_wait_s`; the `--wait-for-capacity`
+#: flag overrides it). The fleet is vCPU-budgeted and shared, so a burst of
+#: submissions is refused with `batch_no_capacity` and never runs unless the
+#: submit waits. Waiting inside `klt sim` re-launches the same job with
+#: jittered backoff across the launch pools, while the harness-level retry
+#: below resubmits the whole command, so both layers are kept.
+CAPACITY_WAIT_S = 600.0
+
+#: Job-level diagnostic codes meaning the FLEET lost the job rather than the
+#: circuit failing: the Spot instance was reclaimed mid-run, so no corner of
+#: the job produced a simulator result. The work is gone, not wrong, and
+#: re-launching the identical request is the documented recovery. Observed on
+#: this campaign at job klt-sim-f811a606a6bb (2026-11-14): one reclaim out of
+#: three groups aborted the whole run, which over the declared 225-cell grid
+#: (45 stage-1 jobs) makes a completed campaign a coin flip.
+INTERRUPT_CODES = ("batch_job_interrupted", "batch_job_lost")
+#: How many times a group whose job was reclaimed is re-launched, and the wait
+#: between attempts. A reclaim is never read as an electrical verdict.
+INTERRUPT_RETRIES = 3
+INTERRUPT_WAIT_S = 60.0
+
+
+def is_job_interruption(text: str) -> bool:
+    """True when a job-level failure is the fleet losing the job (Spot reclaim)
+    rather than a simulator or circuit outcome. Re-launching is then safe: no
+    corner of the job produced a result to contradict."""
+    return any(c in text for c in INTERRUPT_CODES)
+
 NET_NAME = "body.spice"
 REQUEST_NAME = "request.json"
+
+#: Hex characters of the (body, request) fingerprint kept in a group cache
+#: directory's name (issue #541). 48 bits make an accidental collision
+#: between successive runs of one group negligible; the full digest is not
+#: needed because the directory pairs the fingerprint with the request it
+#: was computed from.
+FINGERPRINT_LEN = 12
+
+
+def group_fingerprint(body: str, request_text: str) -> str:
+    """Deterministic fingerprint of the (body, request) pair a group's cache
+    directory is keyed on (issue #541). Each input enters as its own SHA-256
+    digest, so the pair has exactly one encoding whatever the inputs contain:
+    two fixed-length hex strings concatenated and re-hashed. Any change to
+    the netlist body or to the serialized request -- corner set, criterion
+    window, timeout, save mode, stimulus coupling -- turns the key cold."""
+    return report_mod.sha256_bytes(
+        (report_mod.sha256_bytes(body.encode())
+         + report_mod.sha256_bytes(request_text.encode())).encode()
+    )
 
 
 class KltBatchError(RuntimeError):
@@ -88,7 +136,18 @@ class Group:
 
     @property
     def key(self) -> str:
-        return f"n{self.n}_{self.supply_v:.2f}v_c{self.chunk}"
+        # The cache dir keys collected reports by group key, and reuse trusts
+        # the key blindly (`report.json` is_file()). The key therefore has to
+        # identify the group's MEMBERSHIP, not just its chunk index: changing
+        # `chunk_size` re-slices the same frequencies into different groups
+        # that would otherwise collide on `c<k>` and silently reuse a report
+        # whose waveform DUT `k` is a different frequency (measured 2026-11-19,
+        # #244: the N=25 campaign moved to --chunk-size 2 for the fleet's
+        # 3600 s whole-job ceiling). The hash is over the member frequencies
+        # only -- supply and N are already in the prefix.
+        members = ",".join(str(f) for f in sorted(self.freqs))
+        tag = report_mod.sha256_bytes(members.encode())[:8]
+        return f"n{self.n}_{self.supply_v:.2f}v_c{self.chunk}_{tag}"
 
     @property
     def excluded(self) -> list:
@@ -192,11 +251,21 @@ def build_request(spec, group: Group, stop_s: float, *, timeout_s: int,
             "keep_artifacts": True,
             "waveforms": True,
             "max_workers": max_workers,
+            # `build_body` emits `.save v(fbclk_0) ... v(fbclk_k)`: the reducer
+            # reads only those output traces, and the `.meas` cards name only
+            # those nodes. klt's default `save_mode: "all"` emits a generated
+            # `save all` that SUPERSEDES that card, so every internal node of
+            # every DUT copy lands in the ASCII rawfile -- measured at 7.9 GB
+            # for ONE corner of one 4-DUT group (job klt-sim-70bcac3db8d5,
+            # 2026-11-14), i.e. multiple TB over the declared 225-cell grid.
+            # "netlist" hands the saved set back to the body's own `.save`.
+            "save_mode": "netlist",
         },
         # The fleet runner image pins an older klt than a current client; the
         # request uses only options that older runner implements (corners,
         # tran, .meas, waveforms, artifacts), so skew is warned, not enforced.
-        "batch": {"runner_version_check": "warn"},
+        "batch": {"runner_version_check": "warn",
+                  "capacity_wait_s": CAPACITY_WAIT_S},
     }
     if group.excluded:
         req["exclude"] = group.excluded
@@ -267,11 +336,10 @@ def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.Pr
     if not waveform_path or not Path(waveform_path).is_file():
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, "no waveform artifact for the corner")
     try:
-        wave = json.loads(Path(waveform_path).read_text())
-        names = [v["name"] for v in wave["variables"]]
+        names, points = read_klt_waveform(waveform_path)
         col = names.index(f"v(fbclk_{k})")
-        times = [p[0] for p in wave["points"]]
-        values = [p[col] for p in wave["points"]]
+        times = [p[0] for p in points]
+        values = [p[col] for p in points]
     except (OSError, ValueError, KeyError) as e:
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, f"unreadable waveform: {e}")
     times, values = clip_trace(times, values, plan.tran_stop_s)
@@ -285,10 +353,6 @@ def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.Pr
 # --------------------------------------------------------------------------- #
 # the backend
 # --------------------------------------------------------------------------- #
-
-
-def _sha256_bytes(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
 
 
 @dataclass
@@ -313,29 +377,26 @@ class KltBatchBackend:
     def __init__(self, *, spec, manifest, work_dir: Path, cache_dir: Path | None = None,
                  klt: str | None = None, runner=None, log=print, max_jobs: int = 2,
                  chunk_size: int = 4, capacity_retries: int = 30,
-                 capacity_wait_s: float = 120.0, sleep=time.sleep):
+                 capacity_wait_s: float = 120.0, sleep=time.sleep,
+                 interrupt_retries: int = INTERRUPT_RETRIES,
+                 interrupt_wait_s: float = INTERRUPT_WAIT_S):
         self.spec, self.manifest = spec, manifest
         self.work_dir = Path(work_dir)
         self.cache_dir = Path(cache_dir) if cache_dir else self.work_dir / "klt"
-        self.klt = klt or os.environ.get("SKY130_PLL_KLT") or shutil.which("klt")
+        self.klt = resolve_klt(klt)
         self.runner = runner or subprocess.run  # injectable for tests
         self.log = log
         self.max_jobs = max(1, max_jobs)
         self.chunk_size = max(1, chunk_size)
         self.capacity_retries, self.capacity_wait_s, self.sleep = capacity_retries, capacity_wait_s, sleep
+        self.interrupt_retries, self.interrupt_wait_s = interrupt_retries, interrupt_wait_s
         self._lock = threading.Lock()
         self.jobs: list = []  # per-group provenance
 
     # -- preflight ------------------------------------------------------- #
 
     def preflight(self) -> None:
-        if not self.klt:
-            raise KltBatchError("`klt` is not on PATH (set SKY130_PLL_KLT to its path)")
-        prov = os.environ.get("KLT_BATCH_PROVISION_SCRIPT")
-        if not prov or not Path(prov).expanduser().is_file():
-            raise KltBatchError(
-                "KLT_BATCH_PROVISION_SCRIPT does not name an existing batch-fleet-provision.sh"
-            )
+        preflight_batch(self.klt, error_cls=KltBatchError)
 
     # -- grouping -------------------------------------------------------- #
 
@@ -371,11 +432,7 @@ class KltBatchBackend:
     # -- one group ------------------------------------------------------- #
 
     def _run_group(self, group: Group, netlist_text: str, stage_no: int) -> dict:
-        gkey = f"s{stage_no}_{group.key}"
-        gdir = self.cache_dir / gkey
-        gdir.mkdir(parents=True, exist_ok=True)
         body, plans = build_body(netlist_text, self.manifest, self.spec, group)
-        (gdir / NET_NAME).write_text(body)
         stop = max(p.tran_stop_s for p in plans.values())
         crit = self.spec.criterion
         n_dut = len(group.freqs)
@@ -387,7 +444,20 @@ class KltBatchBackend:
             max_workers=max(1, len(group.needed)),
         )
         req["batch"]["poll_timeout_s"] = timeout_s + 3600
-        (gdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
+        request_text = json.dumps(req, indent=1, sort_keys=True) + "\n"
+        # The cache key fingerprints everything the job ran: the body above
+        # and the complete request, poll timeout included (issue #541). A
+        # manifest/spec change that alters either therefore starts cold
+        # instead of reusing a report collected under the old inputs while
+        # stamping it with the freshly rebuilt body's hash. Directories from
+        # before the fingerprint (`s1_n25_1.80v_c0`) lack it, never match,
+        # and keep their collected evidence on disk.
+        gkey = (f"s{stage_no}_{group.key}_"
+                f"{group_fingerprint(body, request_text)[:FINGERPRINT_LEN]}")
+        gdir = self.cache_dir / gkey
+        gdir.mkdir(parents=True, exist_ok=True)
+        (gdir / NET_NAME).write_text(body)
+        (gdir / REQUEST_NAME).write_text(request_text)
         report_path = gdir / "report.json"
         report = None
         if report_path.is_file():
@@ -399,34 +469,50 @@ class KltBatchBackend:
                 report = None
         if report is not None:
             self.log(f"  {gkey}: reusing collected report {report_path}")
+            failure = job_level_failure(report)
         else:
-            self.log(f"  {gkey}: submitting {n_dut} DUT(s) x {len(group.needed)} corner(s) "
-                     f"to the batch fleet")
-            cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
-                   "--backend", "batch", "--format", "json"]
-            try:
-                proc, _ = submit_with_capacity_retry(
-                    cmd, runner=self.runner, timeout=timeout_s + 3600 + 1800,
-                    usable_exit=_USABLE_EXIT, retries=self.capacity_retries,
-                    wait_s=self.capacity_wait_s, sleep=self.sleep, log=self.log,
-                    label=f"  {gkey}")
-            except (OSError, subprocess.TimeoutExpired) as e:
-                raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
-            (gdir / "stderr.log").write_text(proc.stderr or "")
-            try:
-                report = json.loads(proc.stdout)
-            except ValueError:
-                raise KltBatchError(
-                    f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
-                    f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
-                ) from None
-            report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-            if proc.returncode not in _USABLE_EXIT and not report.get("corners"):
-                raise KltBatchError(
-                    f"{gkey}: klt sim exit {proc.returncode}: "
-                    f"{json.dumps(report.get('error', report))[:1500]}"
-                )
-        failure = job_level_failure(report)
+            # A Spot reclaim loses the job without producing any corner result,
+            # so re-launching the identical request is safe and is the only way
+            # a 45-job campaign finishes. Every other job-level failure, and
+            # every per-corner outcome, is left exactly as the fleet reported it.
+            attempt = 0
+            while True:
+                self.log(f"  {gkey}: submitting {n_dut} DUT(s) x "
+                         f"{len(group.needed)} corner(s) to the batch fleet")
+                cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
+                       "--backend", "batch", "--format", "json"]
+                try:
+                    proc, _ = submit_with_capacity_retry(
+                        cmd, runner=self.runner, timeout=timeout_s + 3600 + 1800,
+                        usable_exit=_USABLE_EXIT, retries=self.capacity_retries,
+                        wait_s=self.capacity_wait_s, sleep=self.sleep, log=self.log,
+                        label=f"  {gkey}")
+                except (OSError, subprocess.TimeoutExpired) as e:
+                    raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
+                (gdir / "stderr.log").write_text(proc.stderr or "")
+                try:
+                    report = json.loads(proc.stdout)
+                except ValueError:
+                    raise KltBatchError(
+                        f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
+                        f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
+                    ) from None
+                report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+                if proc.returncode not in _USABLE_EXIT and not report.get("corners"):
+                    raise KltBatchError(
+                        f"{gkey}: klt sim exit {proc.returncode}: "
+                        f"{json.dumps(report.get('error', report))[:1500]}"
+                    )
+                failure = job_level_failure(report)
+                if (failure and attempt < self.interrupt_retries
+                        and is_job_interruption(failure)):
+                    attempt += 1
+                    self.log(f"  {gkey}: fleet lost the job ({failure[:200]}); "
+                             f"re-launch {attempt}/{self.interrupt_retries} in "
+                             f"{self.interrupt_wait_s:g}s")
+                    self.sleep(self.interrupt_wait_s)
+                    continue
+                break
         if failure:
             raise KltBatchError(f"{gkey}: batch job produced no usable corner results: {failure}")
         remote = (report.get("environment") or {}).get("remote") or {}
@@ -439,7 +525,7 @@ class KltBatchBackend:
                 "runner_klt_version": remote.get("runner_klt_version"),
                 "client_klt_version": remote.get("client_klt_version"),
                 "engine_version": (report.get("environment") or {}).get("engine_version"),
-                "netlist_sha256": _sha256_bytes(body.encode()),
+                "netlist_sha256": report_mod.sha256_bytes(body.encode()),
                 "dir": gkey,
             })
         return {"report": report, "plans": plans, "body": body, "gdir": gdir,
@@ -461,7 +547,7 @@ class KltBatchBackend:
             group = index[(cell.modulus.n, cell.point.supply_v, freq)]
             run = run_of[id(group)]
             report, plans, gdir = run["report"], run["plans"], run["gdir"]
-            body_sha = _sha256_bytes(run["body"].encode())
+            body_sha = report_mod.sha256_bytes(run["body"].encode())
             corner = find_corner(report, cell.point.corner, cell.point.temp_c)
             wave = None
             log_name, log_sha = "", None
@@ -472,7 +558,7 @@ class KltBatchBackend:
                 if lg and lg.is_file():
                     log_name = f"{gdir.name}_{corner_dir_key(cell.point.corner, cell.point.temp_c)}.log"
                     shutil.copy2(lg, self.work_dir / log_name)
-                    log_sha = hashlib.sha256(lg.read_bytes()).hexdigest()
+                    log_sha = report_mod.sha256_file(lg)
             plan = plans[freq]
             verdict = judge_corner_probe(corner, wave, group.freqs[freq], plan, self.spec)
             results.append(ProbeResult(

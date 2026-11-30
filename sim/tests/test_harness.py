@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -26,7 +28,8 @@ from harness import cpmeasure as cp_mod  # noqa: E402
 from harness import pdk as pdk_mod  # noqa: E402
 from harness import report  # noqa: E402
 from harness import runner  # noqa: E402
-from scripts.git_status import porcelain_paths  # noqa: E402
+from pdk_fixture import make_resolved_pdk  # noqa: E402
+from scripts import spec_rows  # noqa: E402
 
 import test_execution as exec_tests  # noqa: E402
 
@@ -48,56 +51,6 @@ class PvtPointTests(unittest.TestCase):
     def test_corner_id_integer_temp_has_no_trailing_dot(self):
         p = corners.PvtPoint(corner="tt", temp_c=27.0, supply_v=1.8)
         self.assertEqual(p.corner_id, "tt_27c_1.80v")
-
-
-class DirtyFlagTests(unittest.TestCase):
-    """The record's `dirty` flag has to mean "the code that produced this
-    evidence differed from the named commit". The run's own outputs are new
-    files by construction, so counting them would make every record dirty and
-    the flag worthless."""
-
-    RECORD_OUTPUTS = (
-        "sim/pdk-smoke/corners/20260101-000000-abc1234/",
-        "sim/pdk-smoke/records/20260101-000000-abc1234.md",
-        "sim/pdk-smoke/netlist-snapshots/20260101-000000-abc1234.spice",
-    )
-
-    def test_clean_tree_is_not_dirty(self):
-        self.assertFalse(report.is_dirty("", self.RECORD_OUTPUTS))
-
-    def test_this_runs_own_outputs_do_not_count_as_dirty(self):
-        status = (
-            "?? sim/pdk-smoke/corners/20260101-000000-abc1234/\n"
-            "?? sim/pdk-smoke/records/20260101-000000-abc1234.md\n"
-            "?? sim/pdk-smoke/netlist-snapshots/20260101-000000-abc1234.spice\n"
-        )
-        self.assertFalse(report.is_dirty(status, self.RECORD_OUTPUTS))
-
-    def test_modified_harness_source_counts_as_dirty(self):
-        status = " M sim/harness/runner.py\n"
-        self.assertTrue(report.is_dirty(status, self.RECORD_OUTPUTS))
-
-    def test_modified_testbench_counts_as_dirty(self):
-        # Same experiment directory as the record, but not a record output:
-        # editing the DUT absolutely changes what the evidence means.
-        status = " M sim/pdk-smoke/testbench/tb_pdk_smoke.sch\n"
-        self.assertTrue(report.is_dirty(status, self.RECORD_OUTPUTS))
-
-    def test_a_collapsed_parent_directory_counts_as_dirty(self):
-        # git's DEFAULT porcelain output collapses a wholly untracked tree to
-        # its parent ("?? sim/pdk-smoke/corners/"), which no per-record prefix
-        # can match. git_info therefore passes --untracked-files=all; this
-        # test pins the conservative behavior if that flag is ever dropped --
-        # falsely dirty, never falsely clean.
-        self.assertTrue(report.is_dirty("?? sim/pdk-smoke/corners/\n", self.RECORD_OUTPUTS))
-
-    def test_an_earlier_records_outputs_count_as_dirty(self):
-        status = "?? sim/pdk-smoke/records/20251231-235959-def5678.md\n"
-        self.assertTrue(report.is_dirty(status, self.RECORD_OUTPUTS))
-
-    def test_porcelain_paths_handles_renames_and_quoting(self):
-        status = 'R  sim/old.py -> sim/new.py\n?? "sim/spaced name.py"\n'
-        self.assertEqual(porcelain_paths(status), ["sim/new.py", "sim/spaced name.py"])
 
 
 class BuildMatrixTests(unittest.TestCase):
@@ -137,6 +90,36 @@ class BuildMatrixTests(unittest.TestCase):
         )
         self.assertEqual(len(points), 1)
         self.assertEqual(points[0].corner_id, "tt_27c_1.80v")
+
+
+class NetlistSchematicKltTests(unittest.TestCase):
+    """`klt netlist` runs the binary `klt_submit.klt_command` selects: an
+    explicit `SKY130_PLL_KLT`, else the bare `klt` for PATH to resolve -- the
+    selection `klt sim` and `klt artifact put` already use (issue #617)."""
+
+    def netlisted_with(self, env) -> str:
+        """The binary `netlist_schematic` invoked under `env` (PATH holds no klt)."""
+        seen = {}
+
+        def run(cmd, **kw):
+            seen["klt"] = cmd[0]
+            Path(cmd[cmd.index("-o") + 1]).write_text("* netlist\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(runner.subprocess, "run", run):
+            runner.netlist_schematic(make_resolved_pdk(), Path(td) / "xschemrc",
+                                     Path(td) / "tb.sch", Path(td) / "out", Path(td))
+        return seen["klt"]
+
+    def test_env_klt_is_used(self):
+        self.assertEqual(
+            self.netlisted_with({"PATH": "/nonexistent", "SKY130_PLL_KLT": "env/klt"}),
+            "env/klt")
+
+    def test_defaults_to_klt_on_path(self):
+        self.assertEqual(self.netlisted_with({"PATH": "/nonexistent"}), "klt")
 
 
 class PatchNetlistTests(unittest.TestCase):
@@ -508,6 +491,119 @@ class LoopRippleManifestTests(unittest.TestCase):
         self.assertEqual(self.MANIFEST["spec_rows"], [13])
 
 
+class PllLockSmokeManifestTests(unittest.TestCase):
+    """sim/pll-lock-smoke: the one-point batch-route smoke of issue #365 -- the
+    pll-lock campaign's nominal point as one deck, its transient cut to the
+    first microsecond (so that deck fits the batch fleet's whole-job ceiling;
+    a whole 100 us pll-lock point cannot) and started warm, because from
+    DR-005's discharged loop filter the ring is off for the first ~20 us."""
+
+    #: The batch fleet's whole-job ceiling on its default `sim` profile
+    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
+    FLEET_JOB_CEILING_S = 3600
+    VALID_CORNERS = tuple(json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())["process_corners"])
+    NETLIST = (
+        "**.subckt tb_pll_lock\n"
+        "XXTOP VDD GND REF RESETB GND GND GND VDD VDD GND CLK top\n"
+        "V1 VDD GND 1.8\n"
+        "V2 REF GND pulse(0 1.8 0 1n 1n 48n 100n)\n"
+        "V3 RESETB GND pwl(0 0 5n 0 6n 1.8)\n"
+        "**** begin user architecture code\n\n"
+        ".lib /some/path/sky130.lib.spice tt\n"
+        ".include /some/path/sky130_fd_sc_hd.spice\n\n"
+        "**** end user architecture code\n"
+        "**.ends\n"
+        ".GLOBAL GND\n"
+        ".end\n"
+    )
+
+    def setUp(self):
+        from harness import measure as measure_mod
+
+        self.measure_mod = measure_mod
+        self.m = json.loads((SIM_DIR / "pll-lock-smoke" / "testbench" / "tb.json").read_text())
+        self.spec = measure_mod.MeasureSpec.from_manifest(self.m)
+        self.main = json.loads((SIM_DIR / "pll-lock" / "testbench" / "tb.json").read_text())
+        self.main_spec = measure_mod.MeasureSpec.from_manifest(self.main)
+
+    def test_is_one_nominal_point_as_one_deck(self):
+        pts = corners.build_matrix(self.m, self.VALID_CORNERS)
+        self.assertEqual(len(pts), 1)
+        self.assertEqual((pts[0].corner, pts[0].temp_c, round(pts[0].supply_v, 2)), ("tt", 27.0, 1.8))
+
+    def test_is_the_main_campaigns_transient_cut_to_its_first_microsecond(self):
+        self.assertLess(self.spec.tran_stop_s, self.main_spec.tran_stop_s)
+        mine, theirs = self.m["measure"], self.main["measure"]
+        for key in ("node", "tran_step", "tran_max_step", "options", "lock", "require_lock"):
+            self.assertEqual(mine[key], theirs[key], key)
+        # Derived from the manifest, not restated (#210).
+        block = self.measure_mod.build_control_block(self.spec, "tt_27c_1.80v-")
+        self.assertIn(f"tran {mine['tran_step']} {mine['tran_stop']}", block)
+        self.assertIn(f"0 {mine['tran_max_step']}", block)
+        self.assertIn(".options reltol=%s" % mine["options"]["reltol"], block)
+        self.assertEqual(block.count("\ntran "), 1)
+
+    def test_starts_warm_not_from_the_dr005_cold_start(self):
+        # From DR-005's discharged loop filter the ring is off for ~20 us
+        # (22-34 mV/µs charge-pump ramp, free-running only above ~0.6 V), so
+        # a ceiling-fitting window of the true cold start has no CLK edge.
+        # The smoke keeps DR-004's ring nudge and charges the three storage
+        # nodes to one voltage: no filter branch carries current at t=0.
+        mine, theirs = self.m["measure"]["ic"], self.main["measure"]["ic"]
+        self.assertEqual(mine[0], theirs[0])
+        self.assertEqual([c.split("=")[0] for c in mine[1:]], [c.split("=")[0] for c in theirs[1:]])
+        self.assertEqual({c.split("=")[1] for c in theirs[1:]}, {"0"})
+        self.assertEqual(len({c.split("=")[1] for c in mine[1:]}), 1)
+        warm = float(mine[1].split("=")[1])
+        self.assertTrue(0.6 < warm < 1.8)
+        note = self.m["methodology_note"]
+        for phrase in ("DR-005", "22-34 mV", "WARM", "sim/vco/records/20260904-163130-f3ae976.md"):
+            self.assertIn(phrase, note)
+        self.assertIn("started warm", self.m["claim"])
+        self.assertIn("Nothing here is a cold-start result", self.m["spec_rows_note"])
+
+    def test_shares_the_main_campaign_testbench(self):
+        self.assertEqual(
+            (SIM_DIR / "pll-lock-smoke" / "testbench" / self.m["schematic"]).resolve(),
+            (SIM_DIR / "pll-lock" / "testbench" / self.main["schematic"]).resolve(),
+        )
+        for key in ("corner_pattern", "supply_pattern", "supply_nominal"):
+            self.assertEqual(self.m[key], self.main[key], key)
+
+    def test_one_deck_fits_the_fleet_whole_job_ceiling(self):
+        # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
+        # and the fleet kills the job at the ceiling; the main campaign's own
+        # point (100 us, timeout_s 172800) cannot, which is why this smoke exists.
+        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        self.assertGreater(self.main["measure"]["timeout_s"], self.spec.timeout_s)
+
+    def test_cites_no_spec_row_and_gates_on_nothing_but_execution(self):
+        self.assertEqual(self.m["spec_rows"], [])
+        self.assertTrue(self.m["spec_rows_note"])
+        self.assertIn("not a lock measurement", self.m["claim"])
+        # Row 9's ratified declaration is not carried into a window the loop
+        # cannot lock in: the smoke must not be able to FAIL against a spec row.
+        self.assertIsNone(self.spec.jitter)
+        self.assertFalse(self.spec.require_lock)
+        self.assertTrue(self.spec.require_oscillation)
+
+    def test_patches_cleanly_and_declares_one_dump(self):
+        point = corners.build_matrix(self.m, self.VALID_CORNERS)[0]
+        out = runner.patch_netlist(self.NETLIST, self.m, point, spec=self.spec, prefix=f"{point.corner_id}-")
+        self.assertIn(".lib /some/path/sky130.lib.spice tt", out)
+        self.assertIn("V1 VDD GND 1.8", out)
+        self.assertIn(".temp 27\n.options reltol=1e-4", out)
+        for card in self.m["measure"]["ic"]:
+            self.assertIn(f".ic {card}\n", out)
+        self.assertIn(self.measure_mod.COMPLETION_MARKER, out)
+        self.assertIn(f"wrdata {point.corner_id}-point000.raw v(CLK)", out)
+        self.assertNotIn("set wr_singlescale", out)
+        self.assertEqual(
+            self.measure_mod.waveform_names(self.spec, point.corner_id + "-"),
+            [f"{point.corner_id}-point000.raw"],
+        )
+
+
 class RenderRippleTableTests(unittest.TestCase):
     """report.render() emits a per-point ripple table for a manifest with a
     `measure.ripple` block, marking whether each window was in lock."""
@@ -549,7 +645,7 @@ class RenderRippleTableTests(unittest.TestCase):
             with mock.patch.object(report, "sha256_file", return_value="deadbeef"):
                 text = report.render(
                     record_id="20260101-000000-abc1234", slug="loop-ripple", claim="c",
-                    spec_rows_line="13 -- x", pdk=RenderMethodologyTests._StubPdk(),
+                    spec_rows_line="13 -- x", pdk=make_resolved_pdk(),
                     tool_versions={"ngspice": "n", "xschem": "x"}, repo_root=REPO_ROOT,
                     netlist_snapshot=Path("/fake/netlist.spice"), points=[p1, p2, p3],
                     results=results, subset_reason=None, supersedes=None,
@@ -572,13 +668,6 @@ class RenderMethodologyTests(unittest.TestCase):
     netlist and runs `.tran`, not `.op`) started using the same renderer.
     Pins that both lines are now sourced from the caller instead."""
 
-    class _StubPdk:
-        variant = "sky130A"
-        resolved_commit = "0" * 40
-        pinned_commit = "0" * 40
-        commit_mismatch = False
-        ngspice_lib = Path("/fake/sky130.lib.spice")
-
     def _render(self, **overrides):
         from unittest import mock
 
@@ -593,7 +682,7 @@ class RenderMethodologyTests(unittest.TestCase):
             slug="pll",
             claim="a claim",
             spec_rows_line="none -- a fixture",
-            pdk=self._StubPdk(),
+            pdk=make_resolved_pdk(),
             tool_versions={"ngspice": "ngspice-47", "xschem": "XSCHEM V3.4.7"},
             repo_root=REPO_ROOT,
             netlist_snapshot=Path("/fake/netlist.spice"),
@@ -642,20 +731,13 @@ class CpRecordRenderTests(unittest.TestCase):
         corners.PvtPoint(corner="ss", temp_c=125.0, supply_v=1.62),
     ]
 
-    class _StubPdk:
-        variant = "sky130A"
-        resolved_commit = "0" * 40
-        pinned_commit = "0" * 40
-        commit_mismatch = False
-        ngspice_lib = Path("/fake/sky130.lib.spice")
-
     def _results(self, tmp):
         out = []
         for i, p in enumerate(self.POINTS):
             drop = {cp_mod.sweep_dump_name(1, 3, f"{p.corner_id}-")} if i == 1 else set()
             out.append(
                 runner.run_point(
-                    exec_tests._StubPdk(), Path("/unused"), exec_tests.CP_MANIFEST,
+                    make_resolved_pdk(), Path("/unused"), exec_tests.CP_MANIFEST,
                     exec_tests.NETLIST, p, Path(tmp) / p.corner_id,
                     execute=exec_tests.cp_execute(drop=drop),
                 )
@@ -673,7 +755,7 @@ class CpRecordRenderTests(unittest.TestCase):
                     slug="pfd-cp-fixture",
                     claim=m["claim"],
                     spec_rows_line=report.format_spec_rows(*report.spec_rows_from_manifest(m)),
-                    pdk=self._StubPdk(),
+                    pdk=make_resolved_pdk(),
                     tool_versions={"ngspice": "ngspice-47", "xschem": "XSCHEM V3.4.7"},
                     repo_root=REPO_ROOT,
                     netlist_snapshot=Path("/fake/netlist.spice"),
@@ -895,12 +977,6 @@ class SubsetReasonGateOrderingTests(unittest.TestCase):
     the ordering is invisible to any test that supplies only one of the two
     errors at a time."""
 
-    class _StubPdk:
-        process_corners = ("tt",)
-        commit_mismatch = False
-        resolved_commit = "0" * 40
-        pinned_commit = "0" * 40
-
     def _stderr_of(self, argv):
         import contextlib
         import io
@@ -908,7 +984,7 @@ class SubsetReasonGateOrderingTests(unittest.TestCase):
 
         args = cli.build_parser().parse_args(argv)
         buf = io.StringIO()
-        with mock.patch.object(cli.pdk_mod, "resolve", return_value=self._StubPdk()):
+        with mock.patch.object(cli.pdk_mod, "resolve", return_value=make_resolved_pdk(process_corners=("tt",))):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(buf):
                 rc = cli.cmd_run_mc(args) if args.mc else cli.cmd_run(args)
         return rc, buf.getvalue()
@@ -950,16 +1026,19 @@ class TimeoutDecodingTests(unittest.TestCase):
         import subprocess
         from unittest import mock
 
-        class _StubPdk:
-            def as_env(self):
-                return {}
-
         exc = subprocess.TimeoutExpired(cmd=["ngspice", "-b", "x.spice"], timeout=1, output=stdout, stderr=stderr)
+        unit = runner.executor_mod.NgspiceUnit(
+            corner_id="x",
+            netlist_text="* patched\n.end\n",
+            work_dir=work_dir,
+            completion_marker=runner.COMPLETION_MARKER,
+            timeout_s=1,
+        )
         with mock.patch.object(runner.subprocess, "run", side_effect=exc):
-            passed, reason, log_path, _spice_path = runner._run_ngspice_and_judge(
-                _StubPdk(), work_dir / ".spiceinit", "* patched\n.end\n", "x", work_dir, timeout_s=1
+            passed, reason = runner._run_ngspice_and_judge(
+                make_resolved_pdk(), work_dir / ".spiceinit", unit
             )
-        return passed, reason, log_path
+        return passed, reason, unit.log_path
 
     def test_bytes_stdout_and_str_stderr_does_not_crash(self):
         import tempfile
@@ -1000,65 +1079,93 @@ class TimeoutDecodingTests(unittest.TestCase):
 
 
 class SpecRowsDeclarationTests(unittest.TestCase):
-    """`spec_rows` is required at the manifest, so every minted record carries
-    the `**Spec row(s)**:` citation `measurements/aggregate.py` matches on
-    (issue #152) -- by construction, not by an author remembering it.
+    """The sim adapter over the shared `spec_rows` contract.
+
+    The declaration rules themselves -- non-negative integer rows, `[]`
+    needs a note, the `monte_carlo` section override, the line format --
+    live in scripts/spec_rows.py and are tested directly by
+    scripts/tests/test_spec_rows.py. What is sim-specific, and what only
+    this suite can pin, is the adapter: `spec_rows_from_manifest` is what
+    `cli.py` / `fmax_cli.py` call, `report.SpecRowsError` is the class they
+    catch, and `report.format_spec_rows` is what `cli.py` /
+    `fmax_report.py` render with -- so every minted record carries the
+    `**Spec row(s)**:` citation `measurements/aggregate.py` matches on
+    (issue #152) by construction, not by an author remembering it.
     """
 
-    def test_missing_declaration_is_an_error_not_a_silent_default(self):
-        with self.assertRaises(report.SpecRowsError) as ctx:
-            report.spec_rows_from_manifest({"claim": "x"})
-        self.assertIn("spec_rows", str(ctx.exception))
+    def test_the_shared_error_and_formatter_are_the_ones_callers_use(self):
+        self.assertIs(report.SpecRowsError, spec_rows.SpecRowsError)
+        self.assertIs(report.format_spec_rows, spec_rows.format_spec_rows)
 
-    def test_non_list_declaration_is_rejected(self):
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": "6, 7"})
-
-    def test_non_row_number_entry_is_rejected(self):
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": ["six"]})
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": [-1]})
-
-    def test_empty_declaration_without_a_note_is_rejected(self):
-        # "this measures no spec row" is a claim, so it has to be argued.
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": []})
-
-    def test_empty_declaration_with_a_note_is_accepted(self):
+    def test_manifest_declaration_resolves_through_the_shared_contract(self):
         rows, note = report.spec_rows_from_manifest(
-            {"spec_rows": [], "spec_rows_note": "plumbing only"}
+            {"spec_rows": [6, 7], "spec_rows_note": "loop bandwidth"}
         )
-        self.assertEqual(rows, [])
-        self.assertEqual(note, "plumbing only")
+        self.assertEqual((rows, note), ([6, 7], "loop bandwidth"))
 
-    def test_rows_and_optional_note_round_trip(self):
-        rows, note = report.spec_rows_from_manifest({"spec_rows": [6, 7]})
-        self.assertEqual(rows, [6, 7])
-        self.assertEqual(note, "")
-
-    def test_section_override_only_applies_when_it_declares_its_own_rows(self):
+    def test_the_section_override_is_forwarded_for_the_monte_carlo_mode(self):
         manifest = {"spec_rows": [6], "spec_rows_note": "base"}
+        self.assertEqual(report.spec_rows_from_manifest(manifest), ([6], "base"))
         self.assertEqual(
-            report.spec_rows_from_manifest(manifest, section={"claim": "mc"})[0], [6]
-        )
-        self.assertEqual(
-            report.spec_rows_from_manifest(manifest, section={"spec_rows": [9, 10]})[0],
-            [9, 10],
+            report.spec_rows_from_manifest(manifest, section={"spec_rows": [9, 10]}),
+            ([9, 10], ""),
         )
 
-    def test_formatted_line_leads_with_the_row_numbers(self):
-        # The aggregator reads the digits immediately after the colon, so any
-        # prose has to follow them, never precede them.
-        self.assertEqual(report.format_spec_rows([6, 7], ""), "6, 7")
-        self.assertTrue(report.format_spec_rows([6, 7], "why").startswith("6, 7 -- "))
-        self.assertEqual(report.format_spec_rows([], "why"), "none -- why")
+    def test_a_malformed_declaration_raises_the_error_callers_catch(self):
+        for manifest in ({"claim": "x"}, {"spec_rows": "6, 7"}, {"spec_rows": []}):
+            with self.subTest(manifest=manifest):
+                with self.assertRaises(report.SpecRowsError) as ctx:
+                    report.spec_rows_from_manifest(manifest)
+                self.assertIn("spec_rows", str(ctx.exception))
 
     def test_every_checked_in_manifest_declares_spec_rows(self):
         for tb_json in sorted((SIM_DIR).glob("*/testbench/tb.json")):
             with self.subTest(manifest=tb_json.name):
                 manifest = json.loads(tb_json.read_text())
                 report.spec_rows_from_manifest(manifest)  # raises if undeclared
+
+
+class RenderHeaderProvenanceTests(unittest.TestCase):
+    """`_render_header` owns the Git-exclusion list and the snapshot digest."""
+
+    def _header(self, root: Path, snap: Path) -> str:
+        lines: list = []
+        report._render_header(
+            lines_append=lines.append, record_id="R1", slug="s", claim="c",
+            spec_rows_line="1", pdk=make_resolved_pdk(),
+            tool_versions={"ngspice": "n", "xschem": "x"},
+            repo_root=root, netlist_snapshot=snap,
+        )
+        return "\n".join(lines)
+
+    def test_own_outputs_clean_edited_testbench_dirty_digest_from_path(self):
+        import hashlib
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            def git(*a):
+                subprocess.run(["git", "-C", str(root), "-c", "user.name=t",
+                                "-c", "user.email=t@t", *a], check=True,
+                               capture_output=True)
+            git("init", "-q")
+            tb = root / "sim/s/testbench/tb.sp"
+            tb.parent.mkdir(parents=True)
+            tb.write_text("x\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "i")
+            snap = root / "sim/s/netlist-snapshots/R1.spice"
+            snap.parent.mkdir(parents=True)
+            snap.write_bytes(b"netlist")
+            (root / "sim/s/corners/R1").mkdir(parents=True)
+            (root / "sim/s/corners/R1/log.txt").write_text("l")
+            (root / "sim/s/records").mkdir()
+            (root / "sim/s/records/R1.md").write_text("r")
+            text = self._header(root, snap)
+            self.assertNotIn("(dirty)", text)
+            self.assertIn(hashlib.sha256(b"netlist").hexdigest(), text)
+            tb.write_text("edited\n")
+            self.assertIn("(dirty)", self._header(root, snap))
 
 
 if __name__ == "__main__":

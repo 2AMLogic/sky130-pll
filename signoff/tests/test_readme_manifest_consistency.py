@@ -10,6 +10,9 @@ Tests that the check correctly:
    report / manifest
 5. Fails when item 8's generic envelope summary stops naming a row its
    characterization report records as FAIL or without evidence
+6. Fails when README prose restates a full 64-hex sha256: pin literal, and
+   passes on the truncated illustrative literals and the documented
+   edge-case shapes (63/65-hex, uppercase, split across a line wrap)
 """
 
 import json
@@ -143,7 +146,8 @@ The record's spot-check
         }
         (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
 
-        # Create README that cites both current and historical record IDs
+        # Create README that cites both current and historical record IDs,
+        # the historical citation marked on its own line
         readme = f"""
 ## Item 3 Section
 
@@ -152,7 +156,7 @@ Item 3 cites
 
 Historical context:
 An earlier, now-superseded record's own routed spot-check
-(`layout/pll/reports/{historical_record}/route-spot-check/drc.json`,
+(`layout/pll/reports/{historical_record}/route-spot-check/drc.json`, <!-- signoff-historical-record -->
 cited by this block-manifest before issue #157's pin bump) shows the failure mode.
 """
         (self.signoff_dir / "README.md").write_text(readme)
@@ -160,6 +164,78 @@ cited by this block-manifest before issue #157's pin bump) shows the failure mod
         # Check should pass despite historical reference
         exit_code, stdout, stderr = self._run_check()
         self.assertEqual(exit_code, 0, f"Check should pass (ignoring historical refs) but got: {stderr}")
+
+    def test_sibling_block_citation_passes(self):
+        """A record cited from a sibling layout block is not compared against
+        item 3's record: only the block item 3 cites is scoped in."""
+        current_record = "20260924-041509-c53e7c4"
+        sibling_record = "20260924-041449-c53e7c4"
+
+        manifest = {
+            "block": "sky130-pll",
+            "kind": "mixed-signal",
+            "evidence": {
+                "3": {
+                    "file": f"layout/pll/reports/{current_record}/drc.json",
+                    "content_hash": "sha256:deadbeef",
+                }
+            },
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+
+        readme = f"""
+## Item 3 Section
+
+Item 3 cites
+`layout/pll/reports/{current_record}/drc.json` — current record.
+
+The trivial-cell flow's DRC envelope for its own record is
+`layout/trivial-cell/reports/{sibling_record}/drc.json`.
+"""
+        (self.signoff_dir / "README.md").write_text(readme)
+
+        exit_code, stdout, stderr = self._run_check()
+        self.assertEqual(
+            exit_code, 0, f"Check should pass (sibling block out of scope) but got: {stderr}"
+        )
+
+    def test_reworded_historical_paragraph_with_marker_passes(self):
+        """The prose around a marked historical citation can be reworded
+        freely: the marker on the citing line, not the wording, exempts it."""
+        current_record = "20260924-041509-c53e7c4"
+        historical_record = "20260906-195205-4a08c71"
+
+        manifest = {
+            "block": "sky130-pll",
+            "kind": "mixed-signal",
+            "evidence": {
+                "3": {
+                    "file": f"layout/pll/reports/{current_record}/drc.json",
+                    "content_hash": "sha256:deadbeef",
+                }
+            },
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+
+        # Same meaning as the historical paragraph, neither legacy prose
+        # phrase left anywhere, marker still on the citing line
+        readme = f"""
+## Item 3 Section
+
+Item 3 cites
+`layout/pll/reports/{current_record}/drc.json` — current record.
+
+Historical context:
+An earlier record's own routed spot-check
+(`layout/pll/reports/{historical_record}/route-spot-check/drc.json`, <!-- signoff-historical-record -->
+which this block-manifest cited prior to the pin bump) shows the failure mode.
+"""
+        (self.signoff_dir / "README.md").write_text(readme)
+
+        exit_code, stdout, stderr = self._run_check()
+        self.assertEqual(
+            exit_code, 0, f"Check should pass (marker exempts reworded history) but got: {stderr}"
+        )
 
     def test_check_handles_missing_manifest(self):
         """Test that check fails gracefully with missing manifest."""
@@ -189,6 +265,93 @@ cited by this block-manifest before issue #157's pin bump) shows the failure mod
         exit_code, stdout, stderr = self._run_check()
         self.assertNotEqual(exit_code, 0)
         self.assertIn("README", stderr)
+
+    def test_record_mismatch_remediation_names_historical_marker(self):
+        """Check 1's remediation must name the historical-record marker and
+        the citing-line fix: a reflowed marker is the one remaining
+        false-positive path, and advising "update the README citation" there
+        would corrupt a deliberate historical reference."""
+        current_record = "20260924-041509-c53e7c4"
+        stale_record = "20260923-084911-13ecfe9"
+
+        manifest = {
+            "block": "sky130-pll",
+            "kind": "mixed-signal",
+            "evidence": {
+                "3": {
+                    "file": f"layout/pll/reports/{current_record}/drc.json",
+                    "content_hash": "sha256:deadbeef",
+                }
+            },
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+
+        readme = f"Cites `layout/pll/reports/{stale_record}/drc.json`.\n"
+        (self.signoff_dir / "README.md").write_text(readme)
+
+        exit_code, stdout, stderr = self._run_check()
+        self.assertEqual(exit_code, 1)
+        self.assertIn("<!-- signoff-historical-record -->", stderr)
+        self.assertIn("citing line", stderr)
+        # The original advice survives alongside the marker sentence.
+        self.assertIn("Update README.md", stderr)
+
+    def test_unparseable_item3_path_reported_as_manifest_shape_fault(self):
+        """An item-3 evidence path with no record ID in it is a manifest-shape
+        fault: reported under its own header with a manifest-directed
+        remediation, never under the README-mismatch one."""
+        manifest = {
+            "block": "sky130-pll",
+            "kind": "mixed-signal",
+            "evidence": {
+                "3": {
+                    "file": "layout/pll/BOGUS.json",
+                    "content_hash": "sha256:deadbeef",
+                }
+            },
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+
+        (self.signoff_dir / "README.md").write_text(
+            "Cites `layout/pll/reports/20260924-041509-c53e7c4/drc.json`.\n"
+        )
+
+        exit_code, stdout, stderr = self._run_check()
+        self.assertEqual(exit_code, 1)
+        # Substantive line still names the offending path.
+        self.assertIn("cannot extract record ID", stderr)
+        self.assertIn("layout/pll/BOGUS.json", stderr)
+        # Its own header, and the README-directed remediation is absent.
+        self.assertNotIn("README record IDs do not match the manifest", stderr)
+        self.assertIn("Update the manifest", stderr)
+        self.assertNotIn("Update README.md", stderr)
+
+    def test_shape_fault_excludes_readme_remediation_even_with_mismatch(self):
+        """A shape fault and a record mismatch can never share one header: the
+        shape fault aborts check 1 with its own report before any README
+        comparison happens, even when the README also cites a stale record."""
+        manifest = {
+            "block": "sky130-pll",
+            "kind": "mixed-signal",
+            "evidence": {
+                "3": {
+                    "file": "layout/pll/BOGUS.json",
+                    "content_hash": "sha256:deadbeef",
+                }
+            },
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+
+        (self.signoff_dir / "README.md").write_text(
+            "Cites `layout/pll/reports/20260906-195205-4a08c71/drc.json`.\n"
+        )
+
+        exit_code, stdout, stderr = self._run_check()
+        self.assertEqual(exit_code, 1)
+        self.assertIn("layout/pll/BOGUS.json", stderr)
+        self.assertNotIn("README record IDs do not match the manifest", stderr)
+        self.assertNotIn("Update README.md", stderr)
+        self.assertIn("Update the manifest", stderr)
 
 
 RECORD_ID = "20260924-041509-c53e7c4"
@@ -386,6 +549,121 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         self.assertTrue(states[9][0], "row 9's deterministic records should read FAIL")
         manifest = json.loads((repo / "signoff" / "block-manifest.json").read_text())
         self.assertEqual(module.check_item8_disclosure(repo, manifest), [])
+
+
+class TestNoPinLiterals(unittest.TestCase):
+    """Check 4: README prose must not restate a full pin value as a literal.
+
+    The full-vs-truncated split the check keys on: the manifest and the
+    cited envelopes hold every machine pin, the README's tamper-experiment
+    examples are truncated (``sha256:xxxxxxxx…``), and the three prose
+    restatements this check deletes were all full 64-hex lowercase
+    literals. Edge-case shapes are documented per test: the guard catches
+    exactly ``sha256:`` + 64 lowercase hex digits on a single line -- not
+    63- or 65-hex runs, not uppercase hex (every recorded pin is lowercase,
+    as ``sha256sum`` emits), and not a literal split across a line wrap.
+    """
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo_root = pathlib.Path(self.temp_dir.name)
+        self.signoff_dir = self.repo_root / "signoff"
+        self.signoff_dir.mkdir()
+        import shutil
+        script_src = pathlib.Path(__file__).parent.parent / "readme-manifest-consistency.py"
+        self.script_path = self.signoff_dir / "readme-manifest-consistency.py"
+        shutil.copy2(script_src, self.script_path)
+        self._write_manifest()
+        self._write_readme()
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _write_manifest(self):
+        evidence = {
+            "3": {
+                "file": f"layout/pll/reports/{RECORD_ID}/drc.json",
+                "content_hash": "sha256:deadbeef",
+            }
+        }
+        (self.signoff_dir / "block-manifest.json").write_text(
+            json.dumps({"block": "b", "kind": "analog", "evidence": evidence})
+        )
+
+    def _write_readme(self):
+        (self.signoff_dir / "README.md").write_text(
+            f"Item 3 cites `layout/pll/reports/{RECORD_ID}/drc.json`.\n\n"
+            "Its input is pinned in the manifest's item-3 `content_hash` to "
+            "the SHA-256 of the committed `pll_top.gds`; the manifest is "
+            "the authoritative holder of that value, and guard 1 re-hashes "
+            "the artifact from its live bytes on every run.\n"
+        )
+
+    def _run(self):
+        result = subprocess.run(
+            [sys.executable, str(self.script_path)],
+            cwd=str(self.repo_root),
+            capture_output=True,
+            text=True,
+        )
+        return result.returncode, result.stderr
+
+    def test_readme_without_pin_literals_passes(self):
+        """Prose that points at the manifest and states the invariant passes."""
+        code, stderr = self._run()
+        self.assertEqual(code, 0, stderr)
+
+    def test_full_pin_literal_fails_and_names_line(self):
+        """Reintroducing a full 64-hex literal fails, naming its line."""
+        pin = "sha256:" + "e11fc480" * 8
+        readme = self.signoff_dir / "README.md"
+        readme.write_text(readme.read_text() + f"Stale restatement: `{pin}`.\n")
+        code, stderr = self._run()
+        self.assertNotEqual(code, 0, "full pin literal should fail the check")
+        self.assertIn(pin, stderr)
+        self.assertIn(f"line {len(readme.read_text().splitlines())}", stderr)
+
+    def test_truncated_tamper_literals_pass(self):
+        """The tamper-experiment examples' truncated shape passes untouched."""
+        readme = self.signoff_dir / "README.md"
+        readme.write_text(
+            readme.read_text()
+            + "Guard 1 fails: the artifact hashes to sha256:d563871e… but "
+            "the manifest pins sha256:939f97e0….\n"
+        )
+        code, stderr = self._run()
+        self.assertEqual(code, 0, stderr)
+
+    def test_non_64_hex_runs_pass(self):
+        """63- and 65-hex runs after ``sha256:`` are not full pins and pass."""
+        readme = self.signoff_dir / "README.md"
+        readme.write_text(
+            readme.read_text()
+            + "Short: `sha256:" + "ab" * 31 + "a` (63 hex).\n"
+            + "Long: `sha256:" + "cd" * 32 + "c` (65 hex).\n"
+        )
+        code, stderr = self._run()
+        self.assertEqual(code, 0, stderr)
+
+    def test_uppercase_hex_literal_passes(self):
+        """Uppercase hex is not the recorded pin shape and is not caught."""
+        readme = self.signoff_dir / "README.md"
+        readme.write_text(
+            readme.read_text() + "Uppercase: `sha256:" + "AB" * 32 + "`.\n"
+        )
+        code, stderr = self._run()
+        self.assertEqual(code, 0, stderr)
+
+    def test_literal_split_across_a_line_wrap_is_not_caught(self):
+        """A literal wrapped across lines is a known blind spot: the check
+        is line-based, a wrapped literal is not greppable, and no recorded
+        pin takes that shape."""
+        readme = self.signoff_dir / "README.md"
+        readme.write_text(
+            readme.read_text() + "Wrapped: `sha256:\n" + "ef" * 32 + "`.\n"
+        )
+        code, stderr = self._run()
+        self.assertEqual(code, 0, stderr)
 
 
 if __name__ == "__main__":

@@ -26,7 +26,6 @@
 #     # land "in between" push and pop (#5217, extended to `main` by #6076).
 #   pnpm worktree --check                              # Check if currently in a worktree
 #   pnpm worktree --json <issue-number>                # Machine-readable output
-#   pnpm worktree --return-to <dir> <issue-number>     # Store return directory
 #   pnpm worktree --help                               # Show help
 
 set -e
@@ -118,6 +117,16 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/worktree-forge-pr-chec
 # the call site's own `|| true` swallows the resulting 127.
 # shellcheck source=lib/locate-daemon-bin.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/locate-daemon-bin.sh" 2>/dev/null || true
+# Atomic mkdir for the no-daemon lock fallback (#15287): plain `mkdir` is not
+# mutual exclusion on uutils coreutils (Ubuntu 26.04 CI runners).
+# Defensive like the daemon-bin source above: a partially-resynced .loom/ with no
+# lib/atomic-mkdir.sh degrades to plain mkdir (today's behaviour), never breaks
+# worktree creation.
+# shellcheck source=lib/atomic-mkdir.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/atomic-mkdir.sh" 2>/dev/null || true
+if ! declare -F loom_atomic_mkdir >/dev/null; then
+    loom_atomic_mkdir() { mkdir "$1" 2>/dev/null; }
+fi
 
 # Colors for output
 RED='\033[0;31m'
@@ -313,7 +322,7 @@ acquire_worktree_lock() {
     local stale_retry_done=0
 
     while true; do
-        if mkdir "$lock" 2>/dev/null; then
+        if loom_atomic_mkdir "$lock"; then
             # Lock acquired; record owner metadata for debugging plus a
             # one-shot token so release can verify it still owns this lock
             # (issue #6014 — see "Ownership verification" above).
@@ -674,7 +683,7 @@ _worktree_source_script_helper() {
 # `set -e`: a failed `source` under `set -e` aborts with 1, which is the
 # REFUSAL code, so a partially-resynced `.loom/` would present as "I considered
 # your worktree and declined" rather than "this install is broken".
-# requires-daemon: worktree-remove >= 0.19.340  #8471 (#8195 slice 3) — the removal-verb port; without it the stub exits 2 and the verb refuses
+# requires-daemon: worktree-remove >= 0.19.340  #8471 (#8195 slice 3) — the removal-verb port; without it, and without a loom-tools serving the family (#14476), the stub exits 2 and the verb refuses
 _worktree_remove_verb() {
     _worktree_source_script_helper remove
     LOOM_SCRIPT_HELPER_MISSING_RC=2 \
@@ -837,7 +846,7 @@ _worktree_base() {
 #
 #   - `worktree.sh --check` reported the primary clone as a worktree and exited
 #     0; its "Not currently in a worktree" arm and its exit 1 were dead code,
-#     while `worktree-return.sh` tells operators to run it.
+#     while the docs told operators to run it.
 #   - every `worktree.sh <N>` from the primary clone printed four spurious
 #     lines ("Currently in a worktree, auto-navigating…", a `Current worktree:`
 #     block naming the primary clone, "Found main workspace: .", "Switched to
@@ -857,7 +866,7 @@ _worktree_base() {
 # verb's two ANSWERS, and a caller branches on them, so an unresolvable binary
 # must not be readable as either. 2 is the code every other epic-#7810 stub
 # reserves for "could not run at all".
-# requires-daemon: worktree-check >= 0.19.492  #8195 slice 11 — the `--check` verb execs it and refuses with exit 2 without it. The create path's auto-navigation below probes with `--help` and falls back to its own one-line physical check, so a plain `worktree.sh <N>` still needs no daemon.
+# requires-daemon: worktree-check >= 0.19.492  #8195 slice 11 — the `--check` verb execs it and refuses with exit 2 without it (or without a loom-tools serving it, #14476). The create path's auto-navigation below probes with `--help` and falls back to its own one-line physical check, so a plain `worktree.sh <N>` still needs no daemon.
 _worktree_check_verb() {
     _worktree_source_script_helper --check
     LOOM_SCRIPT_HELPER_MISSING_RC=2 \
@@ -941,7 +950,6 @@ Usage:
   pnpm worktree stash-pop <N|main> [--json]             Restore WIP captured by stash-push
   pnpm worktree --check                                 Check if in a worktree
   pnpm worktree --json <issue-number>                   Machine-readable JSON output
-  pnpm worktree --return-to <dir> <issue-number>        Store return directory
   pnpm worktree --help                                  Show this help
 
 Examples:
@@ -1053,9 +1061,6 @@ Examples:
   pnpm worktree --json 42
     Output: {"success": true, "worktreePath": "/path/to/.loom/worktrees/issue-42", ...}
 
-  pnpm worktree --return-to $(pwd) 42
-    Creates worktree and stores current directory for later return
-
 Sparse-Mode Notes:
   - --sparse and --full are mutually exclusive
   - --sparse requires at least one path
@@ -1116,8 +1121,18 @@ Project-Specific Hooks:
 
   The hook receives three arguments:
     \$1 - Absolute path to the new worktree
-    \$2 - Branch name (e.g., feature/issue-42)
-    \$3 - Issue number
+    \$2 - Branch name (e.g., feature/issue-42); may be HEAD for a detached
+          PR checkout, and may be a custom name for a Builder checkout
+    \$3 - Issue number (worktree.sh) or PR number (pr-worktree.sh)
+
+  Both worktree.sh (issue checkouts, \$1 ends in issue-<N>) and pr-worktree.sh
+  (Judge/Doctor PR checkouts, \$1 ends in pr-<N>) run this hook. Issues and PRs
+  share one number space, so \$3 alone cannot tell them apart; neither can \$2
+  (both may use the same branch). Use the last component of \$1 instead:
+    case "\$(basename "\$1")" in
+      issue-*) ;;  # \$3 is an issue number
+      pr-*)    ;;  # \$3 is a PR number
+    esac
 
   Example hook (.loom/hooks/post-worktree.sh):
     #!/bin/bash
@@ -1200,7 +1215,6 @@ fi
 
 # Check for --json flag
 JSON_OUTPUT=false
-RETURN_TO_DIR=""
 
 if [[ "$1" == "--json" ]]; then
     JSON_OUTPUT=true
@@ -1229,21 +1243,6 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
     trap '' PIPE
 else
     exec 3>&1
-fi
-
-# Check for --return-to flag
-if [[ "$1" == "--return-to" ]]; then
-    RETURN_TO_DIR="$2"
-    shift 2
-    # Validate return directory exists
-    if [[ ! -d "$RETURN_TO_DIR" ]]; then
-        if [[ "$JSON_OUTPUT" == "true" ]]; then
-            echo '{"error": "Return directory does not exist", "returnTo": "'"$RETURN_TO_DIR"'"}' >&3
-        else
-            print_error "Return directory does not exist: $RETURN_TO_DIR"
-        fi
-        exit 1
-    fi
 fi
 
 # Main worktree creation logic
@@ -1347,6 +1346,17 @@ fi
 # terms, documented at each one. Script-relative, so the `cd` below cannot
 # change its answer.
 _WT_DAEMON_BIN="$(loom_resolve_self_daemon_bin 2>/dev/null || true)"
+# ...and when that is empty, a `loom-tools` that serves the family (#14476, part
+# of #14397). A tools-only install has no daemon in any locator, and an empty
+# $_WT_DAEMON_BIN means "skip" at every call site below: there, a plain
+# `worktree.sh <N>` reported success with its claim probe, crash cleanup,
+# branch reuse and lease all silently skipped. loom-tools serves each of them
+# through the same handler (design §13.10, §15), so the guards stay in force.
+# Daemon first, as above: a host that has a loom-daemon resolves exactly what
+# it always did, and preferring the tools binary is the wrapper switch-over
+# (#14398). The `--help` probe skips a loom-tools predating the family. Same
+# script-relative root, for the same reason.
+[[ -n "$_WT_DAEMON_BIN" ]] || _WT_DAEMON_BIN="$(loom_tools_backstop_bin worktree-lock "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" 2>/dev/null || true)"
 
 # --sparse/--full need `loom-daemon worktree-sparse` (#8195 slice 10): refuse
 # HERE, before the cleanup, lock, lease or fetch below, so a host without one is
@@ -1491,6 +1501,12 @@ if [[ -x "$GIT_IDENTITY_CHECK" ]]; then
             echo '{"success": false, "error": "corrupted-git-identity", "issueNumber": '"$ISSUE_NUMBER"'}' >&3
         fi
         exit 1
+    elif [[ "$GIT_IDENTITY_RC" -eq 4 ]]; then
+        # Missing identity (#13088): warn, don't hard-fail. Workers spawned via
+        # spawn-claude.sh set user.useConfigOnly, so a commit will refuse loudly
+        # and name the fix; a hard-fail here would strand read-only uses too.
+        print_warning "No explicit git identity — commits from this worktree will be refused (user.useConfigOnly)."
+        echo "$GIT_IDENTITY_OUTPUT"
     elif [[ "$GIT_IDENTITY_RC" -eq 1 ]]; then
         print_warning "Stacked local git identity values detected (non-fatal — see details below)."
         echo "$GIT_IDENTITY_OUTPUT"
@@ -1838,15 +1854,6 @@ if _try_worktree_add; then
         git -C "$ABS_WORKTREE_PATH" config core.hooksPath .githooks
     fi
 
-    # Store return-to directory if provided
-    if [[ -n "$RETURN_TO_DIR" ]]; then
-        ABS_RETURN_TO=$(cd "$RETURN_TO_DIR" && pwd)
-        echo "$ABS_RETURN_TO" > "$ABS_WORKTREE_PATH/.loom-return-to"
-        if [[ "$JSON_OUTPUT" != "true" ]]; then
-            print_info "Stored return directory: $ABS_RETURN_TO"
-        fi
-    fi
-
     # --------------------------------------------------------------------
     # Submodule initialization
     # --------------------------------------------------------------------
@@ -2007,7 +2014,7 @@ if _try_worktree_add; then
         # Machine-readable JSON output. Sparse mode sets "sparse": true and the
         # "cone": [...] worktree-sparse returned; full mode keeps "sparse":
         # false with the empty cone $CONE_JSON is initialized to.
-        echo '{"success": true, "worktreePath": "'"$ABS_WORKTREE_PATH"'", "branchName": "'"$BRANCH_NAME"'", "issueNumber": '"$ISSUE_NUMBER"', "returnTo": "'"${ABS_RETURN_TO:-}"'", "sparse": '"$SPARSE_MODE"', "cone": '"$CONE_JSON"'}' >&3
+        echo '{"success": true, "worktreePath": "'"$ABS_WORKTREE_PATH"'", "branchName": "'"$BRANCH_NAME"'", "issueNumber": '"$ISSUE_NUMBER"', "sparse": '"$SPARSE_MODE"', "cone": '"$CONE_JSON"'}' >&3
     else
         # Human-readable output
         print_success "Worktree created successfully!"
