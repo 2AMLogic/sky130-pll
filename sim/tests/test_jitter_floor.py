@@ -189,6 +189,36 @@ def write_calibration_record(
     (experiment / "corners" / record_id / "tt_27c_1.80v.spice").write_text(netlist)
 
 
+MC_RECORD_TEMPLATE = """# Record {record_id}
+
+- **Record ID**: {record_id}
+- **Methodology / criteria / limitations**:
+  - DUT / limitations: synthetic -- one locked trial per row, the post-lock
+    frequency cell in whatever unit the case under test names.
+- **Result**:
+
+  | Trial | Seed | Verdict | Locked | Time-to-lock | f_out (post-lock) | Duty | Period jitter | Detail |
+  |---|---|---|---|---|---|---|---|---|
+{rows}
+"""
+
+
+def write_mc_record(experiment: Path, *, freq_cells: list[str]) -> Path:
+    """A synthetic `--mc` record whose trials 1..n all locked at `freq_cells`."""
+    experiment.mkdir(parents=True, exist_ok=True)
+    rows = "\n".join(
+        f"  | {trial} | {trial} | FAIL | yes | 1.00 us | {cell} | 50.0% | "
+        f"1.500% (100 cycles) | synthetic |"
+        for trial, cell in enumerate(freq_cells, start=1)
+    )
+    path = experiment / "records" / "20260101-000000-abcdef0.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        MC_RECORD_TEMPLATE.format(record_id="20260101-000000-abcdef0", rows=rows)
+    )
+    return path
+
+
 class CommittedEvidenceTests(unittest.TestCase):
     """The committed restatement must still be what the committed records say."""
 
@@ -242,6 +272,38 @@ class CommittedEvidenceTests(unittest.TestCase):
             for draw in mc["draws"]
         }
         self.assertEqual(coverage, {2: True, 3: False, 5: True})
+
+
+class ParseMcRecordTests(unittest.TestCase):
+    """A locked trial's post-lock frequency is read through the shared
+    `analysis_common.parse_hz`, so it is accepted in every unit
+    `sim/harness/measure.format_hz` renders -- not only the `MHz` the one
+    committed record happens to carry -- and anything unreadable stays the
+    same trial-specific refusal it always was."""
+
+    def _parse(self, freq_cells: list[str]) -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_mc_record(Path(tmp) / "pll-lock-mc", freq_cells=freq_cells)
+            return jitter_floor.parse_mc_record(path)
+
+    def test_every_unit_the_harness_renders_is_accepted(self):
+        mc = self._parse(["250.3 MHz", "1.023 GHz", "999.4 kHz", "500.0 Hz"])
+        self.assertEqual([d["trial"] for d in mc["draws"]], [1, 2, 3, 4])
+        for draw, expected_hz in zip(mc["draws"], (250.3e6, 1.023e9, 999.4e3, 500.0)):
+            self.assertAlmostEqual(draw["freq_hz"], expected_hz, places=3)
+
+    def test_an_unreadable_locked_frequency_is_refused_by_trial(self):
+        # A dash, a non-numeric token, a unit the harness never renders and a
+        # zero are all "no readable frequency for this locked trial": the same
+        # trial-specific refusal -- never a raw ValueError, never a zero
+        # frequency reaching `1/f`.
+        for cell in ("-", "abc MHz", "0 MHz", "12 Foo"):
+            with self.subTest(cell=cell):
+                with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                    self._parse([cell])
+                message = str(ctx.exception)
+                self.assertIn("locked trial 1 has an unreadable f_out", message)
+                self.assertIn(repr(cell), message)
 
 
 class TableRowsTests(unittest.TestCase):

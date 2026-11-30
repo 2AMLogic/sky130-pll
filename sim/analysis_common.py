@@ -16,6 +16,7 @@ script-directory `sys.path[0]` insertion cannot be relied on.
 
 from __future__ import annotations
 
+import math
 import re
 import sys
 from pathlib import Path
@@ -126,6 +127,85 @@ def pct(frac: float | None) -> str:
 
 def ps(seconds: float | None) -> str:
     return "-" if seconds is None else f"{1e12 * seconds:.1f} ps"
+
+
+# --- frequency cells and the swept-axis table ----------------------------------
+
+_HZ_UNITS = {"Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
+
+#: One data row of the `- **Swept-axis measurements**` table
+#: `sim/harness/report.py` renders under a record's bullet (so indented).
+_SWEPT_ROW_RE = re.compile(
+    r"^\s*\|\s*(?P<corner>\w+)\s*\|\s*(?P<temp>-?[\d.]+)\s*\|"
+    r"\s*(?P<supply>[\d.]+)\s*\|\s*(?P<swept>[\d.]+)\s*\|"
+    r"\s*(?P<freq>[^|]+?)\s*\|\s*(?P<duty>[^|]*?)\s*\|\s*(?P<note>[^|]*?)\s*\|\s*$"
+)
+
+
+def parse_hz(text: str) -> float | None:
+    """`"318.1 MHz"` -> `3.181e8`. `"-"` (no measurement) -> `None`.
+
+    Accepts exactly the four units `sim/harness/measure.format_hz` renders,
+    each behind a positive finite number; anything else raises, so a malformed
+    cell (`"abc MHz"`) or a value that is not a frequency (`0`, negative,
+    `nan`, `inf`) can never read as a measurement. Like `spice_literal`,
+    deliberately a local parser rather than an import of the harness
+    formatter: an `analysis/` script takes no dependency on the harness.
+    """
+    text = text.strip()
+    if text in {"-", ""}:
+        return None
+    parts = text.split()
+    if len(parts) != 2 or parts[1] not in _HZ_UNITS:
+        raise AnalysisError(f"unparseable frequency cell: {text!r}")
+    try:
+        value = float(parts[0])
+    except ValueError:
+        raise AnalysisError(f"unparseable frequency cell: {text!r}") from None
+    if not math.isfinite(value) or value <= 0.0:
+        raise AnalysisError(f"frequency cell is not a positive finite value: {text!r}")
+    return value * _HZ_UNITS[parts[1]]
+
+
+def parse_swept_table(record_text: str) -> list[dict]:
+    """The rows of a record's `- **Swept-axis measurements**` table, in file order.
+
+    One dict per `(PVT point, swept value)` row: `corner`, `temp_c`,
+    `supply_v`, `vctrl_v` (the swept value, VCTRL in every record that
+    carries this table), `freq_hz` (`None` for `-`) and `oscillating` (the
+    `Note` cell is not `no oscillation`). The table ends at the next `- **`
+    bullet whether or not a row has been read yet, so an empty one can never
+    borrow rows from a later section's table; a missing or empty table raises.
+    """
+    lines = record_text.splitlines()
+    start = None
+    for i, line in enumerate(lines):
+        if line.startswith("- **Swept-axis measurements**"):
+            start = i
+            break
+    if start is None:
+        raise AnalysisError("record has no `Swept-axis measurements` table")
+
+    rows: list[dict] = []
+    for line in lines[start + 1 :]:
+        if line.strip().startswith("- **"):
+            break  # next bullet section: the table is over
+        m = _SWEPT_ROW_RE.match(line)
+        if not m:
+            continue
+        rows.append(
+            {
+                "corner": m.group("corner"),
+                "temp_c": float(m.group("temp")),
+                "supply_v": float(m.group("supply")),
+                "vctrl_v": float(m.group("swept")),
+                "freq_hz": parse_hz(m.group("freq")),
+                "oscillating": m.group("note").strip() != "no oscillation",
+            }
+        )
+    if not rows:
+        raise AnalysisError("`Swept-axis measurements` table parsed to zero rows")
+    return rows
 
 
 # --- per-point netlist reading -------------------------------------------------

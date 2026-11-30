@@ -33,9 +33,18 @@ Standard library only, same convention as `sim/run_corners.py` and
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from pathlib import Path
+
+# `sim/analysis_common.py` holds the helpers every analysis script shares. These
+# scripts are run directly and also loaded by path via importlib (sim/tests),
+# so `sim/` goes on sys.path explicitly rather than relying on script-directory
+# insertion.
+_SIM_DIR = Path(__file__).resolve().parents[2]
+if str(_SIM_DIR) not in sys.path:
+    sys.path.insert(0, str(_SIM_DIR))
+
+from analysis_common import AnalysisError, parse_hz, parse_swept_table  # noqa: E402
 
 SECTION_MARKER = "- **Derived supply-pushing analysis**"
 
@@ -43,64 +52,6 @@ SECTION_MARKER = "- **Derived supply-pushing analysis**"
 # evaluated at whatever rail a given slope is centred on rather than pinned to
 # the nominal one -- see spec/decision-records/DR-006-statistical-rows-
 # ratification.md, "Budget 1 (AC)".
-_HZ_UNITS = {"Hz": 1.0, "kHz": 1e3, "MHz": 1e6, "GHz": 1e9}
-
-_ROW_RE = re.compile(
-    r"^\s*\|\s*(?P<corner>\w+)\s*\|\s*(?P<temp>-?[\d.]+)\s*\|"
-    r"\s*(?P<supply>[\d.]+)\s*\|\s*(?P<swept>[\d.]+)\s*\|"
-    r"\s*(?P<freq>[^|]+?)\s*\|\s*(?P<duty>[^|]*?)\s*\|\s*(?P<note>[^|]*?)\s*\|\s*$"
-)
-
-
-class AnalysisError(RuntimeError):
-    pass
-
-
-def parse_hz(text: str) -> float | None:
-    """`"318.1 MHz"` -> `3.181e8`. `"-"` (no measurement) -> `None`."""
-    text = text.strip()
-    if text in {"-", ""}:
-        return None
-    parts = text.split()
-    if len(parts) != 2 or parts[1] not in _HZ_UNITS:
-        raise AnalysisError(f"unparseable frequency cell: {text!r}")
-    return float(parts[0]) * _HZ_UNITS[parts[1]]
-
-
-def parse_swept_table(record_text: str) -> list[dict]:
-    """Extract the record's `Swept-axis measurements` rows, in file order."""
-    lines = record_text.splitlines()
-    start = None
-    for i, line in enumerate(lines):
-        if line.startswith("- **Swept-axis measurements**"):
-            start = i
-            break
-    if start is None:
-        raise AnalysisError("record has no `Swept-axis measurements` table")
-
-    rows: list[dict] = []
-    for line in lines[start + 1 :]:
-        stripped = line.strip()
-        if stripped.startswith("- **") and rows:
-            break  # next bullet section: the table is over
-        m = _ROW_RE.match(line)
-        if not m:
-            continue
-        rows.append(
-            {
-                "corner": m.group("corner"),
-                "temp_c": float(m.group("temp")),
-                "supply_v": float(m.group("supply")),
-                "vctrl_v": float(m.group("swept")),
-                "freq_hz": parse_hz(m.group("freq")),
-                "oscillating": m.group("note").strip() != "no oscillation",
-            }
-        )
-    if not rows:
-        raise AnalysisError("`Swept-axis measurements` table parsed to zero rows")
-    return rows
-
-
 def floor_pct_per_v(rail_v: float) -> float:
     """DR-006's structural pushing floor `1/VDD`, in %/V, at `rail_v`."""
     return 100.0 / rail_v
