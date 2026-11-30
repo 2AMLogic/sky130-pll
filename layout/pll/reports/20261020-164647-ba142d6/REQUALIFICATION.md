@@ -67,3 +67,18 @@ supersedes.
 - `../../../trivial-cell/reports/20261020-164643-ba142d6/` -- trivial-cell flow.
 - `../../erc-reports/20261020-165500-ba142d6/` -- `klt erc` against this
   record's `pll_top.gds`.
+
+## Files not committed here (stored once, DR-012)
+
+The flow is deterministic, so 15 files of this record are byte-identical to
+files already stored in the artifact store under
+`manifests/artifacts/layout-pll-20261106-071156-109c89f.manifest.json`
+(same sha256). `scripts/check_artifact_manifests.py` forbids committing stored
+bytes, so they are omitted from this directory; `record.md` and the JSON
+reports still name them by their original paths. Omitted: `plan.json`,
+`compose.divider_intN.request.json`, `draw.loop_filter_XC{1,2,3}.json`,
+`draw.loop_filter_XC{1,2,3}.params.json`, `loop_filter_XC{1,2,3}.gds`,
+`pll_divider_intN.gds`, `pll_divider_intN.extract.spice`,
+`route-spot-check/compose.divider_intN.request.json` and
+`route-spot-check/reference.spice`. Fetch one by its sha256 with
+`klt artifact get`, using the `uri` in that manifest.
