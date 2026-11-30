@@ -810,11 +810,27 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   manifests are **not** auto-routed on a `KLT_SIM_BACKEND=batch` host: pass
   `--executor batch` explicitly.
 - **Tests**: `sim/tests/test_cp_klt.py`, `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
-- **Fleet status (2026-10-15)**: the installed client (`klt 0.7.1.dev500`)
-  accepts and launches `decks[]` batch requests, but the fleet runner's own `klt`
-  rejects them (`request is missing required field: netlist`); tracked in
-  2AMLogic/klayout-tools#3303. Until the runner image is updated the route fails
-  explicitly, which is the specified behaviour.
+- **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
+  with `klt` 0.9.0) accepts `decks[]`, runs the caller-composed deck
+  byte-for-byte, returns every declared dump, and the unchanged judge and
+  reducer read them: `sim/pfd-cp-smoke/records/20261130-033845-43995c2.md`
+  (job `klt-sim-b8458ac51413`, `c7i.4xlarge` spot, ngspice 47, 16 dumps, PASS),
+  with the returned operating point equal to a local run's to the printed
+  digits. Two earlier failures are closed: the runner's `klt` rejecting
+  `decks[]` (2AMLogic/klayout-tools#3303, runner image rebuilt) and a deck
+  carrying unevaluated xschem `expr()` geometry, which fails on the fleet as
+  it does locally -- netlist through `klt netlist` with an xschem that
+  evaluates `expr()` (2AMLogic/klayout-tools#3482, #4891).
+- **Whole-job ceiling**: the fleet kills a job at `BATCH_MAX_JOB_SECONDS`
+  (3600 s on the default `sim` profile, 7200 s on `simlong`; 2am
+  `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
+  recovering nothing. `klt sim`'s ceiling check only warns by default, so an
+  over-long deck is launched and then lost. On the fleet a `cp` transient
+  (3.2 us at 5 ps) takes about 60 s; a whole `cp` point is 135 of them, about
+  2.3 h, and cannot be the one deck this route submits per PVT point --
+  `pfd-cp --executor batch` mints no record as it stands (issue #625, to
+  split a point across the decks of one job). Size a `cp` deck to the
+  ceiling, as `sim/pfd-cp-smoke/` does.
 
 ## Monte Carlo (`--mc`)
 
