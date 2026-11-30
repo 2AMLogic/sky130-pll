@@ -286,6 +286,52 @@ class GeneratorTests(unittest.TestCase):
         self.assertNotIn("\nop\n", text)
         self.assertNotIn("cp_op.raw", text)
 
+    def test_coordinates_select_a_subset_and_the_whole_grid_partitions_exactly_once(self):
+        coords = cpmeasure.sweep_coordinates(self.spec)
+        self.assertEqual(coords[:6], [(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (1, 0)])
+        self.assertEqual(len(coords), 25)
+        whole = cpmeasure.build_cp_control_block(self.spec, 1.8, "p1_")
+        shards = [coords[i:i + 6] for i in range(0, len(coords), 6)]
+        all_names = []
+        for k, part in enumerate(shards):
+            first, last = k == 0, k == len(shards) - 1
+            block = cpmeasure.build_cp_control_block(self.spec, 1.8, "p1_", coordinates=part,
+                                                     include_op=first, include_diagnostic=last)
+            names = cpmeasure.waveform_names(self.spec, "p1_", coordinates=part,
+                                             include_op=first, include_diagnostic=last)
+            self.assertEqual(block.count("\ntran "), len(part) + (3 if last else 0))
+            self.assertEqual(block.count("\nop\n"), 1 if first else 0)
+            for n in names:
+                self.assertEqual(block.count(f"wrdata {n} "), 1, n)
+            all_names += names
+            # the shard's lines are the whole block's lines: nothing is reworded
+            for ln in block.splitlines():
+                self.assertIn(ln, whole.splitlines(), ln)
+        self.assertEqual(all_names, cpmeasure.waveform_names(self.spec, "p1_"))
+
+    def test_shard_keeps_the_header_save_set_and_marker_and_the_op_once(self):
+        first = cpmeasure.build_cp_control_block(self.spec, 1.8, "p1_", coordinates=[(0, 0)], include_diagnostic=False)
+        rest = cpmeasure.build_cp_control_block(self.spec, 1.8, "p1_", coordinates=[(4, 4)], include_op=False,
+                                                include_diagnostic=False)
+        for block in (first, rest):
+            lines = block.splitlines()
+            self.assertEqual(lines[0], ".control")
+            self.assertEqual(lines[-2], f'echo "{cpmeasure.COMPLETION_MARKER}"')
+            self.assertEqual(lines[-1], ".endc")
+            self.assertEqual(lines[3], "save i(vclamp) v(x1.up) v(x1.dnb) v(x1.nb) v(x1.pb) @r.x1.rbias[i]")
+        self.assertEqual(first.count("\nop\n"), 1)
+        self.assertEqual(rest.count("\nop\n"), 0)
+        self.assertNotIn("cp_op.raw", rest)
+        self.assertEqual(cpmeasure.waveform_names(self.spec, "p1_", coordinates=[(4, 4)], include_op=False,
+                                                  include_diagnostic=False), ["p1_cp_v04_p04.raw"])
+
+    def test_bad_coordinates_are_rejected(self):
+        for bad in ([(5, 0)], [(0, 5)], [(-1, 0)], [(0, 0), (0, 0)], [(0, 0, 0)]):
+            with self.subTest(bad=bad), self.assertRaises(CpError):
+                cpmeasure.build_cp_control_block(self.spec, 1.8, coordinates=bad)
+            with self.subTest(bad=bad), self.assertRaises(CpError):
+                cpmeasure.waveform_names(self.spec, "p1_", coordinates=bad)
+
 
 class IntegrationTests(unittest.TestCase):
     def test_rectangle_on_irregular_timestamps(self):

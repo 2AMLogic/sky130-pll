@@ -379,6 +379,9 @@ def _run_experiment(
     if jobs < 1:
         print("run_corners.py: --jobs must be at least 1", file=sys.stderr)
         return 1
+    if getattr(args, "batch_transients_per_shard", None) is not None and args.batch_transients_per_shard < 1:
+        print("run_corners.py: --batch-transients-per-shard must be at least 1", file=sys.stderr)
+        return 1
     try:
         executor_name = executor_mod.resolve_name(
             getattr(args, "executor", None), manifest
@@ -595,6 +598,7 @@ def _run_experiment(
             jobs=jobs,
             manifest=manifest,
             log=print,
+            transients_per_shard=getattr(args, "batch_transients_per_shard", None),
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
@@ -931,11 +935,28 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "where each unit's ngspice process runs: `local` (default -- this "
             "host, today's behaviour, stdlib-only) or `batch` (`cp` and transient "
-            "`measure` manifests: one `klt sim` decks[] request per run on the "
-            "Spot batch fleet, never a local fallback; chosen automatically for a "
-            "`cp` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
-            "permanently with an `\"executor\"` key, which this flag overrides. "
-            "`remote` was retired (issue #425); see sim/harness/README.md"
+            "`measure` manifests: `klt sim` decks[] request(s) on the Spot batch "
+            "fleet -- a `cp` point as one job of shard decks per point, a "
+            "`measure` set as one request -- never a local fallback; chosen "
+            "automatically for a `cp` manifest when KLT_SIM_BACKEND=batch). A "
+            "manifest may opt in permanently with an `\"executor\"` key, which "
+            "this flag overrides. `remote` was retired (issue #425); see "
+            "sim/harness/README.md"
+        ),
+    )
+    p.add_argument(
+        "--batch-transients-per-shard",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "with --executor batch on a `cp` manifest: at most N transients per "
+            "shard deck of a PVT point (issue #625). The point's transients are "
+            "cut into contiguous shards that run concurrently in one job, so the "
+            "job fits the fleet's whole-job ceiling; default "
+            f"{cp_klt_mod.DEFAULT_TRANSIENTS_PER_SHARD} (the 135-transient pfd-cp point "
+            "is 27 shards of about 5 fleet minutes). The value is recorded in the "
+            "record's execution note. Ignored by the local executor"
         ),
     )
     p.add_argument(

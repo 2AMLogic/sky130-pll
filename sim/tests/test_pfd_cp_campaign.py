@@ -77,6 +77,23 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertEqual(block.count("\ntran "), 9 * 15)
         self.assertNotIn("force", block)
 
+    def test_timeout_s_is_a_per_shard_deck_budget_that_fits_the_fleet_ceiling(self):
+        # Issue #625: the batch route runs a point as shard decks of at most
+        # `DEFAULT_TRANSIENTS_PER_SHARD` transients in one job, so `cp.timeout_s`
+        # bounds one 5-transient shard (about 5 fleet minutes), and the stated
+        # whole-job bound of the 27 shards must fit the default `sim` ceiling.
+        from harness import cp_klt
+
+        plan = cp_klt.shard_plan(self.spec)
+        self.assertEqual(len(plan), 27)
+        self.assertTrue(all(len(s.coordinates) == 5 for s in plan))
+        self.assertEqual(self.spec.timeout_s, 1800)
+        self.assertLess(self.spec.timeout_s, 3600)
+        self.assertLess(cp_klt.estimate_job_timeout_s(self.spec, plan), 3600)
+        dumps = [n for s in plan for n in s.outputs(self.spec, "tt_27c_1.80v-")]
+        self.assertEqual(dumps, cpmeasure.waveform_names(self.spec, "tt_27c_1.80v-"))
+        self.assertEqual(len(dumps), 136)
+
 
 class PfdCpTestbenchTests(unittest.TestCase):
     SCH = (SIM / "pfd-cp" / "testbench" / "tb_pfd_cp.sch").read_text()
@@ -183,9 +200,13 @@ class PfdCpSmokeManifestTests(unittest.TestCase):
     def test_one_deck_fits_the_fleet_whole_job_ceiling(self):
         # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
         # and the fleet kills the job at the ceiling; the main grid's own
-        # point (9 x 15 transients) cannot, which is why this smoke exists.
+        # point (9 x 15 transients) cannot be one deck, which is why this
+        # smoke exists. Since #625 the main manifest's `timeout_s` bounds one
+        # of its 5-transient shard decks, not the whole point, so it is below
+        # the smoke's 15-transient one-deck budget and fits the same way.
         self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
-        self.assertGreater(self.main["cp"]["timeout_s"], self.spec.timeout_s)
+        self.assertLess(self.main["cp"]["timeout_s"], self.spec.timeout_s)
+        self.assertLessEqual(self.main["cp"]["timeout_s"] + 120, self.FLEET_JOB_CEILING_S)
 
     def test_cites_no_spec_row_and_says_why(self):
         self.assertEqual(self.m["spec_rows"], [])

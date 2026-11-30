@@ -16,12 +16,15 @@ Backends
   ``ngspice -b`` as a subprocess on this host. It is byte-for-byte the code
   path every record in `sim/` was minted by, and it is stdlib-only.
 - The ``batch`` backend (``--executor batch``, `sim/harness/cp_klt.py`, issue
-  #290) submits the unit set to the Spot batch fleet as one `klt sim`
-  ``decks[]`` request. It takes the charge-pump (`cp`) analysis and transient
-  ``measure`` manifests (issue #365). Only `cp` is auto-routed to it on a host
-  that exports ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only
-  when asked for (issue #366). The backend **never falls back to local**: a
-  refused or failed submit raises.
+  #290) submits the unit set to the Spot batch fleet as `klt sim`
+  ``decks[]`` requests: a ``cp`` point as one request of shard decks per
+  point (issue #625; one deck per point outruns the fleet's whole-job
+  ceiling), a transient ``measure`` set as one request. It takes the
+  charge-pump (`cp`) analysis and transient ``measure`` manifests (issue
+  #365). Only `cp` is auto-routed to it on a host that exports
+  ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only when asked
+  for (issue #366). The backend **never falls back to local**: a refused or
+  failed submit raises.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
 SSH-fleet ``RemoteBackend`` of issue #146, its ``SKY130_PLL_REMOTE_*``
@@ -199,9 +202,16 @@ def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = N
 
 
 def build(
-    name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print
+    name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
+    transients_per_shard: int | None = None,
 ) -> ExecutionBackend:
-    """Construct the backend `name` names. Never touches the network."""
+    """Construct the backend `name` names. Never touches the network.
+
+    A `cp` manifest leaves the worker pool to the fleet (its point runs as
+    shard decks, one ngspice per physical core of the job instance) and hands
+    the backend the manifest's `supply_pattern`, which the shards' control
+    blocks are rebuilt through; a `measure` manifest keeps an explicit pool
+    of `min(jobs, 2)`."""
     if name == "local":
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
@@ -209,12 +219,23 @@ def build(
         from . import cpmeasure as cp_mod
         from . import measure as measure_mod
 
+        cp_spec = cp_mod.CpSpec.from_manifest(manifest)
+        extra: dict = {"max_workers": min(max(1, int(jobs)), 2)}
+        if cp_spec is not None:
+            extra = dict(
+                max_workers=None,
+                supply_pattern=manifest.get("supply_pattern"),
+                transients_per_shard=(
+                    cp_klt.DEFAULT_TRANSIENTS_PER_SHARD if transients_per_shard is None
+                    else int(transients_per_shard)
+                ),
+            )
         return cp_klt.CpBatchBackend(
             pdk=pdk,
             spiceinit=spiceinit,
-            cp_spec=cp_mod.CpSpec.from_manifest(manifest),
+            cp_spec=cp_spec,
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),
             log=log,
-            max_workers=min(max(1, int(jobs)), 2),
+            **extra,
         )
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")
