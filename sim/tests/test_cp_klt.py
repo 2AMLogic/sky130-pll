@@ -36,6 +36,10 @@ from test_cpmeasure import MANIFEST as CP_MANIFEST, synth_dump  # noqa: E402
 LOCAL_ROOT = "/fake/pdk-root"
 PDK = make_resolved_pdk(pdk_root=Path(LOCAL_ROOT))
 ENV = {"KLT_SIM_BACKEND": "batch"}
+#: The pool the fleet's deck-list runner reported for every request on
+#: 2026-11-30, whatever `options.max_workers` asked for (klt 0.9.0 ignored
+#: it): what the fake fleet's report says, as the real one's did.
+MEASURED_POOL = K.MEASURED_IN_JOB_WORKERS
 
 #: A patched netlist's source: the supply line the manifest's `supply_pattern`
 #: finds (the shard control blocks are rebuilt at that voltage) and the `.lib`
@@ -143,7 +147,9 @@ class FakeKlt:
                 u["diagnostics"] = [{"code": "batch_job_failed", "message":
                                       "job command exited 1: request is missing required field: netlist"}]
         report = {"mode": "decks", "status": "ok", "units": units, "outdir": str(outdir),
-                  "environment": {"engine_version": "ngspice-44", "max_workers": 8,
+                  # The pool the fleet's deck-list runner reported on 2026-11-30
+                  # whatever the request asked for (klt 0.9.0 ignored max_workers).
+                  "environment": {"engine_version": "ngspice-44", "max_workers": MEASURED_POOL,
                                   "remote": {"job_id": f"job-{len(self.requests)}", "instance_type": "c7i.4xlarge",
                                              "lifecycle": "spot",
                                              "job_ceiling": {"basis": "caller_job_timeout", "job_bound_s": req["batch"].get("job_timeout_s"),
@@ -202,15 +208,32 @@ class ShardPlanTests(unittest.TestCase):
         self.assertIn("p-cp_op.raw", outs[0])
         self.assertTrue({n for n in outs[-1] if "cpdiag" in n})
 
-    def test_stated_job_bound_covers_the_estimate_and_fits_the_default_ceiling(self):
+    def test_stated_job_bound_uses_the_measured_pool_and_cost(self):
         plan = K.shard_plan(SPEC)
-        # 25 transients + op + 3 diagnostic at double = 32 x 60 s = 1920 s serial,
-        # over min(5 shards, 4 assumed workers) = 480 s, x1.25 + 300 s.
-        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 900)
+        # 25 transients + op + 3 diagnostic at double = 32 x 72 s = 2304 s serial,
+        # over min(5 shards, 2 measured workers) = 1152 s, x1.25 + 300 s.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 1740)
+        # The pool the request asks for does not enter the bound: the fleet's
+        # runner gave 2 whatever it was asked for, and a bound stated from a
+        # pool the job will not get would launch a job the ceiling kills.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=K.FLEET_PHYSICAL_CORES), 876)
+
+    def test_the_nominal_point_is_refused_under_the_default_ceiling_at_the_measured_pool(self):
+        # The fleet could not finish the 135-transient point in one job on
+        # 2026-11-30 (three jobs killed at 3600 s with 20 of 27 shards done),
+        # so the route must state a bound `klt` refuses rather than bill an
+        # hour and lose everything. At the pool it asks for, the same point
+        # fits: the shards are sized for that run, and only the runner is
+        # in the way.
         pfd = cp_mod.CpSpec.from_manifest(json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text()))
-        bound = K.estimate_job_timeout_s(pfd, K.shard_plan(pfd))
-        self.assertLess(bound, 3600)  # the fleet's default `sim` whole-job ceiling
-        self.assertGreaterEqual(bound, 135 * K.FLEET_TRANSIENT_S / 8)  # and above its 8-core wall time
+        plan = K.shard_plan(pfd)
+        bound = K.estimate_job_timeout_s(pfd, plan)
+        self.assertGreater(bound, 3600)  # the fleet's default `sim` whole-job ceiling
+        # (135 + op) x 72 s = 9792 s serial over 2 workers, x1.25 + 300 s.
+        self.assertEqual(bound, 6420)
+        asked = K.estimate_job_timeout_s(pfd, plan, workers=K.FLEET_PHYSICAL_CORES)
+        self.assertLess(asked, 3600)
+        self.assertGreaterEqual(asked, 135 * K.FLEET_TRANSIENT_S / K.FLEET_PHYSICAL_CORES)
 
 
 class RequestShapeTests(unittest.TestCase):
@@ -230,8 +253,8 @@ class RequestShapeTests(unittest.TestCase):
             self.assertEqual(entry["deck"], f"{entry['id']}.spice")
             self.assertEqual(entry["timeout_s"], 77)  # the cp block's budget, per deck
             self.assertEqual(entry["inputs"], [{"path": ".spiceinit", "name": ".spiceinit"}])
-        self.assertEqual(req["options"], {"timeout_s": 77})  # the pool is the fleet's own
-        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 900,
+        self.assertEqual(req["options"], {"timeout_s": 77, "max_workers": 5})  # the pool it asks for
+        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 1740,
                                         "job_ceiling_check": "enforce"})
         for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
             self.assertNotIn(field, req)
@@ -291,6 +314,112 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in req["decks"]], [f"{unit.corner_id}-s00"])
         self.assertEqual(req["decks"][0]["outputs"], cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"))
 
+    def test_pool_asked_for_is_one_worker_per_shard_capped_at_the_fleet_instance_cores(self):
+        # What the request asks for, and what a runner whose klt reads
+        # `options.max_workers` gives it. The fleet's runner on 2026-11-30
+        # ignored the option and ran 2 whatever this said; the bound is stated
+        # from that measured pool (see the bound tests), and the record carries
+        # both numbers.
+        pfd = json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text())
+        pfd.update(corner_pattern=MANIFEST["corner_pattern"], supply_pattern=MANIFEST["supply_pattern"])
+        spec = cp_mod.CpSpec.from_manifest(pfd)
+        self.assertEqual(len(K.shard_plan(spec)), 27)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = FakeKlt(spec)
+            (unit,) = [runner.prepare_point(pfd, TB, corners.PvtPoint("tt", 27.0, 1.8), root)]
+            # at the pool it asks for: the measured one refuses the point (below)
+            make_backend(root, spec, klt, transients_per_shard=4,
+                         in_job_workers=K.FLEET_PHYSICAL_CORES).stage([unit])
+            (req, decks), = klt.requests
+        self.assertEqual(len(req["decks"]), 34)  # 135 / 4 = 33 full shards + a tail of 3
+        self.assertEqual(sum(l.startswith("tran ") for l in decks[f"{unit.corner_id}-s00"].splitlines()), 4)
+        self.assertEqual(sum(l.startswith("tran ") for l in decks[f"{unit.corner_id}-s33"].splitlines()), 3)
+        self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
+        self.assertEqual(req["options"]["timeout_s"], spec.timeout_s)
+        self.assertEqual(sum(len(x["outputs"]) for x in req["decks"]), 136)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = FakeKlt(spec)
+            (unit,) = [runner.prepare_point(pfd, TB, corners.PvtPoint("tt", 27.0, 1.8), root)]
+            # One deck is the serial cost whatever the pool: 9792 s x1.25 + 300 s,
+            # refused like any other bound over the ceiling.
+            with self.assertRaises(K.CpBatchError) as caught:
+                make_backend(root, spec, klt, transients_per_shard=135,
+                             in_job_workers=K.FLEET_PHYSICAL_CORES).stage([unit])
+        self.assertEqual(klt.sim_calls(), [])
+        for text in ("1 shard decks", "12540 s", f"min(1, {K.FLEET_PHYSICAL_CORES})"):
+            self.assertIn(text, str(caught.exception))
+
+    def _nominal_point(self, root):
+        pfd = json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text())
+        pfd.update(corner_pattern=MANIFEST["corner_pattern"], supply_pattern=MANIFEST["supply_pattern"])
+        spec = cp_mod.CpSpec.from_manifest(pfd)
+        (unit,) = [runner.prepare_point(pfd, TB, corners.PvtPoint("tt", 27.0, 1.8), root)]
+        return pfd, spec, unit
+
+    def test_the_nominal_point_is_refused_before_anything_is_submitted_at_the_measured_pool(self):
+        # What the fleet did on 2026-11-30: its deck-list runner gave the
+        # request 2 workers whatever it asked for, and three 3600 s jobs each
+        # came back with 20 of 27 shards and every unit `batch_job_timeout`.
+        # `klt` does not enforce its ceiling for a deck-list request (a stated
+        # 6420 s bound under `enforce` was launched and ran), so the harness
+        # refuses the point itself: no submit, no deck written, no local run,
+        # the cause and the knob named.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pfd, spec, unit = self._nominal_point(root)
+            klt = FakeKlt(spec)
+            with self.assertRaises(K.CpBatchError) as caught:
+                make_backend(root, spec, klt).stage([unit])
+            self.assertEqual(klt.sim_calls(), [])
+            self.assertFalse((root / K.BATCH_DIR).exists())
+            self.assertFalse(unit.log_path.exists())
+        message = str(caught.exception)
+        for text in ("tt_27c_1.80v", "refusing to submit", "27 shard decks", "6420 s",
+                     f"{K.FLEET_JOB_CEILING_S} s whole-job ceiling", "batch_job_timeout",
+                     f"{K.MEASURED_IN_JOB_WORKERS} worker(s)", "--batch-in-job-workers",
+                     f"min(27, {K.FLEET_PHYSICAL_CORES})"):
+            self.assertIn(text, message)
+
+    def test_the_assumed_pool_knob_states_the_bound_and_lets_the_point_be_submitted(self):
+        # The day the runner honours `options.max_workers`, the same point is
+        # bound from the pool it will get and submitted: the bound, the
+        # assumption and the requested pool all reach the record.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pfd, spec, unit = self._nominal_point(root)
+            klt = FakeKlt(spec)
+            be = make_backend(root, spec, klt, in_job_workers=K.FLEET_PHYSICAL_CORES)
+            self.assertEqual(be.in_job_workers, K.FLEET_PHYSICAL_CORES)
+            be.stage([unit])
+            (req, _), = klt.requests
+            sh = be.provenance()["job"]["sharding"]
+        self.assertEqual(len(klt.sim_calls()), 1)
+        self.assertEqual(req["batch"]["job_timeout_s"], 1830)
+        self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
+        self.assertEqual(sh["assumed_in_job_workers"], K.FLEET_PHYSICAL_CORES)
+        self.assertEqual(sh["job_timeout_s"], 1830)
+        self.assertIn("over the 8 concurrent deck(s)", K.execution_note({"job": {"sharding": sh,
+                                                                           "job_count": 1}}))
+
+    def test_shards_ship_the_repo_spiceinit_as_is(self):
+        # A unit-staged `.spiceinit` is the one init the fleet's runner
+        # honours for a deck unit (`options.ngspice_init` was ignored by its
+        # 0.9.0 klt), so the route ships the repo's file byte for byte and
+        # adds nothing to it -- in particular no thread pin, which was tried
+        # and made the shards about 25 % slower on the fleet.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = FakeKlt(SPEC)
+            (unit,) = make_units(root)
+            be = make_backend(root, SPEC, klt)
+            be._spiceinit.write_text("set ngbehavior=hsa\noption klu\n")
+            be.stage([unit])
+            shipped = (root / K.BATCH_DIR / unit.corner_id / ".spiceinit").read_text()
+        self.assertEqual(shipped, "set ngbehavior=hsa\noption klu\n")
+        self.assertNotIn("num_threads", shipped)
+
     def test_submit_uses_batch_backend_and_never_local(self):
         with tempfile.TemporaryDirectory() as d:
             klt = FakeKlt(SPEC)
@@ -340,14 +469,19 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(job["deck_count"], 5)
         sh = job["sharding"]
         self.assertEqual((sh["shards_per_point"], sh["transients_per_shard"], sh["transient_count"]), (5, 5, 25))
-        self.assertEqual(sh["job_timeout_s"], 900)
-        self.assertEqual(sh["max_workers"], [8])
+        self.assertEqual(sh["job_timeout_s"], 1740)
+        self.assertEqual(sh["assumed_in_job_workers"], MEASURED_POOL)
+        self.assertEqual(sh["requested_max_workers"], 5)
+        self.assertEqual(sh["max_workers"], [MEASURED_POOL])  # the pool the report says ran
         self.assertEqual(sh["job_ceiling"]["basis"], "caller_job_timeout")
         self.assertEqual(sh["shard_duration_s"], {"min": 300.0, "max": 304.0, "sum": 1510.0})
-        for text in ("job-1", "5 shard decks", "at most 5", "900 s whole-job bound",
-                     "`batch.job_ceiling_check` to `enforce`", "the report shows 8",
+        for text in ("job-1", "5 shard decks", "at most 5", "1740 s whole-job bound",
+                     "over the 2 concurrent deck(s)", "`--batch-in-job-workers`",
+                     "refused by the harness before anything is submitted",
+                     "`options.max_workers` = 5", "the pool that ran was 2",
                      "min 300 s / max 304 s", "klt 9.9.9"):
             self.assertIn(text, note)
+        self.assertNotIn("num_threads", note)
 
 
 class IngestTests(unittest.TestCase):
@@ -552,12 +686,27 @@ class SelectionTests(unittest.TestCase):
     def test_build_batch_returns_the_sharded_cp_backend(self):
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8, manifest=MANIFEST)
         self.assertIsInstance(be, K.CpBatchBackend)
-        self.assertIsNone(be.max_workers)  # the pool is the fleet instance's own
         self.assertEqual(be.transients_per_shard, K.DEFAULT_TRANSIENTS_PER_SHARD)
+        self.assertEqual(be.in_job_workers, K.MEASURED_IN_JOB_WORKERS)
         self.assertEqual(be._supply_pattern, MANIFEST["supply_pattern"])
         be15 = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8, manifest=MANIFEST,
                                   transients_per_shard=15)
         self.assertEqual(be15.transients_per_shard, 15)
+        be8 = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8, manifest=MANIFEST,
+                                 in_job_workers=8)
+        self.assertEqual(be8.in_job_workers, 8)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "si").write_text("set ngbehavior=hsa\n")
+            klt = FakeKlt(SPEC)
+            be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=8, manifest=MANIFEST,
+                                    log=lambda *_: None, transients_per_shard=15)
+            be.klt, be.runner, be._sleep = "klt", klt, (lambda _s: None)
+            be._environ = {"KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
+            be.stage(make_units(root))
+            (req, _), = klt.requests
+        self.assertEqual([x["id"] for x in req["decks"]], ["tt_27c_1.80v-s00", "tt_27c_1.80v-s01"])
+        self.assertEqual(req["options"]["max_workers"], 2)  # one worker per shard, both under 8
 
     def test_build_batch_for_a_measure_manifest_keeps_its_explicit_pool(self):
         man = json.loads((SIM_DIR / "loop-ripple" / "testbench" / "tb.json").read_text())

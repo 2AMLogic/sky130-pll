@@ -21,23 +21,39 @@ Sharded `cp` points (issue #625)
 --------------------------------
 
 One whole `cp` point in one deck outruns the batch fleet's whole-job ceiling:
-135 transients of about a minute each on the fleet is about 2.3 h against a
+135 transients of about 72 s each on the fleet is about 2.7 h against a
 3600 s ceiling, and a job the fleet kills at the ceiling returns *every* unit
 as `batch_job_timeout` and recovers nothing. The batch route therefore runs a
 `cp` point as **several shard decks of one job**: the point's transients, in
 execution order, are cut into contiguous shards of at most
 `transients_per_shard` (the operating point rides in the first shard, the
-finer-grid diagnostic re-runs in the last), and the shards execute
-concurrently on the job instance so the job's wall time fits the ceiling.
-Every shard is the point's own patched netlist with only its share of the
-`.control` block -- same header, same `save` set, same completion marker --
-and every transient keeps its dump name, so the reducer and the judge are
-unchanged. Each PVT point is its own `klt sim` request and its own job; the
-request states the whole-job wall bound it was sized for
-(`batch.job_timeout_s`) and asks `klt` to **refuse**, not warn, a request
-that does not fit the fleet's ceiling (`batch.job_ceiling_check: enforce`),
-so an oversized request fails before anything is billed. The local path is
-untouched: `--executor local` still runs the point as one deck.
+finer-grid diagnostic re-runs in the last), so that the decks *can* execute
+concurrently on the job instance. Every shard is the point's own patched
+netlist with only its share of the `.control` block -- same header, same
+`save` set, same completion marker -- and every transient keeps its dump
+name, so the reducer and the judge are unchanged. Each PVT point is its own
+`klt sim` request and its own job.
+
+Whether they *do* run concurrently is the fleet runner's decision, and on
+2026-11-30 it was **no**: the runner's `klt` (0.9.0) ran every deck-list
+request with a pool of 2 whatever `options.max_workers` said (measured: 8
+and 1 both gave 2, jobs `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`), so
+the 135-transient point is about 85 min in one job and the fleet killed it at
+the ceiling three times (`klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
+`klt-sim-3be9f3d53e97`; 20 of 27 shards each). The route therefore states its
+whole-job bound from the **measured** pool and per-transient cost
+(`MEASURED_IN_JOB_WORKERS`, `FLEET_TRANSIENT_S`) and **refuses the point
+itself** when that bound exceeds the fleet's ceiling
+(`FLEET_JOB_CEILING_S`), so an unfinishable point fails before anything is
+billed instead of after an hour. It does not lean on `klt` for that: the
+ceiling check is enforced on `klt`'s corner path only, and a deck-list
+request is launched whatever `batch.job_ceiling_check` says (measured). The
+pool the bound assumes is a knob (`--batch-in-job-workers`), defaulting to
+the measured one, so the route runs the day the runner honours the pool the
+request asks for (`options.max_workers` = `min(shards,
+FLEET_PHYSICAL_CORES)`) without a code change; the record carries the
+assumption and the pool the job's report shows. The local path is untouched:
+`--executor local` still runs the point as one deck.
 
 Two deliberate differences from the local netlist, both mechanical:
 
@@ -46,8 +62,15 @@ Two deliberate differences from the local netlist, both mechanical:
     PDK-rooted targets to the executing host, so the local root is rewritten to
     `$PDK_ROOT` (which the fleet exports from `models.pdk`) before the deck is
     written. The rewritten deck is what is hashed and recorded.
-  * The unit's `.spiceinit` is shipped as a declared input, as the local
-    backend writes it beside the netlist.
+  * The unit's `.spiceinit` is shipped as a declared input, byte-for-byte the
+    repo's file, as the local backend writes it beside the netlist. That is
+    the one init mechanism the fleet's runner honours for a deck unit
+    (`options.ngspice_init` is ignored by the 0.9.0 runner: measured, a job
+    that declared it ran with ngspice's defaults, job `klt-sim-b78c29874f2a`),
+    so the route adds nothing to it -- in particular no thread pin: pinning
+    the shards to one thread was tried and made them about 25 % slower (90 s
+    vs 72 s per transient, jobs `klt-sim-f9dccabaf0ee` vs
+    `klt-sim-b78c29874f2a`).
 
 Failure policy
 --------------
@@ -88,29 +111,56 @@ REQUEST_NAME = "request.json"
 
 #: Transient analyses per shard deck of a `cp` point on the batch route
 #: (#625). Five makes the 135-transient `pfd-cp` point 27 shards of about
-#: five fleet minutes each; the point then finishes in about 20 min on the
-#: 8 physical cores of the fleet's smallest `sim` instance, well inside its
-#: 3600 s whole-job ceiling. A `run_corners.py --batch-transients-per-shard`
-#: override replaces it and is recorded in the record's execution note.
+#: six fleet minutes each (at the measured `FLEET_TRANSIENT_S`), a deck that
+#: fits the per-deck budget with margin whichever pool the runner gives it.
+#: A `run_corners.py --batch-transients-per-shard` override replaces it and
+#: is recorded in the record's execution note.
 DEFAULT_TRANSIENTS_PER_SHARD = 5
 
-#: Fleet-measured cost of one 3.2 us / 5 ps `pfd-cp` transient, the per-deck
-#: model load included: fifteen transients plus an operating point ran in
-#: 902 s on a c7i.4xlarge spot runner (klt 0.9.0, ngspice 47; job
-#: `klt-sim-b8458ac51413`, 2026-11-30). The stated job bound is estimated
-#: from it; it is not a budget.
-FLEET_TRANSIENT_S = 60.0
-#: Concurrent shard decks the stated job bound assumes. The fleet runs one
-#: ngspice per physical core of the job instance (8 on its smallest `sim`
-#: instance, 16 on its largest); half the smallest is assumed, so a job on
-#: a smaller-than-documented instance still runs inside its stated bound.
-ASSUMED_IN_JOB_WORKERS = 4
+#: Fleet-measured cost of one 3.2 us / 5 ps `pfd-cp` transient on the batch
+#: fleet, the per-deck model load included: about 72 s. Measured 2026-11-30
+#: on `c7i.4xlarge` / `m7i.4xlarge` spot runners (klt 0.9.0, ngspice 47) as
+#: ~100 transients completing in each 3600 s job at the runner's pool of 2
+#: (jobs `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
+#: `klt-sim-3be9f3d53e97`) and as 71-77 s per one-transient deck (jobs
+#: `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`); the #290 one-deck smoke
+#: had put it at 60 s (job `klt-sim-b8458ac51413`). The stated job bound is
+#: estimated from it; it is not a budget.
+FLEET_TRANSIENT_S = 72.0
+#: Physical cores of the fleet's smallest `sim` instance (`c7i.4xlarge:16:8`,
+#: 2am `infra/aws/batch-fleet.env`), and the cap on the worker pool a `cp`
+#: point's request **asks for**: `min(shards, FLEET_PHYSICAL_CORES)`. Capped
+#: at the core count so the shards never over-subscribe the instance (2am#117
+#: measured 32-way on 16 cores at 58 % efficiency). A runner whose `klt`
+#: reads `options.max_workers` gives the point this pool, and the 27 shards
+#: then finish in four waves, about 25 min.
+FLEET_PHYSICAL_CORES = 8
+#: Concurrent shard decks the stated job bound assumes: what the fleet's
+#: deck-list runner gave a request on 2026-11-30, whatever it asked for. The
+#: runner's `klt` (0.9.0) ignored `options.max_workers` and ran its own
+#: default, `cpu_count // 8` = 2 on a 16-vCPU instance: measured, requests
+#: for 8 and for 1 worker both ran with 2 (the job's report said
+#: `max_workers: 2`; jobs `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`).
+#: The bound is stated from this pool, not from the one requested, so a
+#: point the fleet cannot finish inside its ceiling is refused before it is
+#: billed. Re-measure when the runner changes.
+MEASURED_IN_JOB_WORKERS = 2
+#: The fleet's whole-job ceiling on its default `sim` profile
+#: (`BATCH_MAX_JOB_SECONDS`, 2am `infra/aws/batch-fleet.env`; `simlong` is
+#: 7200 s and opt-in per job). A job still running at the ceiling is killed
+#: and every unit comes back `batch_job_timeout`.
+FLEET_JOB_CEILING_S = 3600
 #: Margin and boot/collection slack applied to the estimated job wall time.
 JOB_BOUND_MARGIN = 1.25
 JOB_BOUND_SLACK_S = 300
-#: A request whose stated bound exceeds the fleet's ceiling is refused by
-#: `klt` before any S3 write, instead of the default `warn`, which launches
-#: it and bills the whole run until the fleet kills it.
+#: Stated in the request as `batch.job_ceiling_check`. The route does not
+#: rely on it: `klt` assesses and enforces the ceiling on its corner path
+#: only, and a deck-list request is launched whatever this says (measured
+#: 2026-11-30 on klt 0.9.3: a request stating a 6420 s bound under `enforce`
+#: was submitted and ran, job `klt-sim-bed1d405999d`; the job reports carry
+#: no `job_ceiling` block at all). The harness's own guard
+#: (`_stage_cp_point`) is what holds; this stays so the request says what a
+#: `klt` that honours it should do.
 JOB_CEILING_CHECK = "enforce"
 
 #: `klt sim` exit codes that still carry a usable deck-list report: 0 every
@@ -280,18 +330,19 @@ def shard_plan(spec, per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD) -> list:
 
 
 def estimate_job_timeout_s(spec, plan, *, transient_s: float = FLEET_TRANSIENT_S,
-                           workers: int = ASSUMED_IN_JOB_WORKERS,
+                           workers: int = MEASURED_IN_JOB_WORKERS,
                            margin: float = JOB_BOUND_MARGIN,
                            slack_s: int = JOB_BOUND_SLACK_S) -> int:
     """The stated whole-job wall bound (`batch.job_timeout_s`) of one point's
     shards: the serial cost of its analyses at the fleet-measured
-    `transient_s` each (a diagnostic re-runs at twice that for its finer
+    `transient_s` each (a diagnostic re-run costs twice that for its finer
     step; the operating point counts as one), spread over the `workers` the
-    job is assumed to run at once, times `margin`, plus `slack_s` of boot and
-    collection. An estimate with margin, never a measurement: a job that
-    outruns it is killed whole, exactly as one that outruns the fleet's
-    ceiling, and `klt` refuses the request up front when it exceeds that
-    ceiling."""
+    job is assumed to run at once -- the pool the fleet's runner **gave** a
+    deck-list request, not the one this route asks for -- times `margin`,
+    plus `slack_s` of boot and collection. An estimate with margin, never a
+    measurement: a job that outruns it is killed whole, exactly as one that
+    outruns the fleet's ceiling, and `klt` refuses the request up front when
+    it exceeds that ceiling."""
     from . import cpmeasure as cp_mod
 
     serial = 0.0
@@ -355,7 +406,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
                  max_workers: int | None = 2, environ: dict | None = None,
                  transients_per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD,
-                 supply_pattern: str | None = None):
+                 supply_pattern: str | None = None,
+                 in_job_workers: int = MEASURED_IN_JOB_WORKERS):
         self._pdk = pdk
         self._spiceinit = Path(spiceinit)
         # Exactly one analysis spec names the dumps a unit promises.
@@ -368,11 +420,16 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self._log = log
         self.capacity_retries, self.capacity_wait_s = capacity_retries, capacity_wait_s
         self._sleep = sleep
-        # `None` leaves the worker pool to the executing host; a `cp` point's
-        # shards then run one ngspice per physical core of the job instance
-        # instead of an explicit pool that would over-subscribe it.
+        # The `measure` route's explicit pool (`min(jobs, 2)` from
+        # `executor.build`). A `cp` point ignores it and asks for
+        # `min(shards, FLEET_PHYSICAL_CORES)` decks at once (`_stage_cp_point`).
         self.max_workers = None if max_workers is None else max(1, int(max_workers))
         self.transients_per_shard = int(transients_per_shard)
+        #: The pool the fleet's runner is assumed to give a `cp` point's
+        #: request: what its whole-job bound is stated from. The measured
+        #: default, or `--batch-in-job-workers` when the runner is known to
+        #: give more (or less).
+        self.in_job_workers = max(1, int(in_job_workers))
         self._supply_pattern = supply_pattern
         self._collected: dict = {}
         self.jobs: list = []
@@ -451,15 +508,35 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
-        shards, ship each as its own deck, state the job's wall bound."""
+        shards, ship each as its own deck, state the job's wall bound, and
+        refuse the point before anything is written or billed when that
+        bound cannot fit the fleet's ceiling."""
         spec = self._spec
         prefix = f"{unit.corner_id}-"
         plan = shard_plan(spec, self.transients_per_shard)
+        job_timeout_s = estimate_job_timeout_s(spec, plan, workers=self.in_job_workers)
+        if job_timeout_s > FLEET_JOB_CEILING_S:
+            # The harness's own guard: `klt` does not enforce the ceiling for
+            # a deck-list request, and a job the fleet kills there recovers
+            # nothing. Never a local run; the named cause is the answer.
+            raise CpBatchError(
+                f"{unit.corner_id}: refusing to submit: its {len(plan)} shard decks are bound at "
+                f"{job_timeout_s} s in one job ({len(spec.vctrl_fractions) * len(spec.phase_offsets_s)} "
+                f"transients at {FLEET_TRANSIENT_S:g} s each over {self.in_job_workers} concurrent "
+                f"deck(s), x{JOB_BOUND_MARGIN:g} plus {JOB_BOUND_SLACK_S} s), over the fleet's "
+                f"{FLEET_JOB_CEILING_S} s whole-job ceiling, where a job is killed with every "
+                "unit `batch_job_timeout` and nothing recovered. The fleet's deck-list runner "
+                f"gave a request {MEASURED_IN_JOB_WORKERS} worker(s) whatever it asked for when "
+                "measured (2026-11-30); if the runner now honours `options.max_workers`, pass "
+                "`--batch-in-job-workers <that pool>` (the request asks for "
+                f"min({len(plan)}, {FLEET_PHYSICAL_CORES}))")
         vdd = supply_v_of(unit.netlist_text, self._supply_pattern, unit.corner_id)
         text = reroot_pdk(unit.netlist_text, str(self._pdk.pdk_root))
         bdir = unit.work_dir / BATCH_DIR / unit.corner_id
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True)
+        # The repo's own file, byte for byte -- the one init the fleet's
+        # runner honours for a deck unit (see the module docstring).
         (bdir / ".spiceinit").write_text(self._spiceinit.read_text())
         decks = []
         for shard in plan:
@@ -467,11 +544,12 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             deck = replace_control_block(text, shard.control_block(spec, vdd, prefix))
             (bdir / f"{deck_id}.spice").write_text(deck)
             decks.append(ShardDeck(corner_id=deck_id, timeout_s=unit.timeout_s, shard=shard))
-        job_timeout_s = estimate_job_timeout_s(spec, plan)
+        requested_workers = min(len(plan), FLEET_PHYSICAL_CORES)
         req = build_request(
             decks, pdk_variant=self._pdk.variant,
             outputs_for=lambda d: d.shard.outputs(spec, prefix),
-            timeout_s=unit.timeout_s, max_workers=self.max_workers,
+            timeout_s=unit.timeout_s,
+            max_workers=requested_workers,
             job_timeout_s=job_timeout_s, job_ceiling_check=JOB_CEILING_CHECK,
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
@@ -487,6 +565,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 "transients_per_shard": self.transients_per_shard,
                 "transient_count": len(spec.vctrl_fractions) * len(spec.phase_offsets_s),
                 "job_timeout_s": job_timeout_s,
+                "assumed_in_job_workers": self.in_job_workers,
+                "requested_max_workers": requested_workers,
             },
         ))
 
@@ -787,6 +867,7 @@ def execution_note(prov: dict) -> str:
         )
     n = sharding.get("transients_per_shard")
     workers = sharding.get("max_workers") or []
+    requested = sharding.get("requested_max_workers")
     durations = sharding.get("shard_duration_s") or {}
     return (
         "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
@@ -800,13 +881,18 @@ def execution_note(prov: dict) -> str:
         "completion marker -- and every transient keeps its dump name, so the returned files are "
         "reduced and judged by exactly the code a local unit uses. The request states a "
         f"{sharding.get('job_timeout_s')} s whole-job bound (an estimate: "
-        f"{FLEET_TRANSIENT_S:g} s per transient, the fleet-measured cost, over "
-        f"{ASSUMED_IN_JOB_WORKERS} concurrent decks, x{JOB_BOUND_MARGIN:g} plus "
-        f"{JOB_BOUND_SLACK_S} s) and sets `batch.job_ceiling_check` to `{JOB_CEILING_CHECK}`, so "
-        "a request that does not fit the fleet's whole-job ceiling is refused before it is "
-        "billed. `options.max_workers` is left to the fleet, which runs one ngspice per physical "
-        f"core of the job instance (the report shows {', '.join(str(w) for w in workers) or 'no'} "
-        "worker(s)); shard duration "
+        f"{FLEET_TRANSIENT_S:g} s per transient, the fleet-measured cost, over the "
+        f"{sharding.get('assumed_in_job_workers')} concurrent deck(s) the runner is assumed to "
+        f"give it (`--batch-in-job-workers`; the fleet's runner gave a deck-list request "
+        f"{MEASURED_IN_JOB_WORKERS} whatever it asked for when measured), x{JOB_BOUND_MARGIN:g} "
+        f"plus {JOB_BOUND_SLACK_S} s); a point bound over the fleet's {FLEET_JOB_CEILING_S} s "
+        "whole-job ceiling is refused by the harness before anything is submitted (`klt` does "
+        "not enforce its ceiling for a deck-list request). The request asks for "
+        f"`options.max_workers` = {requested} (one worker per shard up to the "
+        f"{FLEET_PHYSICAL_CORES} physical cores of the fleet's smallest `sim` instance); the "
+        "job's report says the pool that ran was "
+        + (", ".join(str(w) for w in workers) or "unset")
+        + ". Shard duration "
         + (f"min {durations['min']:.0f} s / max {durations['max']:.0f} s, {durations['sum']:.0f} s "
            "of engine time in all." if durations else "not reported.")
         + " The only difference from the local netlist is this host's absolute PDK root rewritten "

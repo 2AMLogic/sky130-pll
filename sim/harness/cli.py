@@ -382,6 +382,9 @@ def _run_experiment(
     if getattr(args, "batch_transients_per_shard", None) is not None and args.batch_transients_per_shard < 1:
         print("run_corners.py: --batch-transients-per-shard must be at least 1", file=sys.stderr)
         return 1
+    if getattr(args, "batch_in_job_workers", None) is not None and args.batch_in_job_workers < 1:
+        print("run_corners.py: --batch-in-job-workers must be at least 1", file=sys.stderr)
+        return 1
     try:
         executor_name = executor_mod.resolve_name(
             getattr(args, "executor", None), manifest
@@ -599,6 +602,7 @@ def _run_experiment(
             manifest=manifest,
             log=print,
             transients_per_shard=getattr(args, "batch_transients_per_shard", None),
+            in_job_workers=getattr(args, "batch_in_job_workers", None),
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
@@ -952,11 +956,30 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "with --executor batch on a `cp` manifest: at most N transients per "
             "shard deck of a PVT point (issue #625). The point's transients are "
-            "cut into contiguous shards that run concurrently in one job, so the "
-            "job fits the fleet's whole-job ceiling; default "
+            "cut into contiguous shards of one job, so that the decks can run "
+            "concurrently inside the fleet's whole-job ceiling; default "
             f"{cp_klt_mod.DEFAULT_TRANSIENTS_PER_SHARD} (the 135-transient pfd-cp point "
-            "is 27 shards of about 5 fleet minutes). The value is recorded in the "
+            "is 27 shards of about 6 fleet minutes). The value is recorded in the "
             "record's execution note. Ignored by the local executor"
+        ),
+    )
+    p.add_argument(
+        "--batch-in-job-workers",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "with --executor batch on a `cp` manifest: the N shard decks the "
+            "fleet's runner is assumed to run at once inside a point's job, "
+            "which the job's whole-job bound is stated from (issue #625). "
+            f"Default {cp_klt_mod.MEASURED_IN_JOB_WORKERS}, the pool the fleet's "
+            "runner gave a deck-list request on 2026-11-30 whatever "
+            "`options.max_workers` asked for; at that pool the 135-transient "
+            "pfd-cp point is bound over the fleet's ceiling and is refused. "
+            "Pass the pool the runner gives once it honours the request "
+            "(8 on the fleet's smallest instance) and the point is submitted. "
+            "The value is recorded in the record's execution note. Ignored by "
+            "the local executor and by `measure` manifests"
         ),
     )
     p.add_argument(

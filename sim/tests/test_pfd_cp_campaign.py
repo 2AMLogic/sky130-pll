@@ -77,11 +77,15 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertEqual(block.count("\ntran "), 9 * 15)
         self.assertNotIn("force", block)
 
-    def test_timeout_s_is_a_per_shard_deck_budget_that_fits_the_fleet_ceiling(self):
+    def test_timeout_s_is_a_per_shard_deck_budget_and_the_point_is_refused_at_the_measured_pool(self):
         # Issue #625: the batch route runs a point as shard decks of at most
         # `DEFAULT_TRANSIENTS_PER_SHARD` transients in one job, so `cp.timeout_s`
-        # bounds one 5-transient shard (about 5 fleet minutes), and the stated
-        # whole-job bound of the 27 shards must fit the default `sim` ceiling.
+        # bounds one 5-transient shard (about 6 fleet minutes at the measured
+        # 72 s per transient), not the whole point. The whole-point job bound
+        # is stated from the pool the fleet's runner gave a deck-list request
+        # on 2026-11-30 (2, whatever was asked for), and at that pool the
+        # 135-transient point exceeds the default `sim` ceiling: `klt` refuses
+        # it before billing. At the pool the request asks for it fits.
         from harness import cp_klt
 
         plan = cp_klt.shard_plan(self.spec)
@@ -89,7 +93,9 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertTrue(all(len(s.coordinates) == 5 for s in plan))
         self.assertEqual(self.spec.timeout_s, 1800)
         self.assertLess(self.spec.timeout_s, 3600)
-        self.assertLess(cp_klt.estimate_job_timeout_s(self.spec, plan), 3600)
+        self.assertGreater(cp_klt.estimate_job_timeout_s(self.spec, plan), 3600)
+        self.assertLess(
+            cp_klt.estimate_job_timeout_s(self.spec, plan, workers=cp_klt.FLEET_PHYSICAL_CORES), 3600)
         dumps = [n for s in plan for n in s.outputs(self.spec, "tt_27c_1.80v-")]
         self.assertEqual(dumps, cpmeasure.waveform_names(self.spec, "tt_27c_1.80v-"))
         self.assertEqual(len(dumps), 136)

@@ -203,15 +203,16 @@ def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = N
 
 def build(
     name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
-    transients_per_shard: int | None = None,
+    transients_per_shard: int | None = None, in_job_workers: int | None = None,
 ) -> ExecutionBackend:
     """Construct the backend `name` names. Never touches the network.
 
-    A `cp` manifest leaves the worker pool to the fleet (its point runs as
-    shard decks, one ngspice per physical core of the job instance) and hands
-    the backend the manifest's `supply_pattern`, which the shards' control
-    blocks are rebuilt through; a `measure` manifest keeps an explicit pool
-    of `min(jobs, 2)`."""
+    A `cp` manifest hands the backend the manifest's `supply_pattern`, which
+    the shards' control blocks are rebuilt through, sizes the worker pool it
+    asks for itself (`cp_klt.FLEET_PHYSICAL_CORES`), and takes the pool the
+    job's bound is stated from (`in_job_workers`, the measured
+    `cp_klt.MEASURED_IN_JOB_WORKERS` unless given); a `measure` manifest keeps
+    an explicit pool of `min(jobs, 2)`."""
     if name == "local":
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
@@ -222,12 +223,17 @@ def build(
         cp_spec = cp_mod.CpSpec.from_manifest(manifest)
         extra: dict = {"max_workers": min(max(1, int(jobs)), 2)}
         if cp_spec is not None:
+            # A `cp` point sizes its own pool (one worker per shard, capped at
+            # the fleet instance's physical cores); the measure pool is unused.
             extra = dict(
-                max_workers=None,
                 supply_pattern=manifest.get("supply_pattern"),
                 transients_per_shard=(
                     cp_klt.DEFAULT_TRANSIENTS_PER_SHARD if transients_per_shard is None
                     else int(transients_per_shard)
+                ),
+                in_job_workers=(
+                    cp_klt.MEASURED_IN_JOB_WORKERS if in_job_workers is None
+                    else int(in_job_workers)
                 ),
             )
         return cp_klt.CpBatchBackend(
