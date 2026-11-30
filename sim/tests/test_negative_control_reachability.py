@@ -80,14 +80,30 @@ class CommittedEvidenceTests(unittest.TestCase):
         verdicts = {p[6] for p in ncr.PROBES}
         self.assertEqual(verdicts, {"detected", "not_detected"})
 
-    def test_the_committed_campaign_still_reports_a_zero_yield_on_both_mappings(self):
-        for report in (ncr.NOMINAL_REPORT, ncr.CENSORED_REPORT):
+    def test_the_document_restates_each_committed_mappings_own_two_fields(self):
+        # The document's verdict is derived from these two fields of each
+        # mapping's report, so they are what the "two fields" table must carry
+        # -- whichever population the current record is.
+        text = OUTPUT.read_text()
+        for report, label in (
+            (ncr.NOMINAL_REPORT, "`errored` (primary)"),
+            (ncr.CENSORED_REPORT, "`failed_unmeasurable` (sensitivity check)"),
+        ):
             with self.subTest(report=report.name):
                 empirical = json.loads(report.read_text())["measurements"][0]["yield"][
                     "empirical"
                 ]
-                self.assertEqual(empirical["estimate"], 0.0)
-                self.assertEqual(empirical["confidence_interval"]["low"], 0.0)
+                ok, why = ncr.reachability(
+                    empirical["estimate"], empirical["confidence_interval"]["low"]
+                )
+                row = next(
+                    line for line in text.splitlines() if line.startswith(f"| {label}")
+                )
+                self.assertIn(f"| {empirical['estimate']:.6f} |", row)
+                self.assertIn(
+                    f"| {empirical['confidence_interval']['low']:.6f} |", row
+                )
+                self.assertIn(f"**{'reachable' if ok else 'unreachable'}**", row)
 
 
 class ReachabilityRuleTests(unittest.TestCase):

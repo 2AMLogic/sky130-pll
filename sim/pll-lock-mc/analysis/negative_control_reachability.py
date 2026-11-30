@@ -7,16 +7,26 @@ carries `verdict: "detected"`. Issue #195 was filed to build that control -- a
 seeded, deliberately degraded variant of the DUT, re-drawn through
 `sim/pll-lock-mc` -- and its own open question 3 asks, before any of that
 simulator time is spent, whether `klt yield` *could* report `detected` at all
-over a nominal population whose empirical yield is 0 %.
+over the nominal population as it stands.
 
-This script answers that question, and the answer is **no**.
+This script answers that question from the committed nominal report rather
+than asserting it, because the answer is a property of that population and
+changes with it:
+
+  * over the superseded record `20260924-222341-a9375a5` (no measurable draw
+    met row 9: empirical yield 0 %, interval [0, 0.7076]) the answer was **no**
+    -- the rule needs a control below a nominal that is already at the floor;
+  * over the current record `20260925-224917-3a2dd6e` (5 of 5 draws meet row 9:
+    empirical yield 100 %, interval [0.478176, 1]) it is **yes**: an
+    all-failing control of at least `min_control(5, 5)` = 6 draws separates
+    from it, which is the size `sim/pll-lock-mc-negative-control` draws.
 
 ## The rule
 
 `klt yield` decides the verdict with two comparisons and nothing else
-(`native/yield/src/estimate.rs:1193-1199` at upstream tag `v0.6.0`, commit
-`c622e8ad` -- the revision that built the reports committed under
-`yield-evidence/`, see that directory's README):
+(`native/yield/src/estimate.rs:1403-1404` at upstream tag `v0.8.0`, commit
+`c572046b` -- the revision `klt-yield-env.sh` builds, i.e. the one that built
+every `klt yield` output committed in this directory):
 
     let degradation_detected = empirical.estimate < nominal_empirical.estimate
         && empirical.confidence_interval.high < nominal_empirical.confidence_interval.low;
@@ -24,30 +34,30 @@ This script answers that question, and the answer is **no**.
 `empirical` there is the control's own Clopper-Pearson yield, `nominal_empirical`
 the nominal measurement's. Both are proportions of a draw count, so both the
 control's point estimate and the upper end of its interval are **>= 0 by
-construction** -- no sample set can produce a negative one.
-
-This campaign's committed report gives the nominal side as `estimate` = 0.0 with
-a 95 % interval of [0.0, 0.7076]: not one of the three measurable draws met
-ratified row 9's 1.0 % bound. Substituting those two zeros leaves
+construction** -- no sample set can produce a negative one. So a nominal whose
+estimate, or whose interval's lower bound, is 0.0 leaves
 
     (something >= 0) < 0   AND   (something >= 0) < 0
 
-which is unsatisfiable. **No negative control -- at any population size, at any
-degradation, however deliberate -- can be reported `detected` over a campaign
-whose empirical yield is zero.** A floor-bounded yield has nothing below it to
-degrade toward.
+which is unsatisfiable: **no negative control -- at any population size, at
+any degradation, however deliberate -- can be reported `detected` over a
+campaign whose empirical yield is zero.** A floor-bounded yield has nothing
+below it to degrade toward. A nominal that clears zero on both quantities is
+reachable instead, and what then decides the verdict is the control's size:
+its interval's upper bound has to come down below the nominal's lower bound.
 
 ## Why this is committed as evidence rather than asserted
 
 Reading the rule out of the tool's source is a claim about the tool, so this
-directory also commits six executed probes (`negative-control/probes/*.json`
+directory also commits eleven executed probes (`negative-control/probes/*.json`
 as inputs, `negative-control/reports/*.json` as `klt yield`'s own outputs over
 them). They are evidence about **`klt yield`**, not about the PLL: their
 populations are synthetic, and the only two sample values they use are 0.500 %
-(inside row 9's bound) and 2.169 % (outside it -- the campaign's own fitted
-mean, so even the synthetic failing draw is anchored to a committed figure).
-Probe 6 reports `detected`, which is what makes probes 1-5's `not_detected` a
-property of the populations under test rather than of a broken probe harness.
+(inside row 9's bound) and 2.169 % (outside it -- the superseded record's own
+fitted mean, the record the probe set was drawn against, so even the synthetic
+failing draw is anchored to a committed figure). Probe 6 reports `detected`,
+which is what makes probes 1-5's `not_detected` a property of the populations
+under test rather than of a broken probe harness.
 
 Reproduce them with `bash sim/pll-lock-mc/analysis/klt-yield-env.sh`, which
 builds the pinned extension and re-runs every committed `klt yield` output in
@@ -74,10 +84,10 @@ Two readings fall out that the probes alone do not give:
    is the diagonal `n_control = n_nominal`, not a population floor.
 2. **Guard 3's two conditions pull against each other.** The citation also needs
    `sample_size.verdict` = `sufficient`, and `required_n` is smallest at a
-   pass rate of 0 or 1 and largest in between. The campaign is sized today only
-   because *no* draw passes; the first draws that pass make it unsized, and the
-   cheapest way back is not part-way but all the way to a design that meets
-   row 9 on every draw. Probes 10 and 11 measure both sides of that.
+   pass rate of 0 or 1 and largest in between. The first draws that miss make
+   an all-passing campaign unsized, and the cheapest way back is not part-way
+   but all the way to a design that meets row 9 on every draw. Probes 10 and 11
+   measure both sides of that.
 
 Usage:
 
@@ -127,8 +137,9 @@ BOUND_PCT = 1.0
 #: A synthetic draw inside ratified row 9's bound. No draw of the real campaign
 #: is; this value exists only to give the probes a passing sample.
 PASSING = 0.500
-#: A synthetic draw outside the bound -- the campaign's own fitted mean, so the
-#: failing sample is anchored to a committed figure rather than invented.
+#: A synthetic draw outside the bound -- the superseded record's own fitted
+#: mean, the population the probe set was drawn against, so the failing sample
+#: is anchored to a committed figure rather than invented.
 FAILING = 2.169
 
 #: `klt yield` refuses a control with fewer than 2 draws ("it needs its own
@@ -500,7 +511,7 @@ def reachability(estimate: float, ci_low: float) -> tuple[bool, str]:
     if estimate <= 0.0 or ci_low <= 0.0:
         return False, "**unreachable** -- no control can be below both"
     return True, (
-        f"reachable -- a control needs a yield below {estimate:.6f} and an interval "
+        f"**reachable** -- a control needs a yield below {estimate:.6f} and an interval "
         f"upper bound below {ci_low:.6f}"
     )
 
@@ -771,10 +782,10 @@ def render(
     )
     a("")
     a(
-        "T1 item 6 requires a deterministic negative control, and "
-        "`signoff/run-signoff.sh`'s guard 3 will only accept a citation whose "
-        "`negative_control.verdict` is `detected`. #195 was filed to build that control as a "
-        "seeded, degraded variant of the DUT re-drawn through this campaign, and its own open "
+        "T1 item 6 requires a deterministic negative control, which `klt signoff` "
+        "grades `met` only when the cited report's `negative_control.verdict` is "
+        "`detected`. #195 was filed to build that control as a seeded, degraded "
+        "variant of the DUT re-drawn through this campaign, and its own open "
         "question 3 asks whether `detected` is reachable at all before that simulator time is "
         "spent. This document answers it."
     )
@@ -785,8 +796,9 @@ def render(
     a("")
     a(
         "`klt yield` decides the verdict with two comparisons and nothing else "
-        "(`native/yield/src/estimate.rs:1193-1199`, upstream tag `v0.6.0` / commit `c622e8ad` -- "
-        "the revision that built every `klt yield` output committed in this directory):"
+        "(`native/yield/src/estimate.rs:1403-1404`, upstream tag `v0.8.0` / commit `c572046b` -- "
+        "the revision `klt-yield-env.sh` builds, i.e. the one that built every `klt yield` "
+        "output committed in this directory):"
     )
     a("")
     a("```rust")
@@ -815,12 +827,24 @@ def render(
         f"{cen['estimate']:.6f} | {cen['confidence_interval']['low']:.6f} | {cen_verdict} |"
     )
     a("")
-    a(
-        "Both mappings put the nominal estimate and its interval's lower bound at zero: not one "
-        "of the draws that produced a measurement met ratified row 9's 1.0 % bound. Substituting "
-        "those zeros leaves `(something >= 0) < 0` on both sides of the `&&`, which no control "
-        "can satisfy."
-    )
+    nominal_passing = round(nom["estimate"] * campaign_measurable)
+    if ok:
+        a(
+            f"Both mappings put the nominal estimate at {nom['estimate']:.6f} and its "
+            f"interval's lower bound at {nom['confidence_interval']['low']:.6f}: "
+            f"{nominal_passing} of the {campaign_measurable} draws that produced a measurement met "
+            "ratified row 9's 1.0 % bound. An all-failing control is `detected` when its own "
+            "interval's upper bound falls below that lower bound, which is a statement about "
+            f"its size: the smallest is {min_control(nominal_passing, campaign_measurable, alpha)} "
+            "draws (the frontier below), and `sim/pll-lock-mc-negative-control` draws six."
+        )
+    else:
+        a(
+            "Both mappings put the nominal estimate and its interval's lower bound at zero: not one "
+            "of the draws that produced a measurement met ratified row 9's 1.0 % bound. Substituting "
+            "those zeros leaves `(something >= 0) < 0` on both sides of the `&&`, which no control "
+            "can satisfy."
+        )
     a("")
     a("## The probes")
     a("")
@@ -829,8 +853,9 @@ def render(
         "rather than asserted. Each row is an executed `klt yield` run whose input and output "
         "are both committed under `negative-control/`. The populations are **synthetic** -- "
         "these are evidence about `klt yield`, not about the PLL -- and use exactly two sample "
-        f"values: {PASSING:.3f} % (inside row 9's bound) and {FAILING:.3f} % (outside it, the "
-        "campaign's own fitted mean). Every control is the strongest degradation the schema can "
+        f"values: {PASSING:.3f} % (inside row 9's bound) and {FAILING:.3f} % (outside it -- the "
+        "superseded record's own fitted mean, the population the probe set was drawn against). "
+        "Every control is the strongest degradation the schema can "
         "express: every draw `failed_unmeasurable`, i.e. 0 passes out of N."
     )
     a("")
@@ -858,9 +883,11 @@ def render(
     a("Three things those rows establish that prose could not:")
     a("")
     a(
-        "1. **Probe 1**: the campaign as committed cannot produce `detected`, and the control it "
-        "is checked against is not a weak one -- it is 1000 draws, every one of them outside the "
-        "measurable regime. There is no stronger control to build."
+        "1. **Probe 1**: a nominal population in which no measurable draw passes -- the "
+        "superseded record's -- cannot produce `detected`, and the control it is checked "
+        "against is not a weak one: it is 1000 draws, every one of them outside the "
+        "measurable regime. There is no stronger control to build, so what that population "
+        "needed was not a control."
     )
     a(
         "2. **Probes 2 and 3**: neither widening the population to `required_n` = 183 nor "
@@ -896,50 +923,92 @@ def render(
     a("")
     a("## What this changes")
     a("")
-    a(
-        "Item 6's negative control is **not gated on simulator time**, and buying it first would "
-        "buy a control that cannot fire. It is gated on the nominal campaign having a yield whose "
-        "interval clears the control's -- which is to say on **the design meeting ratified row 9**, "
-        "a design precondition rather than a sampling or tooling one. What the two derived "
-        "sections above add is *how well* it has to do, and what that costs:"
-    )
-    a("")
-    a(
-        "- **The target is a pass rate, and it is ~100 %.** The cheapest campaign guard 3 would "
-        "accept is probe 10's: 183 measurable draws, every one meeting row 9, against a "
-        f"{MIN_CONTROL_DRAWS}-draw control -- roughly the ~400 h this directory has quoted all "
-        "along, but conditional on a pass rate nobody had stated. Stopping part-way is not a "
-        "partial saving, it is the expensive region: `required_n` peaks in the middle, so a "
-        "design meeting row 9 half the time costs ~50x the campaign of one that meets it "
-        "always. The design gap itself is **#202**, filed from this document because until "
-        "this derivation there was no target to file it against."
-    )
-    a(
-        "- **#195** (the degraded-design control) is cheaper than its own estimate said, and "
-        "still cannot be bought first. At the 5-draw nominal it was sized against it needs 6 "
-        "control draws rather than 5 (probe 7); against a nominal that is also *sized*, "
-        f"`klt yield`'s {MIN_CONTROL_DRAWS}-draw minimum is enough (probe 10). Either way it "
-        "buys nothing while row 9 is missed by every draw: the control is the cheap half of "
-        "this precondition, and the nominal is the whole cost."
-    )
-    a(
-        "- **The sized campaign** (~400 h for `required_n` = 183) does not unlock the control as "
-        "a side effect: probe 2 is exactly that campaign with row 9 still missed on every draw, "
-        "and it is `not_detected`. Worse, the `required_n` = 183 that figure rests on is the "
-        "*zero-failures* branch -- it is the size of a campaign that fails everywhere, and it "
-        "stops being the right size the moment the design starts passing."
-    )
-    a("")
-    a(
-        "The escape hatch `signoff/run-signoff.sh`'s guard 3 names -- an argued record of why "
-        "`not_detected` is honest for the limit it is checked against -- is therefore the *only* "
-        "outcome this campaign can currently reach, and this document is the argument it would "
-        "rest on. It is not enough on its own to cite item 6: guard 3 still requires a sized "
-        "population (`signoff/item6-preconditions.md` row 5), and `klt yield` still cannot be "
-        "reached from this repo's own pin (klayout-tools#2466), so no report *declaring* a "
-        "control can be produced under it. What this settles is the ordering question #195 asked, "
-        "and it settles it against spending the simulator time first."
-    )
+    need = min_control(nominal_passing, campaign_measurable, alpha) if ok else None
+    if ok:
+        a(
+            "Over this campaign the negative control is **gated on simulator time, and only on "
+            f"that**: {nominal_passing} of {campaign_measurable} measurable draws meet ratified row 9, "
+            f"so the nominal interval's lower bound ({nom['confidence_interval']['low']:.6f}) "
+            "clears zero and a control can be `detected` against it. What the two derived "
+            "sections above add is what that costs and where it stops being true:"
+        )
+        a("")
+        a(
+            f"- **The control has to be at least {need} draws, and every one of them has to "
+            "miss the bound and lock.** An all-failing control's interval upper bound falls "
+            f"with its size; at {need - 1} draws it is still above the nominal's lower bound "
+            f"(probe 4), at {need} it is below (probe 7). A draw that passes the bound lifts "
+            "the control's own yield, and a draw that never locks is censored out of its "
+            "denominator -- either takes it back below the size that separates. "
+            "`sim/pll-lock-mc-negative-control` is sized to exactly this arithmetic, and its "
+            "record is where it is checked rather than assumed."
+        )
+        a(
+            "- **The target is still a pass rate, and it is ~100 %.** A sized citation needs "
+            "`sample_size.verdict` = `sufficient`, and `required_n` peaks in the middle: a "
+            "design meeting row 9 half the time costs ~50x the campaign of one that meets it "
+            "always. The cheapest sized campaign guard 3 would accept is probe 10's: 183 "
+            f"measurable draws, every one meeting row 9, against a {MIN_CONTROL_DRAWS}-draw "
+            "control. Stopping part-way is not a partial saving, it is the expensive region."
+        )
+        a(
+            "- **The control is the cheap half of the precondition, and the nominal is the "
+            "whole cost.** Six control draws close the negative-control row on their own; "
+            f"widening the nominal from {campaign_measurable} measurable draws to the "
+            "`required_n` the pass rate dictates is the spend that sizes the estimate, and "
+            "every nominal draw that misses row 9 moves that target away."
+        )
+        a("")
+        a(
+            "The ordering question #195 asked is therefore settled the other way round from "
+            "the superseded record: over a nominal that meets row 9 on every draw, buying the "
+            "control first is the right spend, and the result it returns is a property of the "
+            "six draws (`negative_control.verdict` in "
+            f"`{NOMINAL_REPORT.relative_to(REPO)}`), not of this arithmetic."
+        )
+    else:
+        a(
+            "Item 6's negative control is **not gated on simulator time**, and buying it first would "
+            "buy a control that cannot fire. It is gated on the nominal campaign having a yield whose "
+            "interval clears the control's -- which is to say on **the design meeting ratified row 9**, "
+            "a design precondition rather than a sampling or tooling one. What the two derived "
+            "sections above add is *how well* it has to do, and what that costs:"
+        )
+        a("")
+        a(
+            "- **The target is a pass rate, and it is ~100 %.** The cheapest campaign guard 3 would "
+            "accept is probe 10's: 183 measurable draws, every one meeting row 9, against a "
+            f"{MIN_CONTROL_DRAWS}-draw control -- roughly the ~400 h this directory has quoted all "
+            "along, but conditional on a pass rate nobody had stated. Stopping part-way is not a "
+            "partial saving, it is the expensive region: `required_n` peaks in the middle, so a "
+            "design meeting row 9 half the time costs ~50x the campaign of one that meets it "
+            "always. The design gap itself is **#202**, filed from this document because until "
+            "this derivation there was no target to file it against."
+        )
+        a(
+            "- **#195** (the degraded-design control) is cheaper than its own estimate said, and "
+            "still cannot be bought first. At the 5-draw nominal it was sized against it needs 6 "
+            "control draws rather than 5 (probe 7); against a nominal that is also *sized*, "
+            f"`klt yield`'s {MIN_CONTROL_DRAWS}-draw minimum is enough (probe 10). Either way it "
+            "buys nothing while row 9 is missed by every draw: the control is the cheap half of "
+            "this precondition, and the nominal is the whole cost."
+        )
+        a(
+            "- **The sized campaign** (~400 h for `required_n` = 183) does not unlock the control as a "
+            "side effect: probe 2 is exactly that campaign with row 9 still missed on every draw, "
+            "and it is `not_detected`. Worse, the `required_n` = 183 that figure rests on is the "
+            "*zero-failures* branch -- it is the size of a campaign that fails everywhere, and it "
+            "stops being the right size the moment the design starts passing."
+        )
+        a("")
+        a(
+            "The escape hatch `signoff/run-signoff.sh`'s guard 3 names -- an argued record of why "
+            "`not_detected` is honest for the limit it is checked against -- is therefore the *only* "
+            "outcome this campaign can currently reach, and this document is the argument it would "
+            "rest on. It is not enough on its own to cite item 6: guard 3 still requires a sized "
+            "population (`signoff/item6-preconditions.md` row 5). What this settles is the ordering "
+            "question #195 asked, and it settles it against spending the simulator time first."
+        )
     a("")
     return "\n".join(lines)
 

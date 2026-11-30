@@ -328,8 +328,14 @@ def _verdicts(facts: dict) -> list[dict]:
             ),
             "closes": (
                 "already met -- both the drawn count and the measurable count are "
-                "recorded (they differ, and the difference is declared rather "
-                "than hidden)"
+                "recorded ("
+                + (
+                    "they agree here"
+                    if (facts["measurable_n"] or 0) + (facts["errored"] or 0)
+                    + (facts["failed_unmeasurable"] or 0) == facts["declared_trials"]
+                    else "they differ, and the difference is declared rather than hidden"
+                )
+                + ")"
             ),
         },
         {
@@ -378,8 +384,10 @@ def _verdicts(facts: dict) -> list[dict]:
                     f"`{REACHABILITY}` for the population sizes it takes -- or a "
                     "committed record arguing that `not_detected` is the honest "
                     "outcome, which `klt signoff` (>= 0.7.0) grades `unmet` / "
-                    "`negative_control_not_detected`. `klt yield` is not reachable from this repo's pin "
-                    "(klayout-tools#2466), so the re-run is gated on that too"
+                    "`negative_control_not_detected`. `klt yield` is not reachable from this repo's "
+                    "pinned wheel (klayout-tools#2466); "
+                    "`sim/pll-lock-mc/analysis/klt-yield-env.sh` builds it from the upstream "
+                    "tag for exactly that re-run"
                 )
             ),
         },
@@ -465,11 +473,19 @@ def _verdicts(facts: dict) -> list[dict]:
                 f"{facts['sample_size_n']} this one has -- but read that figure "
                 "with its branch attached, because it is not a fixed target. "
                 f"`klt yield` reports `required_n` = {facts['required_n']} here "
-                "from its exact zero-failures method, i.e. for a campaign in "
-                "which **no** draw passes; at an intermediate pass rate it "
-                "switches to a normal approximation whose `required_n` peaks in "
-                "the middle (1797 measurable draws at 9 of 183 passing, measured). "
-                "So this row and row 3 are jointly cheapest at the two ends and "
+                + (
+                    "from its exact interval at an observed pass rate of exactly 0 "
+                    f"or exactly 1 -- here {'every draw passes' if facts['nominal_yield_estimate'] == 1.0 else 'no draw passes'} -- whose halfwidth "
+                    "depends only on the draw count; at an intermediate pass rate "
+                    "it switches to a normal approximation whose `required_n` peaks "
+                    "in the middle (1797 measurable draws at 9 of 183 passing, "
+                    "measured). "
+                    if (facts["nominal_yield_estimate"] or 0.0) in (0.0, 1.0)
+                    else "from the normal approximation at this pass rate, where "
+                    "`required_n` scales with p(1-p) and peaks in the middle "
+                    "(1797 measurable draws at 9 of 183 passing, measured). "
+                )
+                + "So this row and row 3 are jointly cheapest at the two ends and "
                 f"dearest in between -- see `{REACHABILITY}` for the derivation and "
                 "`sim/pll-lock-mc/analysis/README.md` § \"The sample-size "
                 "question, answered\" for why that spend is not yet the right one"

@@ -1,23 +1,25 @@
 # `sim/pll-lock-mc/analysis/` — the Monte Carlo record, graded and floor-corrected
 
-Three derived readings live here: the superseded record's **grading** by
+Three derived readings live here: the **current** record's **grading** by
 `klt yield` (yield, confidence interval, Cpk, sample-size verdict — the
-sections from "Reproducing" down), the current record's **restatement against
-the measurement-resolution floor** `sim/jitter-floor` measures at that
-record's own dump grid (issues #178, #636 — see "The measurement floor,
-quantified"), and the **reachability of item 6's negative control** over the
-superseded population (issue #182 — see "Can a negative control fire here at
-all?"). None of them simulates; all three only restate committed artifacts.
+sections from "Reproducing" down; re-derived against
+`20260925-224917-3a2dd6e.md` by #215 after every document here had described
+its superseded predecessor), that record's **restatement against the
+measurement-resolution floor** `sim/jitter-floor` measures at the record's own
+dump grid (issues #178, #636 — see "The measurement floor, quantified"), and
+the **reachability of item 6's negative control** over the current population
+(issue #182 — see "Can a negative control fire here at all?"). None of them
+simulates; all three only restate committed artifacts.
 
 
-`sim/pll-lock-mc/records/20260924-222341-a9375a5.md` is this repo's first Monte
-Carlo record for **ratified** spec row 9 (period jitter ≤ 1.0 % of the output
-period, RMS, at `CLK` in lock — `DR-006`), later superseded by
-`20260925-224917-3a2dd6e.md` (issue #202: the same five seeds under
-`.options reltol=1e-4` and a 20 ps dump grid, 5/5 draws locking and meeting
-row 9 at 0.554–0.717 % RMS). The first record states its per-trial result; it
-does not state a *yield*, a confidence interval, a Cpk, or whether five draws
-are enough draws to say anything at all.
+`sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md` is this repo's current
+Monte Carlo record for **ratified** spec row 9 (period jitter ≤ 1.0 % of the
+output period, RMS, at `CLK` in lock — `DR-006`): the same five seeds as the
+superseded `20260924-222341-a9375a5.md`, re-run under `.options reltol=1e-4`
+and a 20 ps dump grid (issue #202), 5/5 draws locking and meeting row 9 at
+0.554–0.717 % RMS. The record states its per-trial result; it does not state a
+*yield*, a confidence interval, a Cpk, or whether five draws are enough draws
+to say anything at all.
 
 This directory answers those four questions with `klt yield`, the verb
 `klayout-tools`' own T1 checklist names as the machine-checkable evidence for
@@ -30,7 +32,7 @@ manifest does not already carry.**
 | File | What it is |
 | --- | --- |
 | `yield_evidence.py` | Reads the record's per-trial table + `../testbench/tb.json` and writes the two input documents below. `--check` re-derives them and fails on any drift, per `sim/README.md`'s rule for this directory. |
-| `yield-evidence/mc-samples.json` | The `klt yield` sample-set document (generated). |
+| `yield-evidence/mc-samples.json` | The `klt yield` sample-set document (generated). `yield_evidence.py --negative-control <record>` adds the per-measurement `negative_control` block from `sim/pll-lock-mc-negative-control`'s record; no control record exists yet (#215), so the block is absent. |
 | `yield-evidence/mc-samples-censored-as-failures.json` | The same draw under the alternative mapping of the two no-lock trials (generated) — see "The two no-lock draws" below. |
 | `yield-evidence/spec-limits.json` | Row 9's ratified bound as a spec-limits file (generated). |
 | `yield-evidence/klt-yield-report.json` / `.txt` | `klt yield`'s report over `mc-samples.json` — **the artifact this directory exists to produce**. |
@@ -40,17 +42,19 @@ manifest does not already carry.**
 | `negative_control_reachability.py` | Reads the two committed reports above plus the committed probe reports, and derives whether `klt yield` can report a negative control `detected` over this campaign **at all** — and, for the populations nobody has run, which ones would. Same `--check` contract; the derived half additionally re-derives every committed probe's interval bounds, verdict and sample-size state and refuses to render if any disagrees with the tool. |
 | `negative-control/probes/*.json` | Eleven synthetic `klt yield` sample-set documents (generated) that probe the tool's negative-control detection rule — evidence about `klt yield`, not about the PLL. |
 | `negative-control/reports/*.json` | `klt yield`'s own outputs over those probes. Committed so the rule is checkable rather than quoted. |
-| `negative-control/reachability.md` | The reachability verdict (generated) — **the artifact that says item 6's negative control is gated on the design rather than on simulator time, and prices what closing it costs.** See "Can a negative control fire here at all?" below. |
+| `negative-control/reachability.md` | The reachability verdict (generated) — **the artifact that says whether item 6's negative control is reachable over the current population, and prices what closing it costs.** Over the superseded record it was gated on the design; over the current one it is reachable at a six-draw control. See "Can a negative control fire here at all?" below. |
 | `klt-yield-env.sh` | Builds `klt_yield_native` in a throwaway virtualenv from the upstream tag that published the pinned wheel, then regenerates and diffs **every** `klt yield` output in this directory. The reproduction recipe for artifacts this repo's own pin cannot produce. |
 
 ## Reproducing
 
 ```sh
-# 1. the two input documents, from the record
+# 1. the two input documents, from the current record (add
+#    --negative-control sim/pll-lock-mc-negative-control/records/<id>.md once
+#    the control's campaign has a record, #215)
 python3 sim/pll-lock-mc/analysis/yield_evidence.py \
-    sim/pll-lock-mc/records/20260924-222341-a9375a5.md --check   # verify
+    sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md --check   # verify
 python3 sim/pll-lock-mc/analysis/yield_evidence.py \
-    sim/pll-lock-mc/records/20260924-222341-a9375a5.md --write   # re-derive
+    sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md --write   # re-derive
 
 # 2. every klt yield output in this directory, from a build of the pinned
 #    extension -- verifies the committed ones reproduce byte for byte
@@ -133,13 +137,17 @@ identity is recorded here instead.
 
 **That build is now a script, and the reports are now shown to reproduce from
 it** (issue #182). `klt-yield-env.sh` performs exactly the sequence above —
-`git clone --branch v0.6.0`, assert the tag still resolves to `c622e8ad`, the
-pinned wheel into a throwaway virtualenv, `maturin develop --release` into that
-same virtualenv — and then regenerates every `klt yield` output in this
-directory and diffs it against the committed one. Run on this tree, all ten
-committed outputs (the four `yield-evidence/` reports and the six
-`negative-control/reports/` probes) reproduce **byte for byte**. Nothing it
-creates is committed and it never touches the host's tools.
+`git clone --branch v0.8.0` (the tag that published the current pin, commit
+`c572046b`), the pinned wheel into a throwaway virtualenv, `maturin develop
+--release` into that same virtualenv — and then regenerates every `klt yield`
+output in this directory and diffs it against the committed one. The pin bump
+to 0.8.0 in #382 moved the script without re-running it, so the committed
+outputs had stayed at the 0.6.0 shape (they lacked the `censored` /
+`inconclusive` counts 0.8.0 adds) and the verify mode reported drift; #215
+regenerated them from the tag, and every committed output — the four
+`yield-evidence/` reports and the eleven `negative-control/reports/` probes —
+now reproduces **byte for byte** from it. Nothing the script creates is
+committed and it never touches the host's tools.
 
 That does not close klayout-tools#2466, and this section still stands as
 written: the extension remains unreachable from a plain `pip install` of the
@@ -171,7 +179,14 @@ Filed upstream per `CLAUDE.md`'s friction protocol, described generically:
 
 ## The two no-lock draws
 
-Three of the five draws locked and carry a period-jitter figure; two never
+**The current record has none**: all five draws lock and carry a figure, so
+the two committed documents differ today only in the `censored_draw_mapping`
+label of their provenance and grade identically — the sensitivity mapping
+below has nothing to remap. The question is kept because the superseded record
+put it on the table and a future draw can put it there again.
+
+In `20260924-222341-a9375a5.md`, three of the five draws locked and carry a
+period-jitter figure; two never
 locked inside the 50 µs window and therefore carry none, because row 9 is a
 *post-lock* quantity. The record is explicit that such a trial "contributes no
 period-jitter figure … it is not charged as a jitter failure, because a design
@@ -190,29 +205,37 @@ So both readings are published:
 
 | Mapping | Empirical yield | `yield.empirical.n` | 95 % CI | `sample_size.verdict` |
 | --- | --- | --- | --- | --- |
-| `errored: 2` (**primary** — matches the record's own treatment) | 0.000000 | 3 | [0, 0.7076] | `insufficient` (`required_n` 183) |
-| `failed_unmeasurable: 2` (sensitivity check) | 0.000000 | 5 | [0, 0.5218] | `insufficient` (`required_n` 183) |
+| current record — `errored: 0` (**primary**) and `failed_unmeasurable: 0` (sensitivity check), identical | 1.000000 | 5 | [0.478176, 1] | `insufficient` (`required_n` 183) |
+| superseded record — `errored: 2` (**primary** — matches the record's own treatment) | 0.000000 | 3 | [0, 0.7076] | `insufficient` (`required_n` 183) |
+| superseded record — `failed_unmeasurable: 2` (sensitivity check) | 0.000000 | 5 | [0, 0.5218] | `insufficient` (`required_n` 183) |
 
-The mapping moves the sample size and the interval width. It does not move the
-verdict: **no draw in this campaign met row 9 under either reading**, and the
-distribution fit (`mean` 2.169 %, `stddev` 0.794 %, `cpk` −0.491,
-`sigma_to_spec` −1.473, limiting side `upper`) is identical, since both
-mappings exclude valueless draws from the fit.
+Over the superseded record the mapping moved the sample size and the interval
+width; it did not move the verdict — **no draw in that campaign met row 9
+under either reading** — and the distribution fit (`mean` 2.169 %, `stddev`
+0.794 %, `cpk` −0.491, `sigma_to_spec` −1.473, limiting side `upper`) was
+identical, since both mappings exclude valueless draws from the fit. Over the
+current record the fit is `mean` 0.6346 %, `stddev` 0.0626 %, `cpk` 1.946
+[0.566, 3.326], `sigma_to_spec` 5.838, limiting side `upper`.
 
 ## The sample-size question, answered
 
 `klt yield`'s own verdict is **`insufficient`**, and this directory records that
 rather than presenting a five-draw campaign as a sized yield estimate:
 
-- `n` = 3 numeric samples (5 draws, 2 censored).
-- `observed_ci_halfwidth` = **±0.354** in absolute yield, against the requested
+- `n` = 5 numeric samples (5 draws, 0 censored), every one inside the bound.
+- `yield.empirical` = **1.000000**, interval **[0.478176, 1]** — and the tool's
+  own warning goes with it: no sample fell outside the limits, so the estimate
+  is bounded only from below ("at least 47.8 % at 95 % confidence, N = 5" is
+  the honest statement, not "100 % yield").
+- `observed_ci_halfwidth` = **±0.261** in absolute yield, against the requested
   `target_ci_halfwidth` of ±0.01.
 - `required_n` = **183** samples for that precision at the observed pass rate.
-  Read that figure with its branch attached: `method` is
-  `clopper-pearson-zero-failures`, so 183 is the size of a campaign in which
-  **no** draw passes. It stops being the right number the moment one does — see
-  "How well the design has to do, and what that costs" below, where the same
-  183-draw campaign at 9 passing draws reports `required_n` = 1797.
+  Read that figure with its branch attached: `method` is the exact interval
+  `klt yield` uses at an observed pass rate of exactly 0 or exactly 1 — here
+  every draw passes — so 183 is the size of a campaign at *either* end. It
+  stops being the right number the moment one draw misses: see "How well the
+  design has to do, and what that costs" below, where the same 183-draw
+  campaign at 9 passing draws reports `required_n` = 1797.
 - `required_n_for_target` = `null` — no `target_yield` is declared, and none can
   be: row 9 states a jitter bound, `DR-006` states no yield target, and
   inventing one here would be a spec change without a decision record
@@ -220,60 +243,57 @@ rather than presenting a five-draw campaign as a sized yield estimate:
   measurement that "can never fail".
 
 **The campaign was not widened, and that is a cost decision stated rather than
-hidden.** 183 *measurable* samples at this campaign's observed 3-of-5 lock rate
-is ≈ 305 draws; at the ~1 h 20 m per trial the record's own execution notes
-give, that is ≈ 400 h of simulator time — real money on whatever runs it, and
-~60× the ≈ 6.7 h the five draws already recorded cost. Three reasons it is not
-the next thing to spend it on:
+hidden.** 183 *measurable* samples at this campaign's observed 5-of-5 lock rate
+is 183 draws. What a draw costs is a measured number on the fleet now, and it
+is larger than the warm-start smoke's 83 s/µs suggested: six 50 µs cold-start
+decks of this DUT at this sampling point, each on its own physical core of an
+`m7i.4xlarge`, did not finish inside the fleet's longest whole-job ceiling
+(7200 s, job `klt-sim-5849d2befba1`, #215), so a draw is more than two hours of
+one engine and 183 of them are more than two weeks — real money on whatever
+runs it. Three reasons it is not the next thing to spend it on:
 
-1. **It would sharpen an interval, not change a verdict.** The point estimate is
-   already 0 % with a *negative* Cpk: the fitted mean (2.169 %) sits outside the
-   1.0 % bound by 1.47 sample standard deviations, so the question 183 samples
-   answers is "how far below the bound is the yield", not "is the row met".
-2. **The binding uncertainty is not sampling noise.** Each sample carries the
-   200 ps dump-grid resolution floor the record states, against a 40 ps budget
-   — and, as `sim/integrator-floor` later measured (#202), the integrator's own
-   error at ngspice's default tolerances, 1.543 % for a DUT with no jitter at
-   all. Neither floor is unquantified: restating these figures against both
-   removed together in quadrature (see "The measurement floor, quantified"
-   below, the superseded record's paragraph) leaves one of the three draws
-   still missing and that one not under the most pessimistic floor arithmetic —
-   so at these settings the miss is the measurement's before it is the
-   design's, which is why the campaign was re-run at `reltol=1e-4` and a 20 ps
-   grid. What that restatement still leaves open is not sampling noise either:
-   the floor a *jittering* signal carries, which the null control cannot reach
-   and `sim/jitter-calibration` has measured directly (#185, see below), and
-   which draw sits at which end of the floor family (#186). Buying 300 more
-   draws sharpens none of those.
-3. **A sized campaign also needs a negative control**, and — measured since,
-   see "Can a negative control fire here at all?" below — **sizing does not
-   supply one**. Probe `p2` of `negative-control/` is precisely this campaign
-   widened to 183 measurable draws with row 9 still missed on every one, checked
-   against the strongest control `klt yield`'s schema can express, and it still
-   reports `not_detected`. Widening therefore buys 305 draws of a campaign that
-   still could not close item 6, and it does not get closer to closing it either.
+1. **It would sharpen an interval, not change a verdict.** The point estimate
+   is 100 % with a *positive* Cpk of 1.946: the fitted mean (0.635 %) sits
+   inside the 1.0 % bound by 5.8 sample standard deviations. The question 183
+   samples answers is "how far above the bound is the yield", not "is the row
+   met" — and the tool's own lower bound already says at least 47.8 %.
+2. **The binding uncertainty is not sampling noise.** The superseded record's
+   three misses were the measurement's, not the design's — the 200 ps dump-grid
+   floor and the integrator's own error at ngspice's default tolerances
+   (`sim/integrator-floor`, #202) — which is why the campaign was re-run at
+   `reltol=1e-4` and a 20 ps grid and every draw came in under the bound. At
+   the current settings the floor is small and quantified (see "The measurement
+   floor, quantified" below: the 20 ps null-control floor and the integrator's
+   0.005 % share), but it is not zero, and which draw sits at which end of the
+   floor family (#186) is still not sampled. Buying 178 more draws sharpens
+   none of that.
+3. **A sized campaign also needs a negative control, and sizing does not supply
+   one** — measured, see "Can a negative control fire here at all?" below.
+   Probe `p2` is the superseded campaign widened to 183 measurable draws with
+   row 9 still missed on every one, against the strongest control `klt yield`'s
+   schema can express, and it is still `not_detected`. Over the current
+   population the control *is* reachable, at six draws (`p7`) — so the order is
+   the other way round now: the control is the cheap half to buy first, and
+   widening the nominal is what sizes the estimate afterwards.
 
 **A campaign that long also has to survive the session that starts it**, which
-is a harness property rather than a statistical one. It is not a fleet
-question: `sim/run_corners.py` stages a campaign's working files — the
-checkpoint included — outside the checkout whenever that checkout is a
-removable worktree, so a reap costs the trials still in flight instead of the
-whole run, and `--resume <record-id>` finishes it from any checkout (#212,
-`sim/harness/README.md` → "Staging a campaign's work outside the checkout").
-This harness has no batch execution backend: `--executor` offers `local` and
-`remote`, and a 400 h campaign run here is a long series of resumable local or
-Spot-fleet segments, not a batch submission.
+is a harness property rather than a statistical one. `sim/run_corners.py`
+stages a campaign's working files — the checkpoint included — outside the
+checkout whenever that checkout is a removable worktree, so a reap costs the
+trials still in flight instead of the whole run, and `--resume <record-id>`
+finishes it from any checkout (#212, `sim/harness/README.md` → "Staging a
+campaign's work outside the checkout"). On the executor side the route is the
+`klt sim` deck-list fleet job (`--executor batch`, one deck per trial), and
+its whole-job ceiling is what a 50 µs draw currently overruns (#629).
 
-The condition under which widening *is* the right call is now sharper than
-"once #178 has put a number on the resolution floor" — #178 has, and the floor
-does not explain the miss. What is left is the design work on row 9 (**#202**),
-and the threshold it has to clear is now a number rather than a direction:
-widening pays once the design meets row 9 on essentially every draw, which is
-both when a 183-draw campaign is sized again and when a negative control can
-fire. Anywhere in between costs more, not less — the derivation is in "How well
-the design has to do, and what that costs" below. Until then the honest
-statement is the one the committed report makes — 0 % yield over 3 measurable
-draws of 5, interval [0, 0.71], sample size insufficient.
+The condition under which widening *is* the right call is the one the superseded
+record could not meet and the current one does: the design meeting row 9 on
+every draw, which is both when a 183-draw campaign is sized again and when a
+negative control can fire. Anywhere in between costs more, not less — the
+derivation is in "How well the design has to do, and what that costs" below.
+The honest statement is the one the committed report makes — every one of 5
+measurable draws inside the bound, yield at least 47.8 % at 95 % confidence,
+sample size insufficient.
 
 ## The measurement floor, quantified
 
@@ -413,8 +433,15 @@ above, and the citation decision below is unchanged.
 row is `unmet`", case 4b): neither `sim/jitter-floor` nor
 `sim/jitter-calibration` is item 6's control, because neither degrades the
 *design*. The control item 6 still lacks is a seeded, deliberately degraded
-variant of the DUT re-drawn through this campaign, filed as **#195** — and the
-next section is the reason #195 should not be run yet.
+variant of the DUT re-drawn through this campaign, filed as **#195** and
+committed as `sim/pll-lock-mc-negative-control/` (#216): `design/loop-filter`'s
+`C1` at a twelfth of its drawn area, sized by measurement to miss row 9 on
+every draw while still locking. Over the superseded record it could not fire
+and the next section was the reason not to run it; over the current record it
+can, and what it waits on now is not arithmetic but simulator time — a 50 µs
+cold-start draw of this DUT overruns the batch fleet's longest whole-job
+ceiling (#215, #629), so the campaign has no record yet and the reports here
+still carry the warning above.
 
 ## Can a negative control fire here at all?
 
@@ -423,27 +450,39 @@ to produce, and it answers a question that was assumed rather than checked for
 as long as item 6's negative control has been outstanding: **could `klt yield`
 report a control `detected` over this population, if one existed?**
 
-It cannot. `klt yield` decides that verdict with two comparisons and nothing
+The answer is a property of the nominal population, and it has flipped with
+the record. `klt yield` decides that verdict with two comparisons and nothing
 else — the control's own empirical yield strictly below the nominal's, *and* the
 control's interval upper bound strictly below the nominal's interval lower bound
-(`native/yield/src/estimate.rs:1193-1199` at tag `v0.6.0`, the revision that
-built every report here). This campaign's committed report puts the nominal
-estimate at **0.0** and its interval's lower bound at **0.0**, under both
-censored-draw mappings. A control's own estimate and interval upper bound are
-proportions of a draw count, so neither can be negative: both conjuncts are
-unsatisfiable. **No negative control — at any population size, at any
-degradation — can be `detected` over a campaign whose empirical yield is zero.**
-A floor-bounded yield has nothing below it to degrade toward.
+(`native/yield/src/estimate.rs:1403-1404` at tag `v0.8.0`, the revision that
+built every report here). A control's own estimate and interval upper bound are
+proportions of a draw count, so neither can be negative. Over the superseded
+record the committed report put the nominal estimate at **0.0** and its
+interval's lower bound at **0.0**, and both conjuncts were unsatisfiable: no
+control, at any size or degradation, could be `detected` over a campaign whose
+empirical yield is zero — a floor-bounded yield has nothing below it to degrade
+toward. Over the current record the nominal estimate is **1.0** and its
+interval's lower bound **0.478176** (5 of 5 draws inside the bound), so an
+all-failing control is `detected` once its own interval's upper bound falls
+below that — which a control's size alone decides: **6 draws** (`reachability.md`
+derives it, and its verdict line now reads **REACHABLE** over this campaign).
 
 Eleven executed `klt yield` probes are committed under `negative-control/` so
 that is checkable rather than quoted, with the strongest control the schema can
 express (every draw `failed_unmeasurable`) on the other side. The three that
 matter for what to spend next:
 
-- **This campaign as committed, against a 1000-draw control**: `not_detected`.
-- **This campaign widened to `required_n` = 183, still missing row 9 on every
-  draw**: `not_detected`. The ≈ 400 h does not unlock the negative-control
+- **The superseded population as committed (0 of 3 passing), against a
+  1000-draw control**: `not_detected` — what a design missing row 9 on every
+  draw could not fix with a control.
+- **That population widened to `required_n` = 183, still missing row 9 on
+  every draw**: `not_detected`. Sizing did not unlock the negative-control
   precondition as a side effect.
+- **The current population's pairing — a 5-of-5 nominal against a 6-draw
+  control** (`p7`): **`detected`**. It is the control `sim/pll-lock-mc-negative-control/`
+  is sized to draw; the same nominal against a 5-draw control (`p4`) is
+  `not_detected`, so one censored or passing control draw is all it takes to
+  lose the verdict.
 - **183 measurable draws in which *every* one meets row 9, against a 2-draw
   control**: `detected` — and `sample_size.verdict` `sufficient`. It is the only
   committed population that is both sized and `detected`, i.e. the cheapest
@@ -469,29 +508,34 @@ readings come out of it that the probes alone did not give:
    `detected` against a **6**-draw one. The control is the cheap half of this
    precondition; against a nominal that is also *sized*, `klt yield`'s own
    2-draw minimum is enough. **#195** is therefore smaller than its own estimate
-   assumed — and still not buyable first, because it buys nothing while row 9 is
-   missed on every draw.
+   assumed, and over the current record it is buyable first — it is the cheap
+   half of the precondition, waiting only on simulator time.
 2. **Guard 3's two conditions pull against each other.** `required_n` uses an
    exact zero-failures interval at a pass rate of exactly 0 or exactly 1 and a
-   normal approximation in between, so it *peaks in the middle*. This campaign is
-   "sized" at 183 today only because **no** draw passes; the first draws that
-   pass make it unsized (`required_n` 209 at 182 of 183, 1797 at 9 of 183).
+   normal approximation in between, so it *peaks in the middle*. The superseded
+   campaign's `required_n` was 183 only because **no** draw passed, and the
+   current one's is 183 only because **every** draw passes; the first draw that
+   misses moves it (`required_n` 209 at 182 of 183, 1797 at 9 of 183).
 3. **So the target is a pass rate, and it is essentially 100 %.** The cheapest
    citable campaign is 183 measurable draws with every one meeting row 9, plus a
-   2-draw control: ≈ 307 drawn trials, ≈ 409 h — roughly the ≈ 400 h quoted
-   above, but conditional on a pass rate nobody had stated. A design meeting
-   row 9 half the time costs ≈ 21,000 h, about 50× as much. **Part-way is the
-   expensive place to stop.**
+   2-draw control: at the superseded record's 3-of-5 lock rate that was ≈ 307
+   drawn trials (≈ 409 h at its per-trial figure); at the current 5-of-5 rate it
+   is 185 — but the per-draw cost is now measured, not extrapolated, and a 50 µs
+   draw is more than two engine-hours (#215). A design meeting row 9 half the
+   time costs ≈ 50× as many draws. **Part-way is the expensive place to stop.**
 
-**What this changes:** item 6's negative control is not gated on simulator time.
-It is gated on the nominal campaign having a yield interval that clears the
-control's, which is to say on **the design meeting ratified row 9 on
-essentially every draw** — a design precondition, not a sampling or tooling one.
-That design gap is **#202**, filed against the table above because until it was
-derived there was no target to file it against. `#195` should be sized against
-`negative-control/reachability.md` before any of its time is bought, and
-`signoff/item6-preconditions.md` row 3 says so from the report's own fields
-rather than in prose here.
+**What this changes:** over the superseded record, item 6's negative control was
+not gated on simulator time but on **the design meeting ratified row 9 on
+essentially every draw** — a design precondition, filed as **#202** against the
+table above because until it was derived there was no target to file it
+against. #202 closed that gap: the current record meets row 9 on every draw, so
+over it the control *is* gated on simulator time, and only on that. #195's
+control was sized against `negative-control/reachability.md` before any of its
+time was bought (six draws, `C1` at area/12, measured to miss the bound while
+still locking), and what it waits on now is a fleet ceiling a 50 µs cold-start
+draw fits inside (#215, #629). `signoff/item6-preconditions.md` row 3 reads the
+same two fields from the report and says so from them rather than in prose
+here.
 
 ## Why `signoff/block-manifest.json` does not cite this report
 
@@ -501,8 +545,9 @@ Under the pre-0.7.0 grader (`klt` 0.6.0) it would have turned T1 item 6 green:
 `target_yield` produces — while consulting neither `sample_size.verdict` nor
 the missing-negative-control warning (klayout-tools#2467). That citation would
 have rendered `met` on a campaign whose own artifact says its yield estimate is
-unsized, whose measured yield is 0 %, and which has no self-check demonstrating
-the statistics can detect a bad design.
+unsized (0 % over the superseded record; bounded only from below over the
+current one) and which has no self-check demonstrating the statistics can
+detect a bad design.
 
 **That is no longer the whole story (issue #200).** The grader is now `klt`
 0.7.0, which carries the #2467 fix. Measured on the release over this report,
@@ -538,21 +583,22 @@ Measured on the 0.7.0 release rather than assumed:
 `signoff/tests/test_yield_citation_guard.py` renders disposable copies of this
 report through the real grader and asserts each status and reason.
 
-What that leaves as the remaining work on item 6 has **changed**, and not in the
-direction this section used to point. It named two things: a known-bad control
-and a sized population. Both are still outstanding, and neither is a re-reading
-of this report — but "Can a negative control fire here at all?" above shows that
-*buying either one first would not close the item*. The control's `detected`
-verdict is unreachable over a campaign whose empirical yield is zero, and
-sizing the population does not lift it. The first thing item 6 now needs is
-design work on ratified row 9 (**#202**) — and the bar is not "enough draws",
-it is **essentially every draw**: the cheapest population that is both sized and
-`detected` is 183 measurable draws with none of them missing the 1.0 % bound
-(≈ 409 h, plus a 2-draw control), while a campaign passing half the time costs
-≈ 50× that. After that the control (#195) and the sized campaign are worth their
-simulator time, and are cheaper than previously estimated. `klt yield`'s own
-unreachability from this repo's pin (klayout-tools#2466) gates the re-run on top
-of all of that.
+What that leaves as the remaining work on item 6 has **changed twice**. It
+names two things: a known-bad control and a sized population. The first thing
+item 6 needed was design work on ratified row 9 (**#202**) — the bar was not
+"enough draws" but **essentially every draw**, because the control's `detected`
+verdict is unreachable over a campaign whose empirical yield is zero — and that
+is done: the current record meets row 9 on all five draws, the control is
+reachable at six, and `sim/pll-lock-mc-negative-control/` is committed and
+sized to that arithmetic. What the control waits on is the second thing's
+shadow, simulator time: a 50 µs cold-start draw of this DUT overruns the batch
+fleet's longest whole-job ceiling (#215, #629), so the control's campaign has
+no record and the report above still declares no control. After that the sized
+campaign is 183 measurable draws with none of them missing the 1.0 % bound, at
+more than two engine-hours a draw as measured — cheaper than previously
+estimated in draws, dearer in hours. `klt yield`'s own unreachability from this
+repo's pin (klayout-tools#2466) no longer gates the re-run: the reports here
+reproduce from `klt-yield-env.sh`.
 
 ## Provenance
 
