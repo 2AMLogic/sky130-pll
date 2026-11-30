@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "7152b2d521a4c6d6cda2ed8a3991ddee1214ca4175742bf0f33ecb9a04603881",
+      "size": 892,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.9.3.dev6113+g1354606f2ca0",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "08e2019bd0e2c99b5fd97b0c1cab4a0fbc05a1de"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/71/7152b2d521a4c6d6cda2ed8a3991ddee1214ca4175742bf0f33ecb9a04603881",
+      "name": "sim/jitter-floor/corners/20261130-104046-08e2019/tb_jitter_floor.spice"
+    },
+    {
+      "sha256": "39ab645a8befe46919b0c27d3e8875b9083ab0b1aab52adca306e32511a3ccbb",
+      "size": 726,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.9.3.dev6113+g1354606f2ca0",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "08e2019bd0e2c99b5fd97b0c1cab4a0fbc05a1de"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/39/39ab645a8befe46919b0c27d3e8875b9083ab0b1aab52adca306e32511a3ccbb",
+      "name": "sim/jitter-floor/corners/20261130-104046-08e2019/tt_27c_1.80v.log"
+    },
+    {
+      "sha256": "9a4f0fd44a79daabb42ccea1d0f2d3b5b27537ab7ea6bb08d71a5e7e1baa2876",
+      "size": 1095,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.9.3.dev6113+g1354606f2ca0",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "08e2019bd0e2c99b5fd97b0c1cab4a0fbc05a1de"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/9a/9a4f0fd44a79daabb42ccea1d0f2d3b5b27537ab7ea6bb08d71a5e7e1baa2876",
+      "name": "sim/jitter-floor/corners/20261130-104046-08e2019/tt_27c_1.80v.spice"
+    },
+    {
+      "sha256": "7152b2d521a4c6d6cda2ed8a3991ddee1214ca4175742bf0f33ecb9a04603881",
+      "size": 892,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.9.3.dev6113+g1354606f2ca0",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "08e2019bd0e2c99b5fd97b0c1cab4a0fbc05a1de"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/71/7152b2d521a4c6d6cda2ed8a3991ddee1214ca4175742bf0f33ecb9a04603881",
+      "name": "sim/jitter-floor/netlist-snapshots/20261130-104046-08e2019.spice"
+    }
+  ]
+}
