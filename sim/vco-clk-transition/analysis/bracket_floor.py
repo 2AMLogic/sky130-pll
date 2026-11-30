@@ -77,6 +77,14 @@ from analysis_common import (  # noqa: E402
 
 TRANSITION_EXPERIMENT = REPO_ROOT / "sim" / "vco-clk-transition"
 FLOOR_EXPERIMENT = REPO_ROOT / "sim" / "jitter-floor"
+#: The dump grid of the A3/B/C family this bracket reads: the 200 ps grid the
+#: Monte Carlo record it was written against (20260924-222341-a9375a5) ran
+#: on. `sim/jitter-floor` holds one family per grid a Monte Carlo record was
+#: minted at (issue #636 added the current record's 20 ps family), and the
+#: edge/step ratio this script locates the design's transition time at is a
+#: ratio to a *named* grid -- so the grid is named, never taken from whichever
+#: record happens to sort first.
+FAMILY_STEP_S = spice_literal("200p")
 OUTPUT = Path(__file__).resolve().parent / "bracket.md"
 
 _TRANSITION_DETAIL_RE = re.compile(
@@ -413,7 +421,7 @@ def main(argv: list | None = None) -> int:
         experiment = Path(args.experiment)
         floor_experiment = Path(args.floor_experiment)
         transition = parse_transition_record(experiment)
-        floors = parse_floor_records(floor_experiment)
+        floors = parse_floor_records(floor_experiment, step_s=FAMILY_STEP_S)
         # This campaign's OWN dump grid is deliberately much finer than the
         # floor family's 200 ps grid -- it exists to measure the transition
         # time itself, not to be read against it -- so the ratio this script

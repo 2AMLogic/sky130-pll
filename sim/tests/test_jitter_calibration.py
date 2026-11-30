@@ -318,7 +318,26 @@ class CommittedEvidenceTests(unittest.TestCase):
         floors = calibration._parse_all(
             FLOOR_EXPERIMENT, calibration.parse_floor_record
         )
-        self.assertEqual(len(floors), 5)
+        # sim/jitter-floor holds one family per dump grid since issue #636:
+        # the 200 ps one this campaign runs at, and a 20 ps one for the
+        # current pll-lock-mc record. Only records at this campaign's own
+        # grid may pair with a row -- a floor at another grid is another
+        # regime -- so the pairing below is unchanged by the newer family.
+        self.assertEqual(len(floors), 8)
+        self.assertEqual(
+            sorted(f["variant"] for f in floors if calibration._close(f["step_s"], 200e-12)),
+            ["A1", "A2", "A3", "B", "C"],
+        )
+        self.assertEqual(
+            sorted(f["variant"] for f in floors if calibration._close(f["step_s"], 20e-12)),
+            ["A1s20", "Bs20", "Cs20"],
+        )
+        # The 20 ps family shares family K's period and runs the same 20 ps
+        # edge as its `a` variants -- and still pairs with none of them.
+        for row in committed_rows():
+            paired = calibration.match_floor(row, floors)
+            if paired is not None:
+                self.assertAlmostEqual(paired["step_s"], row["step_s"], places=20)
         matched = {
             row["variant"]: (
                 None

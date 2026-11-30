@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-11-30T08:52:15Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-11-30T11:05:25Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -99,6 +99,9 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 | sim | jitter-floor | 20260925-022310-30889a3 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issue #178). The DUT is an ideal pulse voltage source an… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20260925-022310-30889a3.md` |
 | sim | jitter-floor | 20260925-022424-30889a3 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issue #178). The DUT is an ideal pulse voltage source an… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20260925-022424-30889a3.md` |
 | sim | jitter-floor | 20260925-022516-30889a3 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issue #178). The DUT is an ideal pulse voltage source an… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20260925-022516-30889a3.md` |
+| sim | jitter-floor | 20261130-104026-08e2019 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issues #178, #636). The DUT is an ideal pulse voltage so… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20261130-104026-08e2019.md` |
+| sim | jitter-floor | 20261130-104037-08e2019 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issues #178, #636). The DUT is an ideal pulse voltage so… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20261130-104037-08e2019.md` |
+| sim | jitter-floor | 20261130-104046-08e2019 | Measurement-resolution floor of this harness's own period-jitter reducer, measured rather than argued (issues #178, #636). The DUT is an ideal pulse voltage so… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-floor/records/20261130-104046-08e2019.md` |
 | sim | lf-c1-jitter-sensitivity | 20260926-110626-044c894 | One draw, not a population: trial 1 at seed 1 of exactly the sampling point sim/pll-lock-mc samples (tt/125C/1.80V, MC_MM_SWITCH and MC_PR_SWITCH both on). The… | PASS | 1/1 trials passed | declares it measures no spec row (cited by the record itself) | `sim/lf-c1-jitter-sensitivity/records/20260926-110626-044c894.md` |
 | sim | lf-c1-jitter-sensitivity | 20260926-110714-044c894 | One draw, not a population: trial 1 at seed 1 of exactly the sampling point sim/pll-lock-mc samples (tt/125C/1.80V, MC_MM_SWITCH and MC_PR_SWITCH both on). The… | PASS | 1/1 trials passed | declares it measures no spec row (cited by the record itself) | `sim/lf-c1-jitter-sensitivity/records/20260926-110714-044c894.md` |
 | sim | lf-c1-jitter-sensitivity | 20260926-130047-c2ecc77 | One draw, not a population: trial 1 at seed 1 of exactly the sampling point sim/pll-lock-mc samples (tt/125C/1.80V, MC_MM_SWITCH and MC_PR_SWITCH both on). The… | PASS | 1/1 trials passed | declares it measures no spec row (cited by the record itself) | `sim/lf-c1-jitter-sensitivity/records/20260926-130047-c2ecc77.md` |
@@ -132,9 +135,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 111
-- Current (non-superseded): 80
+- Evidence records scanned: 114
+- Current (non-superseded): 83
 - Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 31
-- Spec-row citation stated by the record itself: 72
+- Spec-row citation stated by the record itself: 75
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 8
 - **Current records with no spec-row declaration at all: 0**
