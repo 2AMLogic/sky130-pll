@@ -858,11 +858,17 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   `sim/pll-lock-smoke/` does. A deck-list job is one job: it cannot be
   sharded, so its wall time is `ceil(n_decks / --jobs) x (longest deck)`, and
   that product -- not the per-deck `timeout_s` -- has to fit the profile's
-  ceiling. A 50 us cold-start `measure` deck (`sim/pll-lock-mc`'s trials, the
-  negative control's likewise) is near the `sim` ceiling in one engine; with
-  every deck of the campaign running at once (`--jobs` = trial count) and
-  `"batch_image_profile": "simlong"` it fits the 7200 s one
-  (`sim/pll-lock-mc-negative-control/`).
+  ceiling. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
+  spot, `simlong`, `--jobs 6`): six 50 us cold-start decks of the
+  `pll-lock-mc` DUT at `tt`/125 degC under `reltol=1e-4` (the negative
+  control's campaign, `sim/pll-lock-mc-negative-control/`) did **not**
+  finish inside the longest ceiling the fleet has (7200 s) and came back
+  `batch_job_timeout`, nothing recovered. So the warm 1 us smoke's 83 s/µs
+  does not extend to a cold start (it would have put a 50 µs draw near 70
+  minutes): a 50 us cold-start deck, and a fortiori a 100 us `pll-lock`
+  point, needs a longer ceiling than any profile offers today (issue #629's
+  decision); `simlong` with every deck at once is necessary for such a
+  campaign but not sufficient.
 
 ## Monte Carlo (`--mc`)
 
