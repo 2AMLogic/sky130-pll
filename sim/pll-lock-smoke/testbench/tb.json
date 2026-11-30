@@ -1,0 +1,40 @@
+{
+  "schema": "sky130-pll.harness.tb/1",
+  "spec_rows": [],
+  "spec_rows_note": "measures no spec row: this is the batch-route smoke of the pll-lock campaign's harness (issue #365), one nominal point started warm and cut to the first microsecond of its transient, not a measurement of a spec quantity (the sim/pll-lock record owns the row 8 / 9 / 14 citations). Nothing here is a cold-start result: the loop filter is initialized charged, so a lock inside this window would say nothing about lock time from the DR-005 cold start, and the row 9 (period jitter) declaration is deliberately not carried, because a smoke that cites no spec row must not be able to FAIL against one.",
+  "schematic": "../../pll-lock/testbench/tb_pll_lock.sch",
+  "corner_pattern": "(\\.lib\\s+\\S*sky130\\.lib\\.spice\\s+)(\\w+)",
+  "supply_pattern": "(V1 VDD GND )([0-9.]+)",
+  "supply_nominal": 1.8,
+  "methodology_note": "this testbench's DUT is design/top/top.sch, the real four-block closed-loop PLL, driven exactly as sim/pll-lock drives it: the schematic is ../pll-lock/testbench/tb_pll_lock.sch (shared, not copied), so the reference is 10 MHz, NSEL[5:0]=011000 (N=25, 250 MHz target), RESETB is the same power-on pwl and the DR-004 ring0 nudge (`v(xxxtop.xxvco.ring0)=0`) is carried verbatim. RELATIVE TO sim/pll-lock: `node`, `tran_step` (20p), `tran_max_step` (200p), `.options reltol=1e-4`, `lock` and `require_lock` are the main campaign's, unchanged, and `tran_stop` is cut, from 100u to 1u, `timeout_s` is sized to the batch fleet (2400 s, so `klt sim`'s one-unit job bound of `timeout_s` + 120 s stays under the fleet's whole-job ceiling). THE ONE METHOD DIFFERENCE, the initial condition: DR-005's cold start discharges the loop filter's three storage nodes (`v(xxxtop.vctrl)=0`, `v(xxxtop.cp)=0`, `v(xxxtop.xxlf.z1)=0`), and from there the ring is OFF -- the cold-start charge-pump ramp is 22-34 mV/µs (DR-005) and this ring free-runs only above ~0.6 V, so CLK stays flat for the first ~20 us of every pll-lock point. A window short enough to fit the fleet ceiling (a 100 us point is hours of one engine; `BATCH_MAX_JOB_SECONDS` is 3600 s on the default `sim` profile) would therefore record 0 edges: a vacuous route check, and a FAIL against the manifest's own oscillation criterion. This smoke instead starts the loop WARM: all three storage nodes are initialized to 0.9 V, a committed point of the open-loop VCO record (sim/vco/records/20260904-163130-f3ae976.md: 318.1 MHz at tt/27 degC/1.8 V), so no branch of the filter carries current at t=0 (the state a slow cold-start ramp leaves) and the ring oscillates from its first cycles, with the PFD, charge pump, loop filter and divider all acting on real edges inside the window. It is a route check of the batch executor on a real workload, not a lock measurement: the fleet runs the caller-composed deck byte-for-byte, returns the one declared dump (`<corner_id>-point000.raw`, v(CLK) linearized on the 20 ps grid), and the unchanged measure reducer and judge read it exactly as a local run's would be. READING THE RECORD: the loop starts at the VCO's 0.9 V frequency, not at 250 MHz, so whether it locks inside one microsecond is a property of this warm start and of the window, not of the design's lock time; the final-window mean frequency is the frequency the loop was running at when the transient ended, and an unlocked point reports no duty cycle. Those numbers are real nominal-point measurements of this one warm-started microsecond, but they carry no claim beyond this route check. `measure` manifests are not auto-routed on a `KLT_SIM_BACKEND=batch` host: the smoke passes `--executor batch` explicitly.",
+  "analysis": "warm-start transient, closed loop (`tran 20p 1u 0 200p` preceded by `.options reltol=1e-4` and the four `.ic` cards below, injected by sim/harness/measure.py from this manifest's own measure block -- sim/pll-lock's `tran 20p 100u 0 200p` cut to its first 1 us, with the loop filter initialized charged rather than discharged; see sim/pll-lock/testbench/tb_pll_lock.sch's header comment for why the schematic itself carries no .tran card)",
+  "claim": "One-point batch-route smoke for the pll-lock campaign (issue #365): runs the nominal point (tt, 27 degC, 1.8 V) of the unchanged four-block closed-loop PLL (design/top/top.sch) through the `klt sim` decks[] fleet route as one deck -- sim/pll-lock's transient cut to its first 1 us and started warm (loop filter charged to 0.9 V, inside the VCO's characterized tuning range, so the window holds real CLK edges) -- to prove the route end to end: the fleet runs the caller-composed deck, returns the declared dump, and the unchanged measure reducer and judge read them exactly as a local run's would be. It is a route check on a real workload, not a lock measurement and not the 45-point grid; it ratifies nothing.",
+  "process_corners": ["tt"],
+  "temps_c": [27],
+  "supply_tolerance": 0.0,
+  "measure": {
+    "node": "CLK",
+    "tran_step": "20p",
+    "tran_max_step": "200p",
+    "options": { "reltol": "1e-4" },
+    "tran_stop": "1u",
+    "timeout_s": 2400,
+    "threshold_frac": 0.5,
+    "hysteresis_frac": 0.15,
+    "settle_from": "0",
+    "min_edges": 4,
+    "ic": [
+      "v(xxxtop.xxvco.ring0)=0",
+      "v(xxxtop.vctrl)=0.9",
+      "v(xxxtop.cp)=0.9",
+      "v(xxxtop.xxlf.z1)=0.9"
+    ],
+    "lock": {
+      "target_hz": 250000000,
+      "tolerance_frac": 0.05,
+      "window_cycles": 20,
+      "min_hold_cycles": 20
+    },
+    "require_lock": false
+  }
+}

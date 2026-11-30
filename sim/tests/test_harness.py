@@ -490,6 +490,119 @@ class LoopRippleManifestTests(unittest.TestCase):
         self.assertEqual(self.MANIFEST["spec_rows"], [13])
 
 
+class PllLockSmokeManifestTests(unittest.TestCase):
+    """sim/pll-lock-smoke: the one-point batch-route smoke of issue #365 -- the
+    pll-lock campaign's nominal point as one deck, its transient cut to the
+    first microsecond (so that deck fits the batch fleet's whole-job ceiling;
+    a whole 100 us pll-lock point cannot) and started warm, because from
+    DR-005's discharged loop filter the ring is off for the first ~20 us."""
+
+    #: The batch fleet's whole-job ceiling on its default `sim` profile
+    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
+    FLEET_JOB_CEILING_S = 3600
+    VALID_CORNERS = tuple(json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())["process_corners"])
+    NETLIST = (
+        "**.subckt tb_pll_lock\n"
+        "XXTOP VDD GND REF RESETB GND GND GND VDD VDD GND CLK top\n"
+        "V1 VDD GND 1.8\n"
+        "V2 REF GND pulse(0 1.8 0 1n 1n 48n 100n)\n"
+        "V3 RESETB GND pwl(0 0 5n 0 6n 1.8)\n"
+        "**** begin user architecture code\n\n"
+        ".lib /some/path/sky130.lib.spice tt\n"
+        ".include /some/path/sky130_fd_sc_hd.spice\n\n"
+        "**** end user architecture code\n"
+        "**.ends\n"
+        ".GLOBAL GND\n"
+        ".end\n"
+    )
+
+    def setUp(self):
+        from harness import measure as measure_mod
+
+        self.measure_mod = measure_mod
+        self.m = json.loads((SIM_DIR / "pll-lock-smoke" / "testbench" / "tb.json").read_text())
+        self.spec = measure_mod.MeasureSpec.from_manifest(self.m)
+        self.main = json.loads((SIM_DIR / "pll-lock" / "testbench" / "tb.json").read_text())
+        self.main_spec = measure_mod.MeasureSpec.from_manifest(self.main)
+
+    def test_is_one_nominal_point_as_one_deck(self):
+        pts = corners.build_matrix(self.m, self.VALID_CORNERS)
+        self.assertEqual(len(pts), 1)
+        self.assertEqual((pts[0].corner, pts[0].temp_c, round(pts[0].supply_v, 2)), ("tt", 27.0, 1.8))
+
+    def test_is_the_main_campaigns_transient_cut_to_its_first_microsecond(self):
+        self.assertLess(self.spec.tran_stop_s, self.main_spec.tran_stop_s)
+        mine, theirs = self.m["measure"], self.main["measure"]
+        for key in ("node", "tran_step", "tran_max_step", "options", "lock", "require_lock"):
+            self.assertEqual(mine[key], theirs[key], key)
+        # Derived from the manifest, not restated (#210).
+        block = self.measure_mod.build_control_block(self.spec, "tt_27c_1.80v-")
+        self.assertIn(f"tran {mine['tran_step']} {mine['tran_stop']}", block)
+        self.assertIn(f"0 {mine['tran_max_step']}", block)
+        self.assertIn(".options reltol=%s" % mine["options"]["reltol"], block)
+        self.assertEqual(block.count("\ntran "), 1)
+
+    def test_starts_warm_not_from_the_dr005_cold_start(self):
+        # From DR-005's discharged loop filter the ring is off for ~20 us
+        # (22-34 mV/µs charge-pump ramp, free-running only above ~0.6 V), so
+        # a ceiling-fitting window of the true cold start has no CLK edge.
+        # The smoke keeps DR-004's ring nudge and charges the three storage
+        # nodes to one voltage: no filter branch carries current at t=0.
+        mine, theirs = self.m["measure"]["ic"], self.main["measure"]["ic"]
+        self.assertEqual(mine[0], theirs[0])
+        self.assertEqual([c.split("=")[0] for c in mine[1:]], [c.split("=")[0] for c in theirs[1:]])
+        self.assertEqual({c.split("=")[1] for c in theirs[1:]}, {"0"})
+        self.assertEqual(len({c.split("=")[1] for c in mine[1:]}), 1)
+        warm = float(mine[1].split("=")[1])
+        self.assertTrue(0.6 < warm < 1.8)
+        note = self.m["methodology_note"]
+        for phrase in ("DR-005", "22-34 mV", "WARM", "sim/vco/records/20260904-163130-f3ae976.md"):
+            self.assertIn(phrase, note)
+        self.assertIn("started warm", self.m["claim"])
+        self.assertIn("Nothing here is a cold-start result", self.m["spec_rows_note"])
+
+    def test_shares_the_main_campaign_testbench(self):
+        self.assertEqual(
+            (SIM_DIR / "pll-lock-smoke" / "testbench" / self.m["schematic"]).resolve(),
+            (SIM_DIR / "pll-lock" / "testbench" / self.main["schematic"]).resolve(),
+        )
+        for key in ("corner_pattern", "supply_pattern", "supply_nominal"):
+            self.assertEqual(self.m[key], self.main[key], key)
+
+    def test_one_deck_fits_the_fleet_whole_job_ceiling(self):
+        # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
+        # and the fleet kills the job at the ceiling; the main campaign's own
+        # point (100 us, timeout_s 172800) cannot, which is why this smoke exists.
+        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        self.assertGreater(self.main["measure"]["timeout_s"], self.spec.timeout_s)
+
+    def test_cites_no_spec_row_and_gates_on_nothing_but_execution(self):
+        self.assertEqual(self.m["spec_rows"], [])
+        self.assertTrue(self.m["spec_rows_note"])
+        self.assertIn("not a lock measurement", self.m["claim"])
+        # Row 9's ratified declaration is not carried into a window the loop
+        # cannot lock in: the smoke must not be able to FAIL against a spec row.
+        self.assertIsNone(self.spec.jitter)
+        self.assertFalse(self.spec.require_lock)
+        self.assertTrue(self.spec.require_oscillation)
+
+    def test_patches_cleanly_and_declares_one_dump(self):
+        point = corners.build_matrix(self.m, self.VALID_CORNERS)[0]
+        out = runner.patch_netlist(self.NETLIST, self.m, point, spec=self.spec, prefix=f"{point.corner_id}-")
+        self.assertIn(".lib /some/path/sky130.lib.spice tt", out)
+        self.assertIn("V1 VDD GND 1.8", out)
+        self.assertIn(".temp 27\n.options reltol=1e-4", out)
+        for card in self.m["measure"]["ic"]:
+            self.assertIn(f".ic {card}\n", out)
+        self.assertIn(self.measure_mod.COMPLETION_MARKER, out)
+        self.assertIn(f"wrdata {point.corner_id}-point000.raw v(CLK)", out)
+        self.assertNotIn("set wr_singlescale", out)
+        self.assertEqual(
+            self.measure_mod.waveform_names(self.spec, point.corner_id + "-"),
+            [f"{point.corner_id}-point000.raw"],
+        )
+
+
 class RenderRippleTableTests(unittest.TestCase):
     """report.render() emits a per-point ripple table for a manifest with a
     `measure.ripple` block, marking whether each window was in lock."""
