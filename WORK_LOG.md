@@ -6,6 +6,41 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
+### 2026-11-30
+
+- **PR #641**: fix: prefer the reported job ceiling in a batch record's note
+- **Issue #639** (closed): sim(harness): the fleet whole-job ceiling printed into a record is a hardcoded local table, not a reported fact
+- **PR #638**: feat(sim): fleet deck jobs honour --jobs and pick a batch profile
+- **PR #637**: sim(jitter-floor/pll-lock-mc): measure the null-control floor at the 20 ps grid and restate the current record against it
+- **PR #634**: sim: re-qualify seven cited records under open_pdks f6eeac7 on the batch fleet
+- **PR #632**: docs(sim): fix executor.py docstring claiming batch is cp-only
+- **Issue #631** (closed): sim: executor.py's module docstring still says the batch backend is cp-only (stale since #366)
+- **PR #628**: refactor: share spec_rows validation via scripts/spec_rows.py
+- **Issue #627** (closed): Consolidate spec_rows validation and formatting across sim, layout, and measurements
+- **PR #630**: sim: prove the measure decks[] batch route on the fleet with a one-point pll-lock smoke and record the deck's cost per microsecond
+- **Issue #365** (closed): sim: extend --executor batch (klt decks[] route) to the pll-lock and loop-ripple transient campaigns
+- **PR #626**: sim: prove the cp decks[] batch route on the fleet with a one-deck pfd-cp smoke and record the whole-job ceiling
+- **Issue #290** (closed): sim: klt decks[] batch route for the PFD/charge-pump (cp) campaign, with one-point smoke
+- **PR #624**: fix(sim): report a malformed --apply manifest as exit 2, not a traceback
+- **Issue #623** (closed): make_vctrl_tables.py: a malformed --apply manifest tracebacks instead of the documented exit 2
+- **PR #622**: refactor(sim): share parse_hz and swept-table parsing via analysis_common
+- **Issue #621** (closed): Share swept-axis table and frequency-cell parsing across sim/*/analysis/ scripts via sim/analysis_common.py
+- **PR #620**: fix: select pll_layout.py's klt via --klt, SKY130_PLL_KLT, then PATH
+- **Issue #619** (closed): pll_layout.py --klt still defaults to "klt", bypassing the shared klt_command selection
+
+### 2026-11-29
+
+- **PR #618**: fix: honor --klt and SKY130_PLL_KLT in evidence puts and netlisting
+- **Issue #617** (closed): Share klt binary resolution across evidence_store, netlisting and the layout/LOCK CLIs
+
+### 2026-11-28
+
+- **PR #615**: ci: install xschem in pdk-smoke from the sha256-pinned release asset
+- **Issue #613** (closed): CI: install xschem from the checksum-pinned public release in pdk-smoke
+- **Issue #616** (closed): Consider covering .github/xschem-pin.json and the vendored installer in T1 item 10's hygiene inventory
+- **PR #525**: ci: build fleet-pinned xschem 3.4.7 instead of noble apt 3.4.4
+- **Issue #523** (closed): xschem pin migration: migrate sky130-pll to the fleet 3.4.7
+
 ### 2026-11-27
 
 - **Issue #593** (closed): Remove duplicate spot-check parser, JSON loader, and unchecked git call across layout/bin/render-pll-record.py and route_lever_tally.py
