@@ -27,7 +27,9 @@ from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
 from test_cp_klt import ENV, PDK, FakeKlt, netlist  # noqa: E402
 
-CAMPAIGNS = ("pll-lock", "loop-ripple")
+# The smoke manifest (sim/pll-lock-smoke, the one-deck fleet smoke of the
+# route, issue #365) takes the same route as the campaigns it smoke-tests.
+CAMPAIGNS = ("pll-lock", "loop-ripple", "pll-lock-smoke")
 
 
 def manifest(name: str) -> dict:
