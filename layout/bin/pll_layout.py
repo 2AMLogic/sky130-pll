@@ -40,6 +40,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from sim.harness import klt_submit  # noqa: E402
+
 # --- Device model recognition ----------------------------------------------
 #
 # The ratified supply flavor is sky130's 1.8 V core devices (DR-001, see
@@ -775,9 +781,14 @@ class Builder:
         self.cells_cache: dict[str, dict[str, Any]] = {}
 
     def _run(self, args: list[str], *, ok_returncodes: tuple[int, ...] = (0,)) -> str:
-        proc = subprocess.run(
-            [self.klt, *args], capture_output=True, text=True, cwd=self.out_dir
-        )
+        try:
+            proc = subprocess.run(
+                [self.klt, *args], capture_output=True, text=True, cwd=self.out_dir
+            )
+        except FileNotFoundError:
+            raise PlanError(
+                f"`{self.klt}` is not on PATH (pass --klt or set SKY130_PLL_KLT to its path)"
+            ) from None
         if proc.returncode not in ok_returncodes:
             raise PlanError(
                 f"klt {' '.join(args)} failed ({proc.returncode}):\n"
@@ -1219,7 +1230,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--netlist", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--klt", default="klt")
+    ap.add_argument("--klt", help="klt binary (default: $SKY130_PLL_KLT, then PATH)")
     ap.add_argument("--pdk", default="sky130A")
     ap.add_argument(
         "--plan-only",
@@ -1279,7 +1290,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     builder = Builder(
-        args.klt,
+        klt_submit.klt_command(args.klt),
         args.pdk,
         args.out_dir,
         route=not args.no_route,
