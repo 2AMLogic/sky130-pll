@@ -40,6 +40,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# scripts/spec_rows.py lives at the repo root (shared with
+# sim/harness/report.py and layout/bin/render_common.py -- sim/, layout/ and
+# measurements/ are otherwise independent trees per CLAUDE.md's
+# harness-bootstrap convention), so it isn't reachable by package-relative
+# import. It is stdlib-only, like this module.
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.spec_rows import SpecRowsError, parse_spec_rows_declaration  # noqa: E402
+
+
 # An evidence record (either style) declares which spec/target-spec.md row(s)
 # it substantiates by including a line such as:
 #
@@ -112,17 +123,43 @@ def _record_citation(text: str) -> SpecRowCitation | None:
 
 
 def _read_declaration(path: Path, key_holder) -> SpecRowCitation | None:
-    """Read a `spec_rows` / `spec_rows_note` declaration out of a JSON file."""
+    """Read a `spec_rows` / `spec_rows_note` declaration out of a JSON file.
+
+    Returns `None` -- "no declaration found", `SOURCE_UNDECLARED` -- only when
+    there is nothing declared: the file does not exist, or it is a JSON
+    object with no `spec_rows` key. That is the legacy path's one legitimate
+    "undeclared" case (a declaration that predates the convention).
+
+    Everything else that is not a well-formed declaration comes back as
+    `SOURCE_MALFORMED` with the reason in `note`, under the same contract the
+    renderers enforce (`scripts/spec_rows.parse_spec_rows_declaration`): the
+    file is unreadable or not JSON, it is not an object, `spec_rows` is not a
+    list of non-negative integers, or it is `[]` without a note. This used to
+    be a hand-rolled comprehension that had drifted from the renderers -- it
+    read `[]` without a note and `"spec_rows": "6, 7"` as `SOURCE_MANIFEST`,
+    silently dropped non-integer entries, kept negative ones, and read
+    corrupt JSON as `SOURCE_UNDECLARED` -- so a typo in a manifest could
+    quietly move a record to no row at all. Surfaced, it is caught by the
+    repo-wide guard in `measurements/tests/test_spec_row_citations.py`.
+
+    `key_holder` is the repo-relative path the declaration is attributed to;
+    it names the file in the error note and in a valid citation's fallback
+    note.
+    """
     if not path.is_file():
         return None
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError) as e:
+        return SpecRowCitation(
+            rows=[], source=SOURCE_MALFORMED, note=f"`{key_holder}` is not readable JSON: {e}"
+        )
+    if isinstance(data, dict) and "spec_rows" not in data:
         return None
-    if not isinstance(data, dict) or not isinstance(data.get("spec_rows"), list):
-        return None
-    rows = [n for n in data["spec_rows"] if isinstance(n, int) and not isinstance(n, bool)]
-    note = str(data.get("spec_rows_note", "") or "").strip()
+    try:
+        rows, note = parse_spec_rows_declaration(data, where=f"`{key_holder}`")
+    except SpecRowsError as e:
+        return SpecRowCitation(rows=[], source=SOURCE_MALFORMED, note=str(e))
     return SpecRowCitation(
         rows=rows,
         source=SOURCE_MANIFEST,
