@@ -76,6 +76,7 @@ class FakeKlt:
                 (udir / name).write_text(self._dump(name))
             units.append({
                 "id": d["id"], "status": "ok", "exit_code": 0, "timed_out": False,
+                "duration_s": 12.5,
                 "stdout": f"{d['id']}/stdout.bin", "stderr": f"{d['id']}/stderr.bin",
                 "outputs": [n for n in d["outputs"] if n not in missing],
                 "missing_outputs": missing, "diagnostics": [],
@@ -300,10 +301,15 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(executor_mod.ExecutorRefused):
             executor_mod.resolve_name("batch", fmax_like, ENV)
 
-    def test_build_batch_returns_the_cp_backend(self):
+    def test_build_batch_returns_the_cp_backend_and_honours_jobs(self):
+        # `--jobs` is the fleet job's worker-pool width: a campaign sized to the
+        # whole-job ceiling must not be stretched over ceil(n / 2) serial waves.
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8, manifest=MANIFEST)
         self.assertIsInstance(be, K.CpBatchBackend)
-        self.assertEqual(be.max_workers, 2)
+        self.assertEqual(be.max_workers, 8)
+        self.assertIsNone(be.image_profile)
+        be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=0, manifest=MANIFEST)
+        self.assertEqual(be.max_workers, 1)
 
 
 if __name__ == "__main__":

@@ -37,8 +37,22 @@ def manifest(name: str) -> dict:
 
 
 class MeasureFakeKlt(FakeKlt):
+    """FakeKlt for `measure` decks; like the real client, the report's
+    `environment.remote` echoes the profile the request asked for."""
+
     def _dump(self, name):
         return "0 0\n1e-9 1\n"
+
+    def __call__(self, cmd, capture_output=True, text=True, timeout=None):
+        proc = super().__call__(cmd, capture_output, text, timeout)
+        if cmd[1] != "--version":
+            req_path = Path(cmd[2])
+            profile = (json.loads(req_path.read_text()).get("batch") or {}).get("image_profile")
+            if profile is not None:
+                report = json.loads(proc.stdout)
+                report["environment"]["remote"]["image_profile"] = profile
+                proc.stdout = json.dumps(report)
+        return proc
 
 
 def units(root: Path, ids=("tt_27C_1.80V",)):
@@ -118,6 +132,59 @@ class SelectionTests(unittest.TestCase):
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8,
                                 manifest=manifest("loop-ripple"))
         self.assertIsInstance(be, K.CpBatchBackend)
+
+
+class CeilingTests(unittest.TestCase):
+    """The fleet kills a whole job at its profile's ceiling (`sim` 3600 s,
+    `simlong` 7200 s) and recovers nothing, so the request states its pool
+    width and profile explicitly rather than leaving them to a clamp."""
+
+    LONG = "pll-lock-mc-negative-control"
+
+    def stage(self, man, jobs):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            klt = MeasureFakeKlt(spec)
+            be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=jobs,
+                                    manifest=man, log=lambda *_: None)
+            be.klt, be.runner, be._environ = "klt", klt, {
+                "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
+            (root / "si").write_text("set ngbehavior=hsa\n")
+            be.stage(units(root, ("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V")))
+            (req, _), = klt.requests
+        return req, be
+
+    def test_jobs_is_the_fleet_worker_pool_width(self):
+        req, be = self.stage(manifest("pll-lock"), jobs=6)
+        self.assertEqual(req["options"]["max_workers"], 6)
+        self.assertEqual(be.max_workers, 6)
+        self.assertEqual(be.provenance()["job"]["max_workers"], 6)
+        self.assertEqual(be.provenance()["job"]["longest_deck_s"], 12.5)
+        self.assertIn("6 deck(s) at a time", K.execution_note(be.provenance()))
+
+    def test_default_profile_is_the_fleet_sim_ceiling(self):
+        req, be = self.stage(manifest("pll-lock"), jobs=2)
+        self.assertNotIn("image_profile", req["batch"])
+        self.assertEqual(be.provenance()["job"]["image_profile"], "sim")
+        self.assertIn("fleet image profile `sim` (whole-job ceiling 3600 s)",
+                      K.execution_note(be.provenance()))
+
+    def test_manifest_profile_is_sent_and_echoed_in_the_record_note(self):
+        req, be = self.stage(manifest(self.LONG), jobs=6)
+        self.assertEqual(req["batch"]["image_profile"], "simlong")
+        self.assertEqual(req["batch"]["runner_version_check"], "warn")
+        self.assertEqual(be.provenance()["job"]["image_profile"], "simlong")
+        self.assertIn("fleet image profile `simlong` (whole-job ceiling 7200 s)",
+                      K.execution_note(be.provenance()))
+
+    def test_long_deck_campaign_opts_into_simlong(self):
+        self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")
+
+    def test_unknown_profile_is_refused_before_any_submit(self):
+        with self.assertRaisesRegex(executor_mod.ExecutorRefused, "batch_image_profile"):
+            executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=1,
+                               manifest={**manifest("pll-lock"), "batch_image_profile": "simlonger"})
 
 
 LOCAL_PDK = str(PDK.pdk_root)

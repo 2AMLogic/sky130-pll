@@ -169,8 +169,11 @@ python3 sim/lf-c1-jitter-sensitivity/testbench/gen_c1_variant.py --check
 python3 sim/pll-lock-mc-negative-control/testbench/gen_tb.py --check
 
 # 1. the campaign: 6 draws, seeds 1..6, the same 50 us cold-start window
-#    sim/pll-lock-mc runs. Cost is this unit's whole difficulty -- see below.
-python3 sim/run_corners.py pll-lock-mc-negative-control --mc --jobs 6
+#    sim/pll-lock-mc runs, on the Spot batch fleet (the deck-list route; the
+#    manifest opts into the simlong profile and every deck runs at once -- see
+#    "Running it on the fleet"). Cost is this unit's whole difficulty -- and
+#    today it overruns the fleet's ceiling, so this mints no record yet.
+python3 sim/run_corners.py pll-lock-mc-negative-control --mc --jobs 6 --executor batch
 
 # 2. wire the resulting record into the nominal campaign's sample-set documents
 python3 sim/pll-lock-mc/analysis/yield_evidence.py \
@@ -185,18 +188,51 @@ bash sim/pll-lock-mc/analysis/klt-yield-env.sh --write
 python3 signoff/item6_preconditions.py --write
 ```
 
+## Running it on the fleet
+
+`--executor batch` ships each trial's patched deck (the MC seed cards plus the
+manifest's own `.control` block) as one `decks[]` entry of a single `klt sim`
+job, and a deck-list job cannot be sharded: its wall time is
+`ceil(6 / --jobs) x (one deck)`, and that product has to fit the fleet
+profile's whole-job ceiling, at which the fleet kills the job and recovers
+nothing. Two things in the manifest and the harness are there for that
+arithmetic, both landed with #215:
+
+- `"batch_image_profile": "simlong"` selects the fleet's opt-in 7200 s profile
+  instead of the default 3600 s one (`executor.batch_image_profile`; the record
+  would carry the profile the fleet reported).
+- `--jobs 6` is the fleet job's worker-pool width (`options.max_workers`), so
+  all six decks run at once on the job instance as they would locally; until
+  #215 the harness silently capped that pool at 2 and would have run the
+  campaign as three serial waves.
+
+**Measured, and it is not enough yet.** The campaign was submitted once this
+way on 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge` spot, 8 physical
+cores, `simlong`): the job ran its full 7200 s and was killed with no deck
+finished — `batch_job_timeout`, nothing recovered, no record written, and by
+the route's failure policy nothing run locally in its place. So one 50 µs
+cold-start draw of this DUT at `tt`/125 °C under `reltol=1e-4` costs **more
+than two hours in one engine** with each deck on its own core. That is far off
+the ~83 s/µs the warm 1 µs `pll-lock-smoke` measured (`sim/pll-lock-smoke/README.md`),
+which would have put a 50 µs draw near 70 minutes; what the smoke could not
+see is the cold start's own cost per microsecond (ring off, PFD and charge
+pump switching against a ramping loop filter for ~20 µs), and this run says it
+is several times the locked oscillation's — not measured separately, only
+bounded: the whole deck is more than two hours. The campaign therefore waits on a fleet ceiling
+longer than any profile offers today — the same decision `pll-lock`'s 100 µs
+points wait on (#629), whose "about 1.9 h" estimate this measurement also
+says is low.
+
 ## What is still owed
 
 - **The campaign itself.** Six draws of a 50 µs cold-start transient at
-  `reltol=1e-4`; the nominal campaign's own record puts five such draws at
-  ≈ 4 h 23 m of wall-clock time at `--jobs 5` on a shared host, so this is a
-  real spend and it has not been made. (The sizing spend *has*: seven 20 µs
-  pre-charged draws across the two `lf-c*-jitter-sensitivity` units, which is
-  what stopped the six 50 µs draws from being bought on `C2`, a knob that
-  measurement then rejected.) `--executor batch` is the harness's fleet route
-  and has produced records elsewhere (`sim/vco-2x-duty/records/`), but this
-  campaign's spend has not been bought — locally or on the fleet; the retired
-  local/remote comparison fixture is noted in `sim/executor-equivalence/`.
+  `reltol=1e-4` — a real spend, and the fleet route that can carry it is
+  proven up to the ceiling: the job above was accepted, launched under the
+  right profile with every deck at once, and ran to the ceiling. (The sizing
+  spend *has* been made: seven 20 µs pre-charged draws across the two
+  `lf-c*-jitter-sensitivity` units, which is what stopped the six 50 µs draws
+  from being bought on `C2`, a knob that measurement then rejected.) What it
+  waits on is a longer whole-job ceiling (#629); no local run stands in for it.
 - **The `klt yield` verdict.** `negative_control.verdict` must come back
   `detected` — or, if it does not, an argued record for `not_detected` at a
   stated limit with `signoff/run-signoff.sh`'s guard 3 relaxed in the same

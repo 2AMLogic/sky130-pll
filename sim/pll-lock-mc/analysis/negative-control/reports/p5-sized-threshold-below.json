@@ -20,6 +20,8 @@
       "n": 183,
       "errored": 0,
       "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
       "limits": {
         "max": 1.0
       },
@@ -95,6 +97,7 @@
         "n": 0,
         "errored": 0,
         "failed_unmeasurable": 183,
+        "censored": 0,
         "yield": {
           "empirical": {
             "method": "clopper-pearson",

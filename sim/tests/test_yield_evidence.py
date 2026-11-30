@@ -31,8 +31,11 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.test_support import load_module  # noqa: E402
 
 SCRIPT_PATH = REPO_ROOT / "sim" / "pll-lock-mc" / "analysis" / "yield_evidence.py"
+# The current nominal record (the superseded 20260924-222341-a9375a5.md is
+# restated by the same script when handed to it, but the committed documents
+# under yield-evidence/ are derived from this one).
 RECORD_PATH = (
-    REPO_ROOT / "sim" / "pll-lock-mc" / "records" / "20260924-222341-a9375a5.md"
+    REPO_ROOT / "sim" / "pll-lock-mc" / "records" / "20260925-224917-3a2dd6e.md"
 )
 MANIFEST_PATH = REPO_ROOT / "sim" / "pll-lock-mc" / "testbench" / "tb.json"
 EVIDENCE_DIR = REPO_ROOT / "sim" / "pll-lock-mc" / "analysis" / "yield-evidence"
@@ -457,7 +460,7 @@ class CommittedEvidenceTests(unittest.TestCase):
         )
 
     def test_check_mode_fails_on_a_drifted_record(self):
-        drifted = RECORD_PATH.read_text().replace("1.584%", "1.234%", 1)
+        drifted = RECORD_PATH.read_text().replace("0.554%", "1.234%", 1)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "20260101-000000-abcdef0.md"
             path.write_text(drifted)
