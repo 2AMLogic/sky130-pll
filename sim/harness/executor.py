@@ -227,10 +227,20 @@ def build(
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")
 
 
-#: Fleet profiles a deck-list job may ask for by name (2am
-#: `infra/aws/batch-fleet.env`): `sim` is the default 3600 s whole-job ceiling,
-#: `simlong` the opt-in 7200 s one on the same image.
-BATCH_IMAGE_PROFILES = ("sim", "simlong")
+#: The fleet profiles a deck-list job may ask for by name, each mapped to the
+#: whole-job ceiling in seconds the fleet kills it at (2am
+#: `infra/aws/batch-fleet.env`, which this repo cannot read): `sim` is the
+#: default 3600 s ceiling, `simlong` the opt-in 7200 s one on the same image.
+#: One mapping, so a profile cannot exist without a ceiling (issue #639): the
+#: names a manifest may ask for are its keys (:data:`BATCH_IMAGE_PROFILES`),
+#: and a record's Execution bullet prints a profile's value only when the job
+#: report carries no ceiling of its own, labelled as this repo's configured
+#: figure rather than a reported fact.
+BATCH_IMAGE_PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200}
+
+#: The profile names a manifest's `"batch_image_profile"` may ask for: the
+#: key view of :data:`BATCH_IMAGE_PROFILE_CEILING_S`.
+BATCH_IMAGE_PROFILES = tuple(BATCH_IMAGE_PROFILE_CEILING_S)
 
 
 def batch_image_profile(manifest: dict) -> str | None:

@@ -809,7 +809,12 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   whole-job ceiling instead of the default `sim`'s 3600 s (`executor.
   batch_image_profile`; anything else is refused before a submit). The record's
   Execution bullet carries the profile the fleet reported, the pool width and
-  the longest deck's duration.
+  the longest deck's duration. Its whole-job ceiling is the one the client
+  `klt` reported in the job's `environment.remote.job_ceiling` (with the source
+  it resolved it from) when the report carries one, else this repo's configured
+  figure for the profile (`executor.BATCH_IMAGE_PROFILE_CEILING_S`, the one
+  mapping the profile names are the keys of), labelled as such: a record must
+  not state a configured belief as a reported fact (issue #639).
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
   `sim/loop-ripple` take the same route with `--executor batch`. Each point's
   patched deck (manifest-owned `tran` window plus `wrdata` dumps) is one
