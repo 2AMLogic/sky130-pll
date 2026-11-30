@@ -412,10 +412,19 @@ def calibration_bracket(
     measured_s: float,
     cal_records: list[dict],
     step_s: float | None = None,
+    integrator_s: float = 0.0,
 ) -> dict | None:
     """A draw's residual against every fully-unresolved calibration variant at
     its own period and grid -- a bracket over the family's measured range,
     never a single value picked by the draw's own magnitude (issue #205).
+
+    `integrator_s` is the draw's own integrator-error share. A calibration
+    variant is an ideal PWL source with zero integrator error, so its implied
+    floor is grid-only; the main table's floor is grid and integrator in
+    quadrature. To keep the two on one baseline, the integrator's share is
+    combined in quadrature with each variant's implied floor before the
+    residual is taken (`implied_floor_s` itself stays the calibration's own
+    grid-only figure).
 
     "Fully unresolved" mirrors `sim/jitter-calibration/analysis/calibration.py`'s
     own cut (`edge_s <= 0.5 * step_s`): the regime where the bracketing sample
@@ -435,12 +444,16 @@ def calibration_bracket(
     points = []
     for c in sorted(unresolved, key=lambda c: c["implied_floor_s"]):
         floor_s = c["implied_floor_s"]
-        residual_s = math.sqrt(measured_s**2 - floor_s**2) if measured_s > floor_s else None
+        total_floor_s = math.sqrt(floor_s**2 + integrator_s**2)
+        residual_s = (
+            math.sqrt(measured_s**2 - total_floor_s**2) if measured_s > total_floor_s else None
+        )
         points.append(
             {
                 "variant": c["variant"],
                 "injected_frac": c["injected_frac"],
                 "implied_floor_s": floor_s,
+                "total_floor_s": total_floor_s,
                 "residual_s": residual_s,
                 "residual_frac": None if residual_s is None else residual_s / period_s,
             }
@@ -528,7 +541,9 @@ def restate(
         # A bracket over the period-and-grid-matched family's own measured
         # range (issue #205) -- distinct from the single-value correction this
         # module's docstring explains this script still declines to make.
-        bracket = calibration_bracket(period_s, measured_s, cal_records, step_s)
+        bracket = calibration_bracket(
+            period_s, measured_s, cal_records, step_s, integrator_s=integrator_s
+        )
         # The pessimistic floor this draw is tested against: the grid's own
         # worst case with the integrator's share in the same quadrature.
         worst_s = math.sqrt(unresolved_worst_s**2 + integrator_s**2)
@@ -921,7 +936,7 @@ def render(
         "by the draw's own magnitude."
         + (
             f" Applying one is now possible for {_trials(ambiguous_covered)} -- its "
-            "period-and-grid-matched family landed in issue #197."
+            "period-and-grid-matched `sim/jitter-calibration` family has been run."
             if ambiguous_covered
             else ""
         )
@@ -943,12 +958,16 @@ def render(
             "period and grid.** The period-and-grid-matched family's fully-unresolved "
             "variants (fastest edge -- the same regime the null-control floor above is "
             "drawn from), read against this draw's own measured figure rather than at a "
-            "single selected magnitude:"
+            "single selected magnitude. Each floor is the calibration variant's own "
+            "grid-only implied floor (the ideal PWL source carries no integrator "
+            "error), combined in quadrature with this draw's integrator share "
+            "before the residual is taken, so the bracket and the main table share one "
+            "baseline:"
         )
         a("")
         a(
             "| Trial | Family variant | Injected | Implied floor (fastest edge) | "
-            "Residual vs. this floor |"
+            "Residual vs. this floor (+ integrator) |"
         )
         a("|---|---|---|---|---|")
         for r in ambiguous_covered:
@@ -978,12 +997,39 @@ def render(
                 a("")
                 continue
             widest = max(separable, key=lambda p: p["residual_s"])
+            narrowest = min(separable, key=lambda p: p["residual_s"])
+            lo_frac, hi_frac = narrowest["residual_frac"], widest["residual_frac"]
+            cal_totals = [p["total_floor_s"] for p in points]
+            if r["floor_s"] < min(cal_totals):
+                floor_cmp = "(smaller) "
+            elif r["floor_s"] > max(cal_totals):
+                floor_cmp = "(larger) "
+            else:
+                floor_cmp = ""
+            if len(separable) > 1:
+                numeric_range = (
+                    f"{_ps(widest['residual_s'])} ({_pct(hi_frac)}), at "
+                    f"{widest['variant']}'s {_pct(widest['injected_frac'])}-injected "
+                    f"implied floor, down to {_ps(narrowest['residual_s'])} "
+                    f"({_pct(lo_frac)}), at {narrowest['variant']}'s "
+                    f"{_pct(narrowest['injected_frac'])}-injected implied floor"
+                )
+            else:
+                numeric_range = (
+                    f"{_ps(widest['residual_s'])} ({_pct(hi_frac)}), at "
+                    f"{widest['variant']}'s {_pct(widest['injected_frac'])}-injected "
+                    "implied floor -- the only fully-unresolved variant this draw's own "
+                    "measured figure clears"
+                )
+            if lo_frac > ROW_9_MAX_FRAC:
+                where = "still above"
+            elif hi_frac <= ROW_9_MAX_FRAC:
+                where = "inside"
+            else:
+                where = "straddling"
             a(
                 f"Trial {draw['trial']}'s bracket over this family runs from "
-                f"{_ps(widest['residual_s'])} ({_pct(widest['residual_frac'])}), at "
-                f"{widest['variant']}'s {_pct(widest['injected_frac'])}-injected implied "
-                "floor -- the only fully-unresolved variant this draw's own measured "
-                "figure clears"
+                + numeric_range
                 + (
                     ", through **not separable** at "
                     + " and ".join(p["variant"] for p in not_separable)
@@ -993,17 +1039,23 @@ def render(
                     else ""
                 )
                 + f". Against the {_ps(r['residual_s'])} ({_pct(r['residual_frac'])}) "
-                "already reported above under the (smaller) null-control floor, the "
-                "bracket does not move the verdict: its numeric end, "
-                f"{_pct(widest['residual_frac'])}, is "
+                f"already reported above under the {floor_cmp}null-control floor, the "
+                "bracket does not move the verdict: its numeric "
+                + ("end, " if len(separable) == 1 else "range, ")
                 + (
-                    "still above"
-                    if widest["residual_frac"] > ROW_9_MAX_FRAC
-                    else "inside"
+                    f"{_pct(hi_frac)}"
+                    if len(separable) == 1
+                    else f"{_pct(lo_frac)} to {_pct(hi_frac)}"
                 )
-                + " row 9's 1.0 % bound, and its non-numeric end says only that the "
-                "measurement cannot rule out that a larger share of this draw's own "
-                "measured spread is floor -- not that the draw is inside the bound."
+                + f", is {where} row 9's 1.0 % bound"
+                + (
+                    ", and its non-numeric end says only that the "
+                    "measurement cannot rule out that a larger share of this draw's own "
+                    "measured spread is floor -- not that the draw is inside the bound."
+                    if not_separable
+                    else ", with every point of the bracket separable at this period "
+                    "and grid, so no end of it is left non-numeric."
+                )
             )
             a("")
     if ambiguous_uncovered:
@@ -1060,7 +1112,8 @@ def render(
         f"- **{len(robust)} of {len(derived['rows'])} "
         f"{_verb(len(robust), 'miss', 'misses')} it even under the most "
         "pessimistic floor arithmetic allows at this grid** "
-        f"({_ps(derived['unresolved_worst_s'])} per period)"
+        f"({_ps(derived['unresolved_worst_s'])} per period of grid error, combined in "
+        "quadrature with each draw's own integrator share)"
         + (
             f": {_trials(robust)}. That miss is not readable as a measurement artefact "
             "under any floor model considered here."
@@ -1073,12 +1126,19 @@ def render(
             f"- **The remaining {_trials(ambiguous)} "
             f"{_verb(len(ambiguous), 'keep', 'keeps')} a residual ambiguity, and this "
             "restatement declines to resolve it rather than argue it away.** "
-            "Their own magnitude rules out the fully-unresolved, uniformly-spread-phase "
-            f"floor ({_ps(derived['unresolved_uniform_s'])}, which exceeds what they "
-            "measured), but an *intermediate* floor -- edges the grid only partly "
+            + (
+                "Their own magnitude rules out the fully-unresolved, uniformly-spread-phase "
+                f"floor ({_ps(derived['unresolved_uniform_s'])}, which exceeds what they "
+                "measured), but an"
+                if all(r["measured_s"] < derived["unresolved_uniform_s"] for r in ambiguous)
+                else "Their own magnitude does not by itself rule out the "
+                "fully-unresolved, uniformly-spread-phase floor "
+                f"({_ps(derived['unresolved_uniform_s'])}), and an"
+            )
+            + " *intermediate* floor -- edges the grid only partly "
             "resolves, at grid phases spread by the draw's own jitter rather than by a "
-            "constant period's walk -- sits between the null control's figure and their "
-            "measured one, and a large enough one would put them inside the bound. "
+            "constant period's walk -- is not bounded by the null control's figure, "
+            "and a large enough one would put them inside the bound. "
             "`sim/jitter-calibration` (issue #185) measures exactly that regime, at "
             f"{len(derived['calibration_periods_s'])} nominal period(s) so far; "
             + (
@@ -1094,12 +1154,40 @@ def render(
                 else "every ambiguous draw now has one"
             )
             + " -- see \"Why this restatement declines...\" above for the argued "
-            "decision (issue #205): a bracket now applies to the period-and-grid-matched "
-            "draw(s) there without resolving their ambiguity to a pass -- its numeric "
-            "end still misses row 9 and its other end is \"not separable\", never a "
-            "clean bound -- and the period-mismatched draw(s) still have nothing "
-            "period-matched to read, which remains their own open gap, named rather "
-            "than folded into the period-matched draw's treatment."
+            "decision (issue #205)"
+            + (
+                ": a bracket now applies to the period-and-grid-matched draw(s) there "
+                "without resolving their ambiguity to a pass -- "
+                + (
+                    "its numeric range still misses row 9"
+                    if all(
+                        p["residual_frac"] > ROW_9_MAX_FRAC
+                        for r in ambiguous_covered
+                        for p in r["calibration_bracket"]["points"]
+                        if p["residual_s"] is not None
+                    )
+                    else "its numeric range is not wholly inside row 9's bound"
+                )
+                + (
+                    " and its other end is \"not separable\", never a clean bound"
+                    if any(
+                        p["residual_s"] is None
+                        for r in ambiguous_covered
+                        for p in r["calibration_bracket"]["points"]
+                    )
+                    else ""
+                )
+                if ambiguous_covered
+                else ""
+            )
+            + (
+                (" -- and " if ambiguous_covered else ": ")
+                + "the period-mismatched draw(s) still have nothing "
+                "period-matched to read, which remains their own open gap, named rather "
+                "than folded into the period-matched draw's treatment."
+                if ambiguous_uncovered
+                else "."
+            )
         )
     a(
         "- **It does not ratify, relax or restate row 9**, and it does not turn the "

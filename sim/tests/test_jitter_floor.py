@@ -342,6 +342,20 @@ class CommittedEvidenceTests(unittest.TestCase):
         self.assertIn("| A1 | `20260925-022153-30889a3`", text)
         self.assertNotIn("A1s20", text.split("## The regime")[0])
         self.assertIn("(variant `D`) -- the integrator's own share of the floor, **1.543%**", text)
+        # The bracket and settlement sections are written from this record's own
+        # numbers (trial 5, J family, a bracket with no non-separable end), never
+        # from another record's trial-2 shape.
+        self.assertIn("Trial 5's bracket over this family runs from", text)
+        self.assertIn("down to", text)
+        self.assertIn("(larger) null-control floor", text)
+        self.assertIn("every point of the bracket separable", text)
+        self.assertNotIn("the only fully-unresolved variant this draw's own", text)
+        self.assertNotIn("and its non-numeric end says only", text)
+        self.assertNotIn("issue #197", text.split("## What this does and does not settle")[0].split("Applying one")[-1][:200])
+        self.assertIn("combined in quadrature with each draw's own integrator share", text)
+        self.assertNotIn("which exceeds what they measured", text)
+        self.assertNotIn("its other end is \"not separable\"", text)
+        self.assertNotIn("the period-mismatched draw(s) still have nothing", text)
 
     def test_the_current_record_parses_into_five_locked_draws_inside_the_bound(self):
         mc = jitter_floor.parse_mc_record(MC_RECORD)
