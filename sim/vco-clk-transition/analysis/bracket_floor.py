@@ -71,6 +71,7 @@ from analysis_common import (  # noqa: E402
     point_netlist,
     parse_floor_records,
     repo_rel as _repo_rel,
+    spice_literal,
     tran_card,
 )
 
@@ -82,32 +83,74 @@ _TRANSITION_DETAIL_RE = re.compile(
     r"transition time: rise (?P<rise>[\d.]+) ps \(n=(?P<n_rise>\d+)\), "
     r"fall (?P<fall>[\d.]+) ps \(n=(?P<n_fall>\d+)\)"
 )
+#: A record's own statement of the `tran` card it ran (every record minted
+#: after the identity line existed carries it; the driver renders the step
+#: the deck used, so nothing has to be read back from a stored netlist).
+_ANALYSIS_IDENTITY_TRAN_RE = re.compile(
+    r"^\s*- \*\*Analysis identity\*\*:\s*tran\s+(?P<step>\S+)\s+(?P<stop>\S+)", re.M
+)
+#: Whom a record supersedes; standing is derived from these, never stored
+#: (sim/README.md, "Status / supersession language").
+_SUPERSEDES_RE = re.compile(
+    r"^\s*- \*\*Supersedes\*\*:\s*`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})", re.M
+)
+
+
+def current_record(records: list) -> Path:
+    """The one record in `records` that no other record there supersedes.
+
+    A directory legitimately holds a superseded record beside the one that
+    replaced it (the append-only rule keeps both), so "the" record is derived:
+    every id named on some record's `Supersedes` line is set aside, and
+    exactly one must remain."""
+    superseded = set()
+    for path in records:
+        superseded.update(m.group("id") for m in _SUPERSEDES_RE.finditer(path.read_text()))
+    current = [p for p in records if p.stem not in superseded]
+    if len(current) != 1:
+        raise AnalysisError(
+            f"{records[0].parent} holds {len(records)} record(s) of which "
+            f"{len(current)} is/are current (not superseded); this script "
+            "needs exactly one current record (issue #186's single fixed-VCTRL point)"
+        )
+    return current[0]
+
+
+def _own_step_s(text: str, path: Path, experiment: Path, record_id: str):
+    """`(step_s, netlist_path_or_None)`: this record's own dump-grid step.
+
+    Read from the record's own `Analysis identity` line when it carries one;
+    otherwise from its committed per-point netlist (records minted before the
+    identity line existed, whose bytes predate DR-012's artifact store)."""
+    m = _ANALYSIS_IDENTITY_TRAN_RE.search(text)
+    if m is not None:
+        return spice_literal(m.group("step")), None
+    netlist_path = point_netlist(experiment, record_id)
+    step_s, _ = tran_card(netlist_path.read_text(), netlist_path)
+    return step_s, netlist_path
 
 
 def parse_transition_record(experiment: Path) -> dict:
-    """The single measured record of `sim/vco-clk-transition`: rise/fall
-    transition time, and this record's own dump-grid step (read from its
-    committed per-point netlist's injected `tran` card, not assumed)."""
+    """The current measured record of `sim/vco-clk-transition`: rise/fall
+    transition time, and this record's own dump-grid step (read from the
+    record's own statement of its `tran` card, else from its committed
+    per-point netlist -- never assumed)."""
     records = sorted((experiment / "records").glob("*.md"))
-    if len(records) != 1:
-        raise AnalysisError(
-            f"{experiment}/records/ holds {len(records)} record(s); this "
-            "script assumes exactly one (issue #186's single fixed-VCTRL point)"
-        )
-    path = records[0]
+    if not records:
+        raise AnalysisError(f"{experiment}/records/ holds no record")
+    path = current_record(records)
     text = path.read_text()
     record_id = _record_id(text, path)
     m = _TRANSITION_DETAIL_RE.search(text)
     if m is None:
         raise AnalysisError(f"{path}: no '...transition time: rise ... fall ...' detail")
 
-    netlist_path = point_netlist(experiment, record_id)
-    own_step_s, _ = tran_card(netlist_path.read_text(), netlist_path)
+    own_step_s, netlist_path = _own_step_s(text, path, experiment, record_id)
 
     return {
         "record_id": record_id,
         "path": path,
-        "netlist": _repo_rel(netlist_path),
+        "netlist": _repo_rel(netlist_path) if netlist_path is not None else None,
         "rise_s": float(m.group("rise")) * 1e-12,
         "n_rise": int(m.group("n_rise")),
         "fall_s": float(m.group("fall")) * 1e-12,
