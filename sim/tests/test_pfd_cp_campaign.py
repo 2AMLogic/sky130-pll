@@ -1,4 +1,5 @@
-"""Contract tests for the sim/pfd-cp and sim/pfd-cp-resolution manifests (#250).
+"""Contract tests for the sim/pfd-cp, sim/pfd-cp-resolution and sim/pfd-cp-smoke
+manifests (#250, #290).
 
 These pin the #247 measurement contract and the testbench's structure. They
 are not simulation evidence; the evidence is the committed records.
@@ -140,6 +141,66 @@ class PfdCpResolutionManifestTests(unittest.TestCase):
     def test_cites_no_spec_row_and_says_why(self):
         self.assertEqual(self.m["spec_rows"], [])
         self.assertTrue(self.m["spec_rows_note"])
+
+
+class PfdCpSmokeManifestTests(unittest.TestCase):
+    """sim/pfd-cp-smoke: the one-point batch-route smoke of issue #290 -- the
+    main grid's midrail VCTRL row at the nominal point, as one deck."""
+
+    #: The batch fleet's whole-job ceiling on its default `sim` profile
+    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
+    FLEET_JOB_CEILING_S = 3600
+
+    def setUp(self):
+        self.m = manifest("pfd-cp-smoke")
+        self.spec = cpmeasure.CpSpec.from_manifest(self.m)
+        self.main = manifest("pfd-cp")
+
+    def test_is_one_nominal_point_as_one_deck(self):
+        pts = corners.build_matrix(self.m, VALID)
+        self.assertEqual(len(pts), 1)
+        self.assertEqual((pts[0].corner, pts[0].temp_c, round(pts[0].supply_v, 2)), ("tt", 27.0, 1.8))
+        block = cpmeasure.build_cp_control_block(self.spec, 1.8, "p-")
+        self.assertEqual(block.count("\ntran "), len(self.spec.phase_offsets_s))
+
+    def test_is_the_main_grids_midrail_vctrl_row(self):
+        main = cpmeasure.CpSpec.from_manifest(self.main)
+        self.assertEqual(self.spec.vctrl_fractions, (0.5,))
+        self.assertEqual(self.spec.phase_offsets_s, main.phase_offsets_s)
+
+    def test_shares_the_main_campaign_testbench_stimulus_and_window(self):
+        self.assertEqual(
+            (SIM / "pfd-cp-smoke" / "testbench" / self.m["schematic"]).resolve(),
+            (SIM / "pfd-cp" / "testbench" / "tb_pfd_cp.sch").resolve(),
+        )
+        for key in (
+            "frequency_hz", "duty", "rise_s", "fall_s", "first_edge_s", "settle_periods",
+            "integrate_periods", "dump_step_s", "max_step_s", "op",
+        ):
+            self.assertEqual(self.m["cp"][key], self.main["cp"][key], key)
+        self.assertIsNone(self.spec.diagnostic)
+
+    def test_one_deck_fits_the_fleet_whole_job_ceiling(self):
+        # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
+        # and the fleet kills the job at the ceiling; the main grid's own
+        # point (9 x 15 transients) cannot, which is why this smoke exists.
+        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        self.assertGreater(self.main["cp"]["timeout_s"], self.spec.timeout_s)
+
+    def test_cites_no_spec_row_and_says_why(self):
+        self.assertEqual(self.m["spec_rows"], [])
+        self.assertTrue(self.m["spec_rows_note"])
+        self.assertIn("not a characterization", self.m["claim"])
+
+    def test_patches_cleanly_and_declares_one_dump_per_coordinate(self):
+        netlist = "* tb\nV1 VDD GND 1.8\n.lib /p/sky130.lib.spice tt\n.GLOBAL GND\n.end\n"
+        point = corners.build_matrix(self.m, VALID)[0]
+        out = runner.patch_netlist(netlist, self.m, point, cp_spec=self.spec)
+        self.assertIn(".lib /p/sky130.lib.spice tt", out)
+        self.assertIn("V1 VDD GND 1.8", out)
+        self.assertIn(".temp 27", out)
+        self.assertIn(cpmeasure.COMPLETION_MARKER, out)
+        self.assertEqual(len(cpmeasure.waveform_names(self.spec, point.corner_id + "-")), 1 + 15)
 
 
 if __name__ == "__main__":
