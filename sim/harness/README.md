@@ -14,7 +14,9 @@ sim/harness/
   montecarlo.py  build the Monte Carlo trial matrix from a manifest + CLI overrides
   runner.py      xschem-netlist once, patch per point/trial, run ngspice, judge pass/fail
   checkpoint.py  crash-safe per-point progress, and the --resume path's guards
-  measure.py     reduce a transient to frequency / duty / lock time / period jitter
+  measure.py     reduce a transient to frequency / duty / lock time / period jitter (public entry point; re-exports the two below)
+  measure_spec.py     `measure` manifest schema, SPICE literals, formatters, ngspice `.control` stimulus
+  measure_waveform.py pure `wrdata` parsing and waveform primitives (edges, frequency, duty, lock, jitter)
   acmeasure.py   reduce an AC sweep to loop bandwidth / phase margin / gain margin
   cpmeasure.py   charge-pump current/charge analysis (`cp` block): control generation + reducers
   report.py      render the append-only records/<record-id>.md evidence record
