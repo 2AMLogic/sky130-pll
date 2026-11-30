@@ -6,8 +6,12 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
+## Entries
+
 ### 2026-11-30
 
+- **PR #644**: sim(harness): split measure.py into spec, waveform and reduction modules
+- **Issue #640** (closed): Split sim/harness/measure.py (1,915 lines) into spec/stimulus, waveform, and reduction modules
 - **PR #641**: fix: prefer the reported job ceiling in a batch record's note
 - **Issue #639** (closed): sim(harness): the fleet whole-job ceiling printed into a record is a hardcoded local table, not a reported fact
 - **PR #638**: feat(sim): fleet deck jobs honour --jobs and pick a batch profile
@@ -510,18 +514,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **Issue #229** (closed): Design the trim network obligated by the re-cast Output-reference row (DR-0009: range >= +/-15%, <= 0.25%/step, 1-point @ 27C)
 - **Issue #173** (closed): Sweep host cannot load ngspice/xschem: Homebrew dylibs fail code-signature validation (mig callout failed)
 - **Issue #172** (closed): CI runs stuck in queued status for 3.5+ hours (self-hosted runner likely offline)
-
-### 2026-09-30
-
-- **Issue #262** (closed): spec: duplicate decision-record number 0010 on main (hygiene CI failing since PR #230 merge)
-- **Issue #231** (closed): Apply the two ratification keys to PR #230 (DR-0009, Output-reference re-cast) — non-author
-- **Issue #221** (closed): Output-reference row: decide its disposition (re-target vs. defend ±1% untrimmed) — both ratification keys escalated it
-- **PR #230**: ratification: re-cast the Output-reference row (DR-0010)
-- **PR #82**: fix(ratification): remove unwrapped private-repo reference from market-key/SKILL.md
-
-### 2026-09-29
-
-- **Issue #260** (closed): Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #261**: Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #259**: chore: resync installed Loom surfaces (--force past obsolete local edits)
 
