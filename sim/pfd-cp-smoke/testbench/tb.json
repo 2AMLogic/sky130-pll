@@ -1,0 +1,78 @@
+{
+  "schema": "sky130-pll.harness.tb/1",
+  "spec_rows": [],
+  "schematic": "../../pfd-cp/testbench/tb_pfd_cp.sch",
+  "corner_pattern": "(\\.lib\\s+\\S*sky130\\.lib\\.spice\\s+)(\\w+)",
+  "supply_pattern": "(V1 VDD GND )([0-9.]+)",
+  "supply_nominal": 1.8,
+  "methodology_note": "this testbench's DUT is the unchanged design/pfd-cp/pfd_cp.sch driven through its actual ports VDD GND REF DIV CP (no VCO, loop filter or divider; no internal node is forced). CP is held at the swept VCTRL by an ideal voltage clamp whose positive terminal is CP, so a positive clamp current is charge delivered into CP (UP) and a negative one is DN. REF and DIV are equal-frequency 10 MHz, 50 % duty, 0-to-VDD square waves with 100 ps edges; REF's first rising edge is at 100 ns and a positive offset means DIV rises later than REF. 10 MHz is one characterization point inside row 3's range, not coverage of that whole row. Each sweep coordinate settles 20 periods and integrates the next 10 complete periods between REF rising edges, with 5 ps dump spacing and 5 ps ngspice maximum step. The 10 % compliance rule is provisional characterization methodology, not a spec limit, and nothing here is a pass/fail verdict on the design. The charge asymmetry reported is NET-OUTPUT asymmetry: simultaneous opposing branch currents cancel in the clamp current and cannot be separated from it. RELATIVE TO sim/pfd-cp: the stimulus, window, step and reduction are identical; only the coordinate grid is cut to the single VCTRL 0.5 VDD row (all 15 phase offsets), so that the whole point is one deck that finishes inside the batch fleet's whole-job ceiling. It is a route check of the batch executor on a real workload, not a characterization of the charge pump: one VCTRL row of nine cannot yield a compliance window, and its numbers carry no claim beyond this one nominal point.",
+  "analysis": "operating point plus one transient per VCTRL x phase-offset coordinate (`tran 5p 3.1u`-class windows, injected from the `cp` block; one ngspice invocation per PVT point)",
+  "claim": "One-point batch-route smoke for the pfd-cp campaign (issue #290): runs the nominal point (tt, 27 degC, 1.8 V) of the unchanged design/pfd-cp/pfd_cp.sch through the `klt sim` decks[] fleet route as one deck, reduced to the VCTRL = 0.5 VDD row (all 15 phase offsets), to prove the route end to end -- the fleet runs the caller-composed deck, returns every declared dump, and the unchanged cpmeasure reducer judges and reduces them exactly as a local run's would be. It is a route check on a real workload, not a characterization of the charge pump and not the 45-point grid; it ratifies nothing.",
+  "spec_rows_note": "measures no spec row: this is the batch-route smoke of the pfd-cp campaign's harness (issue #290), one nominal point cut to one VCTRL row, not a characterization of a spec quantity (the pfd-cp record owns the row 10 / row 12 citations).",
+  "process_corners": [
+    "tt"
+  ],
+  "temps_c": [
+    27
+  ],
+  "supply_tolerance": 0.0,
+  "cp": {
+    "clamp_source": "VCLAMP",
+    "ref_source": "VREF",
+    "div_source": "VDIV",
+    "up_gate": {
+      "node": "xx1.up",
+      "active": "high"
+    },
+    "dn_gate": {
+      "node": "xx1.dn",
+      "active": "high"
+    },
+    "frequency_hz": "10meg",
+    "duty": 0.5,
+    "rise_s": "100p",
+    "fall_s": "100p",
+    "first_edge_s": "100n",
+    "vctrl_fractions": [
+      0.5
+    ],
+    "phase_offsets_s": [
+      "-25n",
+      "-10n",
+      "-5n",
+      "-1n",
+      "-0.5n",
+      "-0.1n",
+      "-0.05n",
+      0,
+      "0.05n",
+      "0.1n",
+      "0.5n",
+      "1n",
+      "5n",
+      "10n",
+      "25n"
+    ],
+    "settle_periods": 20,
+    "integrate_periods": 10,
+    "dump_step_s": "5p",
+    "max_step_s": "5p",
+    "timeout_s": 2400,
+    "op": {
+      "vectors": [
+        {
+          "label": "NB",
+          "expr": "v(xx1.nb)"
+        },
+        {
+          "label": "PB",
+          "expr": "v(xx1.pb)"
+        },
+        {
+          "label": "IREF (RBIAS branch, @r.xx1.xrbias.rend1[i], ngspice sign)",
+          "expr": "@r.xx1.xrbias.rend1[i]"
+        }
+      ]
+    }
+  }
+}
