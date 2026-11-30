@@ -104,7 +104,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import re
 import sys
 from pathlib import Path
 
@@ -125,6 +124,7 @@ from analysis_common import (  # noqa: E402
     emit_document,
     parse_calibration_point,
     parse_floor_records,
+    parse_hz,
     pct as _pct,
     ps as _ps,
     record_id as _record_id,
@@ -148,8 +148,6 @@ ROW_9_MAX_FRAC = 0.01
 #: than the spacing between any two variants either family runs.
 PERIOD_MATCH_TOL = 1e-3
 
-_FREQ_MHZ_RE = re.compile(r"^(?P<mhz>[\d.]+) MHz$")
-
 
 def parse_mc_record(path: Path) -> dict:
     """The locked draws of a `--mc` record: frequency, jitter, population."""
@@ -159,9 +157,12 @@ def parse_mc_record(path: Path) -> dict:
         locked = cells[3].replace("*", "").strip()
         if locked != "yes":
             continue
-        freq = _FREQ_MHZ_RE.match(cells[5])
+        try:
+            freq_hz = parse_hz(cells[5])
+        except AnalysisError:
+            freq_hz = None
         jitter = MC_JITTER_CELL_RE.match(cells[7])
-        if freq is None or jitter is None:
+        if freq_hz is None or jitter is None:
             raise AnalysisError(
                 f"{path}: locked trial {cells[0]} has an unreadable f_out/jitter "
                 f"cell ({cells[5]!r} / {cells[7]!r})"
@@ -171,7 +172,7 @@ def parse_mc_record(path: Path) -> dict:
                 "trial": int(cells[0]),
                 "seed": int(cells[1]),
                 "verdict": cells[2],
-                "freq_hz": float(freq.group("mhz")) * 1e6,
+                "freq_hz": freq_hz,
                 "jitter_frac": float(jitter.group("pct")) / 100.0,
                 "cycles": int(jitter.group("cycles")),
             }

@@ -13,29 +13,48 @@ estimate only chooses where to look, it is never the evidence.
         --apply sim/vco-2x-iq-25mhz/testbench/tb.json
 
 Stdlib only. Without --apply it prints the table as JSON.
+
+The swept-axis table is read through `sim/analysis_common.parse_swept_table`,
+the parser every `analysis/` script shares, so a record without one is refused
+rather than read as an empty table. Every corner the table mentions is
+reported: one with fewer than three oscillating samples -- none at all
+included -- is listed on stderr and makes the exit status nonzero; it is
+never silently dropped.
+
+Exit status: 0 every corner got an estimate; 1 at least one corner has fewer
+than three oscillating samples; 2 the record has no readable swept-axis table,
+or the manifest passed to --apply cannot be read or written.
 """
 import argparse
 import json
 import math
-import re
 import sys
+from pathlib import Path
 
-ROW = re.compile(
-    r"^\s*\|\s*(\w+)\s*\|\s*(-?[\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]+) (k|M|G)?Hz\s*\|"
-)
-UNIT = {None: 1.0, "k": 1e3, "M": 1e6, "G": 1e9}
+# `sim/analysis_common.py` holds the helpers every analysis script shares. These
+# scripts are run directly and also loaded by path via importlib (sim/tests),
+# so `sim/` goes on sys.path explicitly rather than relying on script-directory
+# insertion.
+_SIM_DIR = Path(__file__).resolve().parents[2]
+if str(_SIM_DIR) not in sys.path:
+    sys.path.insert(0, str(_SIM_DIR))
+
+from analysis_common import AnalysisError, parse_swept_table  # noqa: E402
 
 
 def parse_scan(text):
-    """{corner_id: [(vctrl, f_hz), ...]} from the record's swept-axis table."""
+    """`{corner_id: [(vctrl, f_hz), ...]}` from the record's swept-axis table.
+
+    Every corner the table mentions is a key, holding its oscillating samples
+    only: a point that never oscillated is present with `[]` rather than
+    absent, so the caller reports it instead of losing it.
+    """
     pts = {}
-    for line in text.splitlines():
-        m = ROW.match(line)
-        if not m:
-            continue
-        corner, temp, supply, v, f, unit = m.groups()
-        cid = f"{corner}_{float(temp):g}c_{float(supply):.2f}v"
-        pts.setdefault(cid, []).append((float(v), float(f) * UNIT[unit]))
+    for row in parse_swept_table(text):
+        cid = f"{row['corner']}_{row['temp_c']:g}c_{row['supply_v']:.2f}v"
+        pts.setdefault(cid, [])
+        if row["oscillating"] and row["freq_hz"] is not None:
+            pts[cid].append((row["vctrl_v"], row["freq_hz"]))
     return {k: sorted(set(v)) for k, v in pts.items()}
 
 
@@ -67,25 +86,31 @@ def main(argv=None):
     ap.add_argument("--apply", metavar="TB_JSON")
     a = ap.parse_args(argv)
     offsets = [float(x) for x in a.offsets.split(",")]
-    scan = parse_scan(open(a.record).read())
     table, missing = {}, []
-    for cid, samples in sorted(scan.items()):
-        est = estimate_vctrl(samples, a.target_hz)
-        if est is None:
-            missing.append(cid)
-            continue
-        table[cid] = [round(est + o, 4) for o in offsets]
-    if missing:
-        print(f"no estimate (fewer than 3 oscillating samples): {missing}", file=sys.stderr)
-    if a.apply:
-        d = json.load(open(a.apply))
-        d["measure"]["sweep"]["values"] = [round(0.8 + o, 4) for o in offsets]
-        d["measure"]["sweep"]["per_point"] = table
-        with open(a.apply, "w") as fh:
-            json.dump(d, fh, indent=2)
-            fh.write("\n")
-    else:
-        print(json.dumps(table, indent=1))
+    try:
+        scan = parse_scan(Path(a.record).read_text())
+        for cid, samples in sorted(scan.items()):
+            est = estimate_vctrl(samples, a.target_hz)
+            if est is None:
+                missing.append(cid)
+                continue
+            table[cid] = [round(est + o, 4) for o in offsets]
+        if missing:
+            print(f"no estimate (fewer than 3 oscillating samples): {missing}", file=sys.stderr)
+        if a.apply:
+            tb_json = Path(a.apply)
+            with tb_json.open() as fh:
+                d = json.load(fh)
+            d["measure"]["sweep"]["values"] = [round(0.8 + o, 4) for o in offsets]
+            d["measure"]["sweep"]["per_point"] = table
+            with tb_json.open("w") as fh:
+                json.dump(d, fh, indent=2)
+                fh.write("\n")
+        else:
+            print(json.dumps(table, indent=1))
+    except (AnalysisError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
     return 1 if missing else 0
 
 
