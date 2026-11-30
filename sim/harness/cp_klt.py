@@ -40,6 +40,7 @@ output that never appeared) is returned to the unchanged judge as a failed unit.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -236,12 +237,18 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             float(u["duration_s"]) for u in report["units"]
             if isinstance(u.get("duration_s"), (int, float))
         ]
+        ceiling_s, ceiling_source = _reported_ceiling(remote)
         self.job = {
             "job_id": remote.get("job_id"),
             "instance_type": remote.get("instance_type"),
             "lifecycle": remote.get("lifecycle"),
             # What the fleet reports the job ran under (`sim` when unset).
             "image_profile": remote.get("image_profile") or "sim",
+            # The whole-job ceiling the client `klt` assessed the job against
+            # and where it resolved it from (`fleet_config`/`request`/`env`/
+            # `default`), both `None` when the report carries no assessment.
+            "ceiling_s": ceiling_s,
+            "ceiling_source": ceiling_source,
             "max_workers": self.max_workers,
             "longest_deck_s": max(durations) if durations else None,
             "runner_klt_version": remote.get("runner_klt_version"),
@@ -375,10 +382,31 @@ def _looks_like_decks_unsupported(text: str) -> bool:
                                or "netlist" in low)
 
 
-#: The fleet's whole-job ceiling per profile (2am `infra/aws/batch-fleet.env`):
-#: the age at which the harness kills the whole job and returns every unit
-#: `batch_job_timeout`.
-PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200}
+def _reported_ceiling(remote: dict) -> tuple:
+    """``(max_job_seconds, max_job_seconds_source)`` from a report's
+    ``environment.remote.job_ceiling`` -- the client `klt`'s own pre-submit
+    assessment of the job against the fleet's whole-job ceiling -- or
+    ``(None, None)`` when the report carries none."""
+    assessment = remote.get("job_ceiling")
+    if not isinstance(assessment, dict):
+        return None, None
+    return assessment.get("max_job_seconds"), assessment.get("max_job_seconds_source")
+
+
+def _ceiling_number(value):
+    """`value` as a printable whole-job ceiling, or `None` when it is not a
+    positive finite number (a report this code does not understand is not a
+    ceiling to write into a record)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _seconds(value) -> str:
+    f = float(value)
+    return str(int(f)) if f.is_integer() else f"{f:g}"
 
 
 def execution_note(prov: dict) -> str:
@@ -386,12 +414,25 @@ def execution_note(prov: dict) -> str:
     profile = job.get("image_profile") or "sim"
     pool = job.get("max_workers")
     longest = job.get("longest_deck_s")
+    reported = _ceiling_number(job.get("ceiling_s"))
+    if reported is not None:
+        source = job.get("ceiling_source")
+        ceiling = (f"whole-job ceiling {_seconds(reported)} s, reported by klt"
+                   + (f": max_job_seconds from {source}" if source else ""))
+    else:
+        # The report carried no ceiling: this repo's own figure for the
+        # profile, which it believes about the fleet and cannot check against
+        # it (the source lives in another repo). A direct lookup: a profile
+        # without a ceiling is a bug to raise on, never a `?` in a record.
+        configured = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[profile]
+        ceiling = (f"whole-job ceiling {_seconds(configured)} s, "
+                   "this repo's configured figure for the profile, not a reported one")
     return (
         "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
         f"contract), {job.get('unit_count', '?')} deck(s) in one job, job_id: "
         f"`{job.get('job_id')}`, instance_type: `{job.get('instance_type')}`, "
-        f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` (whole-job "
-        f"ceiling {PROFILE_CEILING_S.get(profile, '?')} s), {pool} deck(s) at a time, "
+        f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` ({ceiling}), "
+        f"{pool} deck(s) at a time, "
         + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
         + f"ngspice {job.get('engine_version')}, "
         f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "

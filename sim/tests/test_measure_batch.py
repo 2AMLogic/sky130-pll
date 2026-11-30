@@ -38,19 +38,32 @@ def manifest(name: str) -> dict:
 
 class MeasureFakeKlt(FakeKlt):
     """FakeKlt for `measure` decks; like the real client, the report's
-    `environment.remote` echoes the profile the request asked for."""
+    `environment.remote` echoes the profile the request asked for. `ceiling`
+    (a `(max_job_seconds, max_job_seconds_source)` pair) makes the report
+    carry a `job_ceiling` assessment the way the real client's does; without
+    it the report carries none."""
+
+    def __init__(self, spec, mode=None, ceiling=None):
+        super().__init__(spec, mode)
+        self.ceiling = ceiling
 
     def _dump(self, name):
         return "0 0\n1e-9 1\n"
 
     def __call__(self, cmd, capture_output=True, text=True, timeout=None):
         proc = super().__call__(cmd, capture_output, text, timeout)
-        if cmd[1] != "--version":
+        if cmd[1] != "--version" and proc.returncode == 0:
             req_path = Path(cmd[2])
             profile = (json.loads(req_path.read_text()).get("batch") or {}).get("image_profile")
-            if profile is not None:
-                report = json.loads(proc.stdout)
-                report["environment"]["remote"]["image_profile"] = profile
+            report = json.loads(proc.stdout)
+            remote = (report.get("environment") or {}).get("remote")
+            if remote is not None:
+                if profile is not None:
+                    remote["image_profile"] = profile
+                if self.ceiling is not None:
+                    seconds, source = self.ceiling
+                    remote["job_ceiling"] = {
+                        "max_job_seconds": seconds, "max_job_seconds_source": source}
                 proc.stdout = json.dumps(report)
         return proc
 
@@ -141,11 +154,11 @@ class CeilingTests(unittest.TestCase):
 
     LONG = "pll-lock-mc-negative-control"
 
-    def stage(self, man, jobs):
+    def stage(self, man, jobs, ceiling=None):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             spec = measure_mod.MeasureSpec.from_manifest(man)
-            klt = MeasureFakeKlt(spec)
+            klt = MeasureFakeKlt(spec, ceiling=ceiling)
             be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=jobs,
                                     manifest=man, log=lambda *_: None)
             be.klt, be.runner, be._environ = "klt", klt, {
@@ -167,7 +180,8 @@ class CeilingTests(unittest.TestCase):
         req, be = self.stage(manifest("pll-lock"), jobs=2)
         self.assertNotIn("image_profile", req["batch"])
         self.assertEqual(be.provenance()["job"]["image_profile"], "sim")
-        self.assertIn("fleet image profile `sim` (whole-job ceiling 3600 s)",
+        self.assertIsNone(be.provenance()["job"]["ceiling_s"])
+        self.assertIn("fleet image profile `sim` (whole-job ceiling 3600 s",
                       K.execution_note(be.provenance()))
 
     def test_manifest_profile_is_sent_and_echoed_in_the_record_note(self):
@@ -175,8 +189,31 @@ class CeilingTests(unittest.TestCase):
         self.assertEqual(req["batch"]["image_profile"], "simlong")
         self.assertEqual(req["batch"]["runner_version_check"], "warn")
         self.assertEqual(be.provenance()["job"]["image_profile"], "simlong")
-        self.assertIn("fleet image profile `simlong` (whole-job ceiling 7200 s)",
+        self.assertIn("fleet image profile `simlong` (whole-job ceiling 7200 s",
                       K.execution_note(be.provenance()))
+
+    def test_reported_ceiling_reaches_the_provenance_and_the_note(self):
+        # The client's report carries its own `job_ceiling` assessment; the
+        # provenance keeps it and the note prints it over the local figure.
+        req, be = self.stage(manifest(self.LONG), jobs=6, ceiling=(14400.0, "fleet_config"))
+        job = be.provenance()["job"]
+        self.assertEqual((job["ceiling_s"], job["ceiling_source"]), (14400.0, "fleet_config"))
+        note = K.execution_note(be.provenance())
+        self.assertIn("fleet image profile `simlong` (whole-job ceiling 14400 s, "
+                      "reported by klt: max_job_seconds from fleet_config)", note)
+        self.assertNotIn("7200", note)
+        self.assertNotIn("configured figure", note)
+
+    def test_profiles_and_ceilings_are_one_structure(self):
+        self.assertEqual(executor_mod.BATCH_IMAGE_PROFILES,
+                         tuple(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S))
+        for profile, ceiling in executor_mod.BATCH_IMAGE_PROFILE_CEILING_S.items():
+            with self.subTest(profile=profile):
+                self.assertIsInstance(ceiling, int)
+                self.assertGreater(ceiling, 0)
+        self.assertEqual(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S,
+                         {"sim": 3600, "simlong": 7200})
+        self.assertFalse(hasattr(K, "PROFILE_CEILING_S"))
 
     def test_long_deck_campaign_opts_into_simlong(self):
         self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")
@@ -185,6 +222,69 @@ class CeilingTests(unittest.TestCase):
         with self.assertRaisesRegex(executor_mod.ExecutorRefused, "batch_image_profile"):
             executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=1,
                                manifest={**manifest("pll-lock"), "batch_image_profile": "simlonger"})
+
+
+def prov(profile=None, **job):
+    """A `batch` provenance dict for `execution_note()`, as `stage()` writes it
+    (every field the note prints is set, so a `?` in the note can only be the
+    ceiling's)."""
+    return {"executor": "batch",
+            "job": {"job_id": "job-1", "unit_count": 3, "image_profile": profile, **job}}
+
+
+class ExecutionNoteCeilingTests(unittest.TestCase):
+    """What the record's Execution bullet says about the whole-job ceiling
+    (issue #639): the figure the client `klt` reported when the job report
+    carries one, else this repo's own configured figure, worded so a reader
+    can tell which -- `sim/` records are append-only evidence."""
+
+    CONFIGURED = "this repo's configured figure for the profile, not a reported one"
+
+    def test_every_profile_without_a_reported_ceiling_prints_the_configured_figure(self):
+        for profile, ceiling in executor_mod.BATCH_IMAGE_PROFILE_CEILING_S.items():
+            with self.subTest(profile=profile):
+                note = K.execution_note(prov(profile))
+                self.assertIn(f"fleet image profile `{profile}` (whole-job ceiling {ceiling} s, "
+                              f"{self.CONFIGURED})", note)
+                self.assertNotIn("reported by klt", note)
+                self.assertNotIn("?", note)
+
+    def test_every_profile_with_a_reported_ceiling_prints_the_reported_one(self):
+        for profile in executor_mod.BATCH_IMAGE_PROFILES:
+            with self.subTest(profile=profile):
+                note = K.execution_note(prov(profile, ceiling_s=4200.0, ceiling_source="env"))
+                self.assertIn(f"fleet image profile `{profile}` (whole-job ceiling 4200 s, "
+                              "reported by klt: max_job_seconds from env)", note)
+                self.assertNotIn(self.CONFIGURED, note)
+
+    def test_reported_ceiling_wins_over_a_stale_local_figure(self):
+        # #629's shape: the fleet's `simlong` ceiling moves and this repo's
+        # table has not yet -- the record must carry what the job ran under.
+        note = K.execution_note(prov("simlong", ceiling_s=14400.0, ceiling_source="fleet_config"))
+        self.assertIn("whole-job ceiling 14400 s", note)
+        self.assertNotIn("7200", note)
+
+    def test_reported_ceiling_without_a_source_still_says_it_was_reported(self):
+        note = K.execution_note(prov("sim", ceiling_s=3600))
+        self.assertIn("whole-job ceiling 3600 s, reported by klt)", note)
+
+    def test_malformed_reported_ceiling_falls_back_to_the_configured_figure(self):
+        for bad in (None, "", "7200", 0, -1, float("nan"), float("inf"), True):
+            with self.subTest(bad=bad):
+                note = K.execution_note(prov("simlong", ceiling_s=bad,
+                                              ceiling_source="fleet_config"))
+                self.assertIn("whole-job ceiling 7200 s, " + self.CONFIGURED, note)
+                self.assertNotIn("reported by klt", note)
+
+    def test_non_integer_reported_ceiling_prints_as_the_report_gave_it(self):
+        note = K.execution_note(prov("sim", ceiling_s=3600.5, ceiling_source="request"))
+        self.assertIn("whole-job ceiling 3600.5 s", note)
+
+    def test_profile_missing_from_the_mapping_fails_loudly(self):
+        with self.assertRaises(KeyError):
+            K.execution_note(prov("simlonger"))
+        for profile in executor_mod.BATCH_IMAGE_PROFILES:
+            K.execution_note(prov(profile))  # every known name resolves
 
 
 LOCAL_PDK = str(PDK.pdk_root)
