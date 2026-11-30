@@ -432,9 +432,13 @@ def render(rows: list, floors: list, derived: dict) -> str:
         "`sim/harness/measure.period_jitter` applies to the reduced edges."
     )
     a(
-        f"- Null control, for comparison: `sim/jitter-floor/records/` -- {len(floors)} "
+        f"- Null control, for comparison: `sim/jitter-floor/records/` -- "
+        f"{sum(1 for f in floors if _close(f['step_s'], step_s))} "
         "variant record(s) of an ideal pulse source of exactly constant period (true "
-        "period jitter zero by construction)."
+        "period jitter zero by construction) at this campaign's own "
+        f"{1e12 * step_s:.0f} ps dump grid -- the only ones `match_floor` pairs a "
+        "row with, since the floor is a function of ratios to the step and a record "
+        "at another grid is another regime."
     )
     a(
         f"- All at a {1e12 * step_s:.0f} ps dump grid, at "

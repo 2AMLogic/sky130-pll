@@ -156,14 +156,14 @@ class CommittedEvidenceTests(unittest.TestCase):
 
     def test_the_real_record_measures_an_unresolved_edge(self):
         transition = bf.parse_transition_record(EXPERIMENT)
-        floors = bf.parse_floor_records(FLOOR_EXPERIMENT)
+        floors = bf.parse_floor_records(FLOOR_EXPERIMENT, step_s=bf.FAMILY_STEP_S)
         step_s = floors[0]["step_s"]
         self.assertLess(transition["rise_s"], step_s)
         self.assertLess(transition["fall_s"], step_s)
 
     def test_the_real_bracket_sits_strictly_between_a3_and_b(self):
         transition = bf.parse_transition_record(EXPERIMENT)
-        floors = bf.parse_floor_records(FLOOR_EXPERIMENT)
+        floors = bf.parse_floor_records(FLOOR_EXPERIMENT, step_s=bf.FAMILY_STEP_S)
         d = bf.bracket(transition, floors)
         self.assertEqual(d["bracket_lo"]["variant"], "A3")
         self.assertEqual(d["bracket_hi"]["variant"], "B")

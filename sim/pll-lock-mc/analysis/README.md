@@ -1,19 +1,23 @@
 # `sim/pll-lock-mc/analysis/` — the Monte Carlo record, graded and floor-corrected
 
-Three derived readings of one record live here: its **grading** by `klt yield`
-(yield, confidence interval, Cpk, sample-size verdict — the sections from
-"Reproducing" down), its **restatement against the measurement-resolution
-floor** `sim/jitter-floor` measures (issue #178 — see "The measurement floor,
-quantified"), and the **reachability of item 6's negative control** over this
-population (issue #182 — see "Can a negative control fire here at all?"). None
-of them simulates; all three only restate committed artifacts.
+Three derived readings live here: the superseded record's **grading** by
+`klt yield` (yield, confidence interval, Cpk, sample-size verdict — the
+sections from "Reproducing" down), the current record's **restatement against
+the measurement-resolution floor** `sim/jitter-floor` measures at that
+record's own dump grid (issues #178, #636 — see "The measurement floor,
+quantified"), and the **reachability of item 6's negative control** over the
+superseded population (issue #182 — see "Can a negative control fire here at
+all?"). None of them simulates; all three only restate committed artifacts.
 
 
-`sim/pll-lock-mc/records/20260924-222341-a9375a5.md` is this repo's Monte Carlo
-population for **ratified** spec row 9 (period jitter ≤ 1.0 % of the output
-period, RMS, at `CLK` in lock — `DR-006`). The record states its per-trial
-result; it does not state a *yield*, a confidence interval, a Cpk, or whether
-five draws are enough draws to say anything at all.
+`sim/pll-lock-mc/records/20260924-222341-a9375a5.md` is this repo's first Monte
+Carlo record for **ratified** spec row 9 (period jitter ≤ 1.0 % of the output
+period, RMS, at `CLK` in lock — `DR-006`), later superseded by
+`20260925-224917-3a2dd6e.md` (issue #202: the same five seeds under
+`.options reltol=1e-4` and a 20 ps dump grid, 5/5 draws locking and meeting
+row 9 at 0.554–0.717 % RMS). The first record states its per-trial result; it
+does not state a *yield*, a confidence interval, a Cpk, or whether five draws
+are enough draws to say anything at all.
 
 This directory answers those four questions with `klt yield`, the verb
 `klayout-tools`' own T1 checklist names as the machine-checkable evidence for
@@ -31,8 +35,8 @@ manifest does not already carry.**
 | `yield-evidence/spec-limits.json` | Row 9's ratified bound as a spec-limits file (generated). |
 | `yield-evidence/klt-yield-report.json` / `.txt` | `klt yield`'s report over `mc-samples.json` — **the artifact this directory exists to produce**. |
 | `yield-evidence/klt-yield-report-censored-as-failures.json` / `.txt` | The same, over the alternative mapping. Committed so "the mapping does not change the verdict" is checkable rather than asserted. |
-| `jitter_floor.py` | Reads the record's per-trial table **and** `sim/jitter-floor`'s records, and restates the three measured period-jitter figures against the measurement-resolution floor those records put a number on (issue #178). Same `--check` contract. |
-| `jitter-floor/restatement.md` | That restatement (generated) — **the artifact that says whether this campaign's recorded miss is the circuit's or the dump grid's.** See "The measurement floor, quantified" below. |
+| `jitter_floor.py` | Reads the record's per-trial table **and** `sim/jitter-floor`'s records at the record's own dump grid (read from the record's own committed trial netlists, never assumed) **and** the `sim/integrator-floor` variant at the record's own grid and `reltol`, and restates each measured period-jitter figure against those two floors removed together in quadrature (issues #178, #636, #202). Same `--check` contract. The positional argument restates another record — the superseded one against the 200 ps family — on that record's own evidence. |
+| `jitter-floor/restatement.md` | That restatement (generated) — **the artifact that says how much of this campaign's measured period jitter is measurement and how much is the circuit.** See "The measurement floor, quantified" below. |
 | `negative_control_reachability.py` | Reads the two committed reports above plus the committed probe reports, and derives whether `klt yield` can report a negative control `detected` over this campaign **at all** — and, for the populations nobody has run, which ones would. Same `--check` contract; the derived half additionally re-derives every committed probe's interval bounds, verdict and sample-size state and refuses to render if any disagrees with the tool. |
 | `negative-control/probes/*.json` | Eleven synthetic `klt yield` sample-set documents (generated) that probe the tool's negative-control detection rule — evidence about `klt yield`, not about the PLL. |
 | `negative-control/reports/*.json` | `klt yield`'s own outputs over those probes. Committed so the rule is checkable rather than quoted. |
@@ -53,9 +57,13 @@ python3 sim/pll-lock-mc/analysis/yield_evidence.py \
 bash sim/pll-lock-mc/analysis/klt-yield-env.sh            # verify
 bash sim/pll-lock-mc/analysis/klt-yield-env.sh --write    # re-derive
 
-# 3. the measurement-floor restatement (no klt, no PDK -- reads records only)
+# 3. the measurement-floor restatement (no klt, no PDK -- reads records only);
+#    the default is the current record, on its own 20 ps grid
 python3 sim/pll-lock-mc/analysis/jitter_floor.py --check   # verify
 python3 sim/pll-lock-mc/analysis/jitter_floor.py --write   # re-derive
+#    the superseded record restates against the 200 ps family on its own evidence:
+python3 sim/pll-lock-mc/analysis/jitter_floor.py \
+    sim/pll-lock-mc/records/20260924-222341-a9375a5.md      # print only
 
 # 4. the negative-control probes and the reachability verdict
 #    (--write-probes needs no klt; re-run step 2 after changing a probe)
@@ -223,13 +231,18 @@ the next thing to spend it on:
    1.0 % bound by 1.47 sample standard deviations, so the question 183 samples
    answers is "how far below the bound is the yield", not "is the row met".
 2. **The binding uncertainty is not sampling noise.** Each sample carries the
-   200 ps dump-grid resolution floor the record states, against a 40 ps budget.
-   That floor is **no longer unquantified** — `sim/jitter-floor` measured it
-   (#178) and `jitter-floor/restatement.md` below restates these figures against
-   it — and the answer is that it does not explain the miss. The residual
-   uncertainty it leaves is still not sampling noise, though: it is the floor a
-   *jittering* signal carries — which the null control cannot reach, and which
-   `sim/jitter-calibration` has since measured directly (#185, see below) — and
+   200 ps dump-grid resolution floor the record states, against a 40 ps budget
+   — and, as `sim/integrator-floor` later measured (#202), the integrator's own
+   error at ngspice's default tolerances, 1.543 % for a DUT with no jitter at
+   all. Neither floor is unquantified: restating these figures against both
+   removed together in quadrature (see "The measurement floor, quantified"
+   below, the superseded record's paragraph) leaves one of the three draws
+   still missing and that one not under the most pessimistic floor arithmetic —
+   so at these settings the miss is the measurement's before it is the
+   design's, which is why the campaign was re-run at `reltol=1e-4` and a 20 ps
+   grid. What that restatement still leaves open is not sampling noise either:
+   the floor a *jittering* signal carries, which the null control cannot reach
+   and `sim/jitter-calibration` has measured directly (#185, see below), and
    which draw sits at which end of the floor family (#186). Buying 300 more
    draws sharpens none of those.
 3. **A sized campaign also needs a negative control**, and — measured since,
@@ -265,53 +278,86 @@ draws of 5, interval [0, 0.71], sample size insufficient.
 ## The measurement floor, quantified
 
 `jitter-floor/restatement.md` is the second artifact this directory exists to
-produce, and it answers the question the record itself had to leave open: **is
-the 1.584 % / 1.851 % / 3.073 % miss the circuit's, or the 200 ps dump grid's?**
+produce. For the **current record**, `20260925-224917-3a2dd6e`, it answers the
+question the record itself had to leave open: **is each of its 0.554–0.717 %
+RMS figures the circuit's, or the 20 ps dump grid's?** (Until issue #636 the
+committed restatement was of the superseded record, against a 200 ps floor —
+the right floor for *that* record, and the wrong one for this one by a factor
+of ten.)
 
-`sim/jitter-floor` (#178) measures the floor directly, with no PLL transient at
-all — an ideal source of exactly constant period (true jitter zero) through the
-identical reducer at the identical grid. Its family, and this campaign's figures
-restated against it:
+`sim/jitter-floor` (#178, #636) measures the floor directly, with no PLL
+transient at all — an ideal source of exactly constant period (true jitter
+zero) through the identical reducer, at **the record's own grid and settings**
+(`tran 20p 50u 0 200p`, `.options reltol=1e-4`). It holds one family per dump
+grid a Monte Carlo record was minted at; `jitter_floor.py` reads the record's
+grid from the trials' own committed netlists and takes only that family,
+refusing when there is none, so a 200 ps floor can never be restated against a
+20 ps measurement. The 20 ps family — one period within 0.04 % of every locked
+draw, the same edge/step ratios as the 200 ps family:
 
-| Trial | Measured | Floor at that draw's period | Floor-removed | Still misses row 9? |
+| Variant | Record | Edge (TR = TF) | Edge / step | Floor |
 | --- | --- | --- | --- | --- |
-| 2 | 1.584 % (63.3 ps) | 0.381 % (15.2 ps) | 1.537 % | yes |
-| 3 | 1.851 % (73.9 ps) | 0.720 % (28.7 ps) | 1.705 % | yes |
-| 5 | 3.073 % (120.4 ps) | 2.371 % (92.9 ps) | 1.955 % | yes |
+| A1s20 | `20261130-104046-08e2019` | 2 ps | 0.1 | **0.216 %** |
+| Bs20 | `20261130-104026-08e2019` | 20 ps | 1 | 0.043 % |
+| Cs20 | `20261130-104037-08e2019` | 100 ps | 5 | 0.000 % |
 
-At the other end of the family — an edge the grid resolves rather than one it
-cannot — the measured floor is **0.000 %** and the figures stand unchanged. So
-under both regimes the control covers, the recorded miss is attributable to the
-circuit, and trial 5 misses even under the most pessimistic floor the arithmetic
-allows at this grid (`tran_step/2` = 100 ps). The generated document states the
-one gap that remains — an *intermediate* floor, for edges the grid only partly
-resolves at grid phases spread by a draw's own jitter, could still put trials 2
-and 3 inside the bound, and only a source of known **nonzero** injected jitter
-(#185) settles that.
+Beside the grid's share there is the **integrator's** (#202):
+`sim/integrator-floor`'s variant G runs `design/vco`'s ring open-loop at these
+same settings and reports **0.005 %** — a pulse source cannot show it, because
+its edges sit on the source's own breakpoints rather than on ngspice's timestep
+controller. The two are independent and are removed together, in quadrature
+(`sqrt(measured² − grid² − integrator²)`); the script selects the integrator
+record at the measured record's own grid and `reltol`, never by name. The
+current record's five draws, restated:
 
-**That source now exists**: `sim/jitter-calibration` (#185) is the same kind of
-harness control one step further on — a PWL clock whose rising-edge schedule is
-drawn from a seeded RNG at an exactly specified nonzero RMS period jitter, run
-through the identical reducer at the identical 200 ps grid, so
-*reported*-against-*injected* is a calibration curve rather than a floor. Its
-`analysis/calibration.md` measures what the null control cannot: the floor a
-signal that genuinely jitters carries, and how that floor moves from the
-constant-period walk-phase regime toward the uniformly-spread-phase one as the
-source's own jitter grows relative to the grid step. Read it before applying a
-`sim/jitter-floor` figure to a jittering signal: **which way** that correction
-errs depends on the period. Measured at the campaign's two nominal periods
-(#197), the null control's floor is the *larger* of the two grid bounds at
-`frac(period/step)` = 0.585 and over-corrects, and the *smaller* one at 0.976
-and under-corrects — so a null-control floor is neither a conservative bound
-nor a consistently optimistic one. One of those two periods is trial 2's own;
-what that coverage should change in the restatement below, if anything, is
-**#205**, not this directory's to assume.
+| Trial | Measured | Grid floor (A1s20) | Integrator | Floor-removed | Inside row 9? |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 0.554 % (22.1 ps) | 0.216 % (8.6 ps) | 0.005 % (0.2 ps) | 0.510 % (20.4 ps) | yes, with and without the floor |
+| 2 | 0.669 % (26.7 ps) | 0.216 % | 0.005 % | 0.633 % (25.3 ps) | yes |
+| 3 | 0.717 % (28.6 ps) | 0.216 % | 0.005 % | 0.684 % (27.3 ps) | yes |
+| 4 | 0.633 % (25.3 ps) | 0.216 % | 0.005 % | 0.595 % (23.8 ps) | yes |
+| 5 | 0.600 % (24.0 ps) | 0.216 % | 0.005 % | 0.560 % (22.4 ps) | yes |
 
-None of this moves the record: it stands exactly as written, per
-`sim/README.md`'s append-only rule. The restatement is a derived reading of it,
-and `jitter-floor/restatement.md` is deliberately **not** re-derived against the
-calibration curve here — restating a Monte Carlo draw against a floor measured at
-a *different* source's jitter magnitude is a further step, and it is not taken
+The restatement subtracts the **largest** floor the family measured (the
+unresolved-edge variant), so the residual is a lower bound on the circuit's
+share. That floor is 0.216 % of the period — 30–39 % of each figure's RMS —
+and the rest is the circuit's. Every draw is inside row 9 under every floor
+model considered: the family's fastest edge, its resolved edge (0.000 %, the
+figures unchanged), and the most pessimistic arithmetic the grid allows
+(`step/2` = 10 ps, which would still leave 0.49–0.67 %). **The record's 5/5
+pass is not an artefact of the dump grid** — and this is the restatement of a
+pass, not the rescue of a miss: the record records no miss to attribute.
+
+What it does not settle: which variant the real DUT sits at.
+`sim/vco-clk-transition` (#186) measures `CLK`'s transition time and its
+`analysis/bracket.md` reads it against the **200 ps** family (0.27–0.31× that
+grid's step, strictly between A3 and B); the same reading at 20 ps is not
+taken here. And the regime the null control cannot reproduce — the floor a
+*jittering* signal carries — is `sim/jitter-calibration`'s (#185), every one of
+whose 18 records ran at 200 ps, so nothing calibration-informed is applied to a
+20 ps draw; the generated document says so rather than extrapolating across
+grids.
+
+**The superseded record, through the same script.** `jitter_floor.py
+sim/pll-lock-mc/records/20260924-222341-a9375a5.md` restates that record
+against the 200 ps family and the default-tolerance integrator variant D, both
+selected on its own evidence — and now that the integrator's share is removed
+beside the grid's (1.543 %, larger than row 9's whole budget for a DUT with no
+jitter at all), its three recorded misses read differently from the grid-only
+restatement this section used to quote: trial 2 is **not separable** from its
+floor, trial 3's residual is **inside** the bound (0.726 %), and only trial 5
+still misses (1.200 %) — and not under the most pessimistic floor arithmetic.
+That is the reading `sim/README.md` already argued in prose ("the first
+record's three misses cannot be read as design misses"). It is not committed
+as this directory's document, because the record it reads is superseded; the
+committed restatement is of the current record, which is the one row 9's
+evidence rests on.
+
+None of this moves either record: they stand exactly as written, per
+`sim/README.md`'s append-only rule. The restatement is a derived reading, and
+`jitter-floor/restatement.md` is deliberately **not** re-derived against the
+calibration curve — restating a Monte Carlo draw against a floor measured at a
+*different* source's jitter magnitude is a further step, and it is not taken
 silently inside this README.
 
 ## The negative control: coordinated with #178, not built twice
