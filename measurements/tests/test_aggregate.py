@@ -304,6 +304,104 @@ class ParseLayoutRecordTests(unittest.TestCase):
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MANIFEST)
 
 
+class MalformedDeclarationFallbackTests(unittest.TestCase):
+    """A pre-convention record's citation comes from its experiment's own
+    declaration, and that declaration is held to the same contract the
+    renderers enforce (scripts/spec_rows.py). A malformed one is surfaced as
+    `SOURCE_MALFORMED` -- never silently read as "measures no rows"
+    (`SOURCE_MANIFEST`), never as "declares nothing" (`SOURCE_UNDECLARED`),
+    and never with its bad entry kept (`rows=[-1]`) or dropped (`rows=[]`).
+    The repo-wide guard in test_spec_row_citations.py fails on any *current*
+    record resolving this way, so a typo is caught the push it lands."""
+
+    MALFORMED_DECLARATIONS = (
+        ("empty rows without a note", '{"spec_rows": []}'),
+        ("string entry", '{"spec_rows": ["six"]}'),
+        ("negative row", '{"spec_rows": [-1]}'),
+        ("boolean entry", '{"spec_rows": [true]}'),
+        ("rows not a list", '{"spec_rows": "6, 7"}'),
+        ("corrupt JSON", '{"spec_rows": [6,'),
+        ("non-object JSON", "[6, 7]"),
+        ("null JSON", "null"),
+    )
+
+    def _sim_record(self, tmp: str, declaration: str) -> aggregate.EvidenceRecord:
+        repo_root = Path(tmp)
+        records = repo_root / "sim" / "pdk-smoke" / "records"
+        records.mkdir(parents=True)
+        path = records / "20260814-022011-dcd6160.md"
+        path.write_text(SIM_RECORD_FIXTURE)
+        testbench = repo_root / "sim" / "pdk-smoke" / "testbench"
+        testbench.mkdir(parents=True)
+        (testbench / "tb.json").write_text(declaration)
+        return aggregate.parse_sim_record(path, repo_root=repo_root)
+
+    def _layout_record(self, tmp: str, declaration: str) -> aggregate.EvidenceRecord:
+        repo_root = Path(tmp)
+        report_dir = repo_root / "layout" / "trivial-cell" / "reports" / "20260814-020940-aa2de71"
+        report_dir.mkdir(parents=True)
+        (report_dir / "record.md").write_text(LAYOUT_RECORD_FIXTURE)
+        (repo_root / "layout" / "trivial-cell" / "spec-rows.json").write_text(declaration)
+        return aggregate.parse_layout_record(report_dir / "record.md", repo_root=repo_root)
+
+    def test_malformed_sim_declaration_is_surfaced_as_malformed(self):
+        for name, declaration in self.MALFORMED_DECLARATIONS:
+            with self.subTest(malformed=name), tempfile.TemporaryDirectory() as tmp:
+                rec = self._sim_record(tmp, declaration)
+                self.assertEqual(rec.spec_rows, [])
+                self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MALFORMED)
+
+    def test_malformed_layout_declaration_is_surfaced_as_malformed(self):
+        for name, declaration in self.MALFORMED_DECLARATIONS:
+            with self.subTest(malformed=name), tempfile.TemporaryDirectory() as tmp:
+                rec = self._layout_record(tmp, declaration)
+                self.assertEqual(rec.spec_rows, [])
+                self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MALFORMED)
+
+    def test_malformed_note_names_the_declaration_and_the_rule_it_broke(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._sim_record(tmp, '{"spec_rows": ["six"]}')
+        self.assertIn("sim/pdk-smoke/testbench/tb.json", rec.spec_rows_note)
+        self.assertIn("'six'", rec.spec_rows_note)
+
+    def test_malformed_citation_is_counted_as_undeclared_not_as_manifest_resolved(self):
+        # The scan summary lumps malformed in with undeclared; it must not
+        # inflate the "resolved from the experiment's declaration" count.
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._sim_record(tmp, '{"spec_rows": []}')
+            data = aggregate.build_report([], [rec], repo_root=Path(tmp))
+        self.assertEqual(
+            sum(1 for r in aggregate._all_current(data) if r.spec_rows_source == aggregate.SOURCE_MANIFEST),
+            0,
+        )
+        self.assertEqual(
+            sum(
+                1
+                for r in aggregate._all_current(data)
+                if r.spec_rows_source in (aggregate.SOURCE_UNDECLARED, aggregate.SOURCE_MALFORMED)
+            ),
+            1,
+        )
+
+    def test_object_without_spec_rows_is_still_undeclared(self):
+        # The legacy path is unchanged for a declaration that simply
+        # predates the convention: no `spec_rows` key is "nothing declared".
+        for kind in ("sim", "layout"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                reader = self._sim_record if kind == "sim" else self._layout_record
+                rec = reader(tmp, '{"claim": "x"}')
+                self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_UNDECLARED)
+
+    def test_valid_declaration_still_resolves_from_the_manifest(self):
+        for kind in ("sim", "layout"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                reader = self._sim_record if kind == "sim" else self._layout_record
+                rec = reader(tmp, '{"spec_rows": [1], "spec_rows_note": "lock time"}')
+                self.assertEqual(rec.spec_rows, [1])
+                self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MANIFEST)
+                self.assertEqual(rec.spec_rows_note, "lock time")
+
+
 class SupersessionTests(unittest.TestCase):
     def test_sim_record_named_in_a_newer_records_supersedes_field_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
