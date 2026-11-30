@@ -4,17 +4,7 @@ Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon 
 
 ### 2026-09-30
 
-- **Issue #262** (closed): spec: duplicate decision-record number 0010 on main (hygiene CI failing since PR #230 merge)
-- **Issue #231** (closed): Apply the two ratification keys to PR #230 (DR-0009, Output-reference re-cast) — non-author
-- **Issue #221** (closed): Output-reference row: decide its disposition (re-target vs. defend ±1% untrimmed) — both ratification keys escalated it
-- **PR #230**: ratification: re-cast the Output-reference row (DR-0010)
 - **PR #82**: fix(ratification): remove unwrapped private-repo reference from market-key/SKILL.md
-
-### 2026-09-29
-
-- **Issue #260** (closed): Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #261**: Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #259**: chore: resync installed Loom surfaces (--force past obsolete local edits)
 
 ### 2026-09-27
 
