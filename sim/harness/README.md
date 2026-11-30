@@ -801,6 +801,15 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   executing host); the record states this and carries the job id, instance type,
   lifecycle, ngspice version and runner/client `klt` versions. The model library
   is the fleet image's, not the local pinned install.
+- **Pool width and fleet profile**: `--jobs N` is the fleet job's worker-pool
+  width (`options.max_workers`): N decks run at once on the job instance, as N
+  units would locally, so keep N at or below the instance's physical cores
+  (8 on the 16-vCPU rows). A manifest's `"batch_image_profile"` key selects the
+  fleet profile the job launches under -- `"simlong"` for the opt-in 7200 s
+  whole-job ceiling instead of the default `sim`'s 3600 s (`executor.
+  batch_image_profile`; anything else is refused before a submit). The record's
+  Execution bullet carries the profile the fleet reported, the pool width and
+  the longest deck's duration.
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
   `sim/loop-ripple` take the same route with `--executor batch`. Each point's
   patched deck (manifest-owned `tran` window plus `wrdata` dumps) is one
@@ -846,7 +855,14 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   per PVT point either -- `--executor batch` on those manifests mints no
   record as they stand (the grid, #218, needs a point split across decks or a
   longer ceiling). Size a `measure` deck to the ceiling, as
-  `sim/pll-lock-smoke/` does.
+  `sim/pll-lock-smoke/` does. A deck-list job is one job: it cannot be
+  sharded, so its wall time is `ceil(n_decks / --jobs) x (longest deck)`, and
+  that product -- not the per-deck `timeout_s` -- has to fit the profile's
+  ceiling. A 50 us cold-start `measure` deck (`sim/pll-lock-mc`'s trials, the
+  negative control's likewise) is near the `sim` ceiling in one engine; with
+  every deck of the campaign running at once (`--jobs` = trial count) and
+  `"batch_image_profile": "simlong"` it fits the 7200 s one
+  (`sim/pll-lock-mc-negative-control/`).
 
 ## Monte Carlo (`--mc`)
 

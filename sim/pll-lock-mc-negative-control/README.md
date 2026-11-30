@@ -169,8 +169,10 @@ python3 sim/lf-c1-jitter-sensitivity/testbench/gen_c1_variant.py --check
 python3 sim/pll-lock-mc-negative-control/testbench/gen_tb.py --check
 
 # 1. the campaign: 6 draws, seeds 1..6, the same 50 us cold-start window
-#    sim/pll-lock-mc runs. Cost is this unit's whole difficulty -- see below.
-python3 sim/run_corners.py pll-lock-mc-negative-control --mc --jobs 6
+#    sim/pll-lock-mc runs, on the Spot batch fleet (the deck-list route; the
+#    manifest opts into the simlong profile -- see "Running it on the fleet").
+#    Cost is this unit's whole difficulty -- see below.
+python3 sim/run_corners.py pll-lock-mc-negative-control --mc --jobs 6 --executor batch
 
 # 2. wire the resulting record into the nominal campaign's sample-set documents
 python3 sim/pll-lock-mc/analysis/yield_evidence.py \

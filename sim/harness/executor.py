@@ -21,7 +21,9 @@ Backends
   ``measure`` manifests (issue #365). Only `cp` is auto-routed to it on a host
   that exports ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only
   when asked for (issue #366). The backend **never falls back to local**: a
-  refused or failed submit raises.
+  refused or failed submit raises. ``--jobs`` is the fleet job's worker-pool
+  width, and a manifest's ``"batch_image_profile"`` key (``sim``/``simlong``)
+  selects the fleet profile, i.e. the whole-job ceiling the job is killed at.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
 SSH-fleet ``RemoteBackend`` of issue #146, its ``SKY130_PLL_REMOTE_*``
@@ -215,6 +217,35 @@ def build(
             cp_spec=cp_mod.CpSpec.from_manifest(manifest),
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),
             log=log,
-            max_workers=min(max(1, int(jobs)), 2),
+            # `--jobs` is the worker-pool width on every backend: the fleet
+            # job runs this many decks at once (bounded by the instance's
+            # physical cores), so a campaign sized to the whole-job ceiling
+            # is not stretched over `ceil(n / 2)` serial waves.
+            max_workers=max(1, int(jobs)),
+            image_profile=batch_image_profile(manifest),
         )
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")
+
+
+#: Fleet profiles a deck-list job may ask for by name (2am
+#: `infra/aws/batch-fleet.env`): `sim` is the default 3600 s whole-job ceiling,
+#: `simlong` the opt-in 7200 s one on the same image.
+BATCH_IMAGE_PROFILES = ("sim", "simlong")
+
+
+def batch_image_profile(manifest: dict) -> str | None:
+    """The manifest's `"batch_image_profile"` key, or `None` for the fleet default.
+
+    Raises :class:`ExecutorRefused` for any value but :data:`BATCH_IMAGE_PROFILES`
+    -- a misspelt profile would otherwise be launched under the default ceiling
+    and killed there, since only the fleet raises on an unknown tag.
+    """
+    profile = manifest.get("batch_image_profile")
+    if profile is None:
+        return None
+    if profile not in BATCH_IMAGE_PROFILES:
+        raise ExecutorRefused(
+            f"manifest batch_image_profile {profile!r} is not one of "
+            f"{', '.join(BATCH_IMAGE_PROFILES)}"
+        )
+    return profile

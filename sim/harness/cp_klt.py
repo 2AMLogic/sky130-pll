@@ -111,11 +111,16 @@ def unit_outputs(spec, corner_id: str) -> list:
 
 def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
                   max_workers: int, deck_name_for=lambda u: f"{u.corner_id}.spice",
-                  spiceinit_name: str = ".spiceinit") -> dict:
+                  spiceinit_name: str = ".spiceinit", image_profile: str | None = None) -> dict:
     """The `klt sim` deck-list request: one `decks[]` entry per unit.
 
     Deck and input paths are relative to the request file. No corner fields
-    are present (a deck-list request must not carry them)."""
+    are present (a deck-list request must not carry them). `image_profile`
+    (`sim`/`simlong`) selects the fleet profile the job launches under; `None`
+    leaves the fleet default (`sim`, a 3600 s whole-job ceiling)."""
+    batch = {"runner_version_check": "warn"}
+    if image_profile is not None:
+        batch["image_profile"] = image_profile
     return {
         "engine": "ngspice",
         "backend": "batch",
@@ -133,7 +138,7 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
         "options": {"timeout_s": timeout_s, "max_workers": max_workers},
         # The fleet runner image may pin an older klt than the client; the
         # request uses only the deck-list contract, so skew is warned, not enforced.
-        "batch": {"runner_version_check": "warn"},
+        "batch": batch,
     }
 
 
@@ -151,7 +156,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
     def __init__(self, *, pdk, spiceinit: Path, cp_spec=None, measure_spec=None, klt: str | None = None,
                  runner=None, log=print, capacity_retries: int = 30,
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
-                 max_workers: int = 2, environ: dict | None = None):
+                 max_workers: int = 2, environ: dict | None = None,
+                 image_profile: str | None = None):
         self._pdk = pdk
         self._spiceinit = Path(spiceinit)
         # Exactly one analysis spec names the dumps a unit promises.
@@ -165,6 +171,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self.capacity_retries, self.capacity_wait_s = capacity_retries, capacity_wait_s
         self._sleep = sleep
         self.max_workers = max(1, int(max_workers))
+        #: Fleet profile the job asks for (`sim`/`simlong`), `None` for default.
+        self.image_profile = image_profile
         self._collected: dict = {}
         self.job: dict = {}
 
@@ -211,6 +219,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             units, pdk_variant=self._pdk.variant,
             outputs_for=lambda u: unit_outputs(self._spec, u.corner_id),
             timeout_s=timeout_s, max_workers=self.max_workers,
+            image_profile=self.image_profile,
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
         version = self.klt_version()
@@ -223,10 +232,18 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         shutil.rmtree(bdir / "out", ignore_errors=True)
         env = report.get("environment") or {}
         remote = env.get("remote") or {}
+        durations = [
+            float(u["duration_s"]) for u in report["units"]
+            if isinstance(u.get("duration_s"), (int, float))
+        ]
         self.job = {
             "job_id": remote.get("job_id"),
             "instance_type": remote.get("instance_type"),
             "lifecycle": remote.get("lifecycle"),
+            # What the fleet reports the job ran under (`sim` when unset).
+            "image_profile": remote.get("image_profile") or "sim",
+            "max_workers": self.max_workers,
+            "longest_deck_s": max(durations) if durations else None,
             "runner_klt_version": remote.get("runner_klt_version"),
             "client_klt_version": remote.get("client_klt_version") or version,
             "installed_klt_version": version,
@@ -358,13 +375,25 @@ def _looks_like_decks_unsupported(text: str) -> bool:
                                or "netlist" in low)
 
 
+#: The fleet's whole-job ceiling per profile (2am `infra/aws/batch-fleet.env`):
+#: the age at which the harness kills the whole job and returns every unit
+#: `batch_job_timeout`.
+PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200}
+
+
 def execution_note(prov: dict) -> str:
     job = prov.get("job") or {}
+    profile = job.get("image_profile") or "sim"
+    pool = job.get("max_workers")
+    longest = job.get("longest_deck_s")
     return (
         "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
         f"contract), {job.get('unit_count', '?')} deck(s) in one job, job_id: "
         f"`{job.get('job_id')}`, instance_type: `{job.get('instance_type')}`, "
-        f"lifecycle: `{job.get('lifecycle')}`, ngspice {job.get('engine_version')}, "
+        f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` (whole-job "
+        f"ceiling {PROFILE_CEILING_S.get(profile, '?')} s), {pool} deck(s) at a time, "
+        + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
+        + f"ngspice {job.get('engine_version')}, "
         f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
         f"(installed `klt --version`: {job.get('installed_klt_version')}). Each PVT point is one "
         "caller-composed deck run byte-for-byte as `ngspice -b` on the fleet; the only difference "
