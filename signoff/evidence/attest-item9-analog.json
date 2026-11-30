@@ -220,7 +220,7 @@
         "role": "testbench",
         "path": "sim/pll-lock-mc-negative-control/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:8da73fbc005c592971274d966b60a51d5b8d787c7e8f1d3a126ce1a981b70cf3"
+        "content_hash": "sha256:17ad4e900c8c625d1a3538808c52091c7e6461b52350931aae27561d5467d1a3"
       },
       {
         "check": "present",
