@@ -17,8 +17,11 @@ Backends
   path every record in `sim/` was minted by, and it is stdlib-only.
 - The ``batch`` backend (``--executor batch``, `sim/harness/cp_klt.py`, issue
   #290) submits the unit set to the Spot batch fleet as one `klt sim`
-  ``decks[]`` request. It exists for the charge-pump (`cp`) analysis only and
-  **never falls back to local**: a refused or failed submit raises.
+  ``decks[]`` request. It takes the charge-pump (`cp`) analysis and transient
+  ``measure`` manifests (issue #365). Only `cp` is auto-routed to it on a host
+  that exports ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only
+  when asked for (issue #366). The backend **never falls back to local**: a
+  refused or failed submit raises.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
 SSH-fleet ``RemoteBackend`` of issue #146, its ``SKY130_PLL_REMOTE_*``
