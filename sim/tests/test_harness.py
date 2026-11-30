@@ -29,6 +29,7 @@ from harness import pdk as pdk_mod  # noqa: E402
 from harness import report  # noqa: E402
 from harness import runner  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
+from scripts import spec_rows  # noqa: E402
 
 import test_execution as exec_tests  # noqa: E402
 
@@ -1078,59 +1079,44 @@ class TimeoutDecodingTests(unittest.TestCase):
 
 
 class SpecRowsDeclarationTests(unittest.TestCase):
-    """`spec_rows` is required at the manifest, so every minted record carries
-    the `**Spec row(s)**:` citation `measurements/aggregate.py` matches on
-    (issue #152) -- by construction, not by an author remembering it.
+    """The sim adapter over the shared `spec_rows` contract.
+
+    The declaration rules themselves -- non-negative integer rows, `[]`
+    needs a note, the `monte_carlo` section override, the line format --
+    live in scripts/spec_rows.py and are tested directly by
+    scripts/tests/test_spec_rows.py. What is sim-specific, and what only
+    this suite can pin, is the adapter: `spec_rows_from_manifest` is what
+    `cli.py` / `fmax_cli.py` call, `report.SpecRowsError` is the class they
+    catch, and `report.format_spec_rows` is what `cli.py` /
+    `fmax_report.py` render with -- so every minted record carries the
+    `**Spec row(s)**:` citation `measurements/aggregate.py` matches on
+    (issue #152) by construction, not by an author remembering it.
     """
 
-    def test_missing_declaration_is_an_error_not_a_silent_default(self):
-        with self.assertRaises(report.SpecRowsError) as ctx:
-            report.spec_rows_from_manifest({"claim": "x"})
-        self.assertIn("spec_rows", str(ctx.exception))
+    def test_the_shared_error_and_formatter_are_the_ones_callers_use(self):
+        self.assertIs(report.SpecRowsError, spec_rows.SpecRowsError)
+        self.assertIs(report.format_spec_rows, spec_rows.format_spec_rows)
 
-    def test_non_list_declaration_is_rejected(self):
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": "6, 7"})
-
-    def test_non_row_number_entry_is_rejected(self):
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": ["six"]})
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": [-1]})
-
-    def test_empty_declaration_without_a_note_is_rejected(self):
-        # "this measures no spec row" is a claim, so it has to be argued.
-        with self.assertRaises(report.SpecRowsError):
-            report.spec_rows_from_manifest({"spec_rows": []})
-
-    def test_empty_declaration_with_a_note_is_accepted(self):
+    def test_manifest_declaration_resolves_through_the_shared_contract(self):
         rows, note = report.spec_rows_from_manifest(
-            {"spec_rows": [], "spec_rows_note": "plumbing only"}
+            {"spec_rows": [6, 7], "spec_rows_note": "loop bandwidth"}
         )
-        self.assertEqual(rows, [])
-        self.assertEqual(note, "plumbing only")
+        self.assertEqual((rows, note), ([6, 7], "loop bandwidth"))
 
-    def test_rows_and_optional_note_round_trip(self):
-        rows, note = report.spec_rows_from_manifest({"spec_rows": [6, 7]})
-        self.assertEqual(rows, [6, 7])
-        self.assertEqual(note, "")
-
-    def test_section_override_only_applies_when_it_declares_its_own_rows(self):
+    def test_the_section_override_is_forwarded_for_the_monte_carlo_mode(self):
         manifest = {"spec_rows": [6], "spec_rows_note": "base"}
+        self.assertEqual(report.spec_rows_from_manifest(manifest), ([6], "base"))
         self.assertEqual(
-            report.spec_rows_from_manifest(manifest, section={"claim": "mc"})[0], [6]
-        )
-        self.assertEqual(
-            report.spec_rows_from_manifest(manifest, section={"spec_rows": [9, 10]})[0],
-            [9, 10],
+            report.spec_rows_from_manifest(manifest, section={"spec_rows": [9, 10]}),
+            ([9, 10], ""),
         )
 
-    def test_formatted_line_leads_with_the_row_numbers(self):
-        # The aggregator reads the digits immediately after the colon, so any
-        # prose has to follow them, never precede them.
-        self.assertEqual(report.format_spec_rows([6, 7], ""), "6, 7")
-        self.assertTrue(report.format_spec_rows([6, 7], "why").startswith("6, 7 -- "))
-        self.assertEqual(report.format_spec_rows([], "why"), "none -- why")
+    def test_a_malformed_declaration_raises_the_error_callers_catch(self):
+        for manifest in ({"claim": "x"}, {"spec_rows": "6, 7"}, {"spec_rows": []}):
+            with self.subTest(manifest=manifest):
+                with self.assertRaises(report.SpecRowsError) as ctx:
+                    report.spec_rows_from_manifest(manifest)
+                self.assertIn("spec_rows", str(ctx.exception))
 
     def test_every_checked_in_manifest_declares_spec_rows(self):
         for tb_json in sorted((SIM_DIR).glob("*/testbench/tb.json")):

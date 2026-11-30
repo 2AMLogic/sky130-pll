@@ -19,15 +19,21 @@ from .corners import PvtPoint
 from .montecarlo import McTrial
 from .pdk import ResolvedPdk
 
-# scripts/git_status.py lives at the repo root (shared with
-# layout/bin/render-record.py -- sim/ and layout/ are otherwise independent
-# trees per CLAUDE.md's harness-bootstrap convention), so it isn't reachable
-# via the package-relative imports above.
+# scripts/git_status.py and scripts/spec_rows.py live at the repo root
+# (shared with layout/bin/render_common.py and, for spec_rows,
+# measurements/aggregate.py -- sim/, layout/ and measurements/ are otherwise
+# independent trees per CLAUDE.md's harness-bootstrap convention), so they
+# aren't reachable via the package-relative imports above.
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.git_status import is_dirty, run_git  # noqa: E402
+from scripts.spec_rows import (  # noqa: E402
+    SpecRowsError,
+    format_spec_rows,
+    parse_spec_rows_declaration,
+)
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -71,82 +77,32 @@ def make_record_id(repo_root: Path) -> str:
     return f"{ts}-{sha}"
 
 
-class SpecRowsError(ValueError):
-    """A manifest's `spec_rows` declaration is missing or malformed.
-
-    Raised before any point is simulated (see `sim/harness/cli.py`) so a
-    forgotten declaration costs a second, not a corner run.
-    """
-
-
 def spec_rows_from_manifest(
     manifest: dict, *, section: dict | None = None
 ) -> tuple[list[int], str]:
     """Resolve the `(rows, note)` behind a record's `**Spec row(s)**:` line.
+
+    The declaration contract itself lives in `scripts/spec_rows.py`
+    (`parse_spec_rows_declaration`) and is tested there; this is the sim
+    adapter over it. `SpecRowsError` and `format_spec_rows` are re-exported
+    from the same module because `cli.py` / `fmax_cli.py` catch the former
+    and `cli.py` / `fmax_report.py` call the latter through this module.
 
     `spec_rows` is a **required** manifest key, not an optional one: the
     citation convention `measurements/README.md` documents decayed precisely
     because it depended on an author remembering it per record (issue #152).
     Making it mandatory at the manifest -- the one mutable file per
     experiment, per `sim/README.md`'s append-only rule -- means every record
-    this harness ever mints carries the line by construction.
-
-    - `"spec_rows": [6, 7]` -- this experiment measures spec/target-spec.md
-      rows 6 and 7. `spec_rows_note` is optional context.
-    - `"spec_rows": []` -- this experiment deliberately measures **no** spec
-      row (harness plumbing, a negative control, ...). `spec_rows_note` is
-      then **required**: an empty list is an explicit claim and has to say
-      why, so "measures none" is never confusable with "nobody thought about
-      it".
+    this harness ever mints carries the line by construction. It is raised
+    before any point is simulated (see `sim/harness/cli.py`) so a forgotten
+    or malformed declaration costs a second, not a corner run.
 
     `section` is an optional per-mode override block (today: the manifest's
     `monte_carlo` block), consulted only when it carries its own `spec_rows`
     key -- the same fall-back shape `claim`/`methodology_note`/`analysis`
     already use in `sim/harness/cli.py`.
     """
-    source = section if (section and "spec_rows" in section) else manifest
-    if "spec_rows" not in source:
-        raise SpecRowsError(
-            "manifest declares no `spec_rows` -- every testbench must state "
-            "which spec/target-spec.md row(s) it measures (e.g. "
-            '`"spec_rows": [6, 7]`), or declare `"spec_rows": []` with a '
-            '`"spec_rows_note"` saying why it measures none. See '
-            "measurements/README.md's citation convention."
-        )
-    raw = source["spec_rows"]
-    if not isinstance(raw, list):
-        raise SpecRowsError(
-            f"manifest's `spec_rows` must be a list of row numbers, got {type(raw).__name__}"
-        )
-    rows: list[int] = []
-    for entry in raw:
-        if isinstance(entry, bool) or not isinstance(entry, int) or entry < 0:
-            raise SpecRowsError(
-                f"manifest's `spec_rows` entry {entry!r} is not a non-negative "
-                "spec/target-spec.md row number"
-            )
-        rows.append(entry)
-
-    note = str(source.get("spec_rows_note", "") or "").strip()
-    if not rows and not note:
-        raise SpecRowsError(
-            'manifest declares `"spec_rows": []` (this testbench measures no '
-            "spec/target-spec.md row) without a `spec_rows_note` saying why -- "
-            "an explicit 'measures none' is a claim and must be argued, not "
-            "left blank"
-        )
-    return rows, note
-
-
-def format_spec_rows(rows: list[int], note: str) -> str:
-    """Render the value half of the `- **Spec row(s)**: ...` record line.
-
-    The row numbers come first and are comma-separated, so
-    `measurements/aggregate.py`'s `**Spec row(s)**: <digits>` match reads them
-    without having to understand the prose that may follow.
-    """
-    body = ", ".join(str(n) for n in rows) if rows else "none"
-    return f"{body} -- {note}" if note else body
+    return parse_spec_rows_declaration(manifest, section=section)
 
 
 def _render_header(
