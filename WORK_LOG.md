@@ -10,6 +10,8 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-11-30
 
+- **PR #647**: docs(work-log): drop 86 foreign entries and fix 2 canonical forms
+- **Issue #643** (closed): WORK_LOG.md: 55 historical entries have the wrong PR/Issue kind and number
 - **PR #644**: sim(harness): split measure.py into spec, waveform and reduction modules
 - **Issue #640** (closed): Split sim/harness/measure.py (1,915 lines) into spec/stimulus, waveform, and reduction modules
 - **PR #641**: fix: prefer the reported job ceiling in a batch record's note
@@ -236,8 +238,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #423**: feat(sim): I/Q divide-by-2 cell and 90-point PVT quadrature campaign
 - **Issue #422** (closed): DR-010 evidence: PVT corners and a simulated I/Q divide-by-2 for the 2x VCO CLK/CLK90 path
 
+### 2026-11-07
+
+- **PR #421**: Bump Repo Skills 0.25.1 -> 0.25.10
+
 ### 2026-11-06
 
+- **PR #418**: fmax: resolve --executor batch in fmax_cli, not the cp/measure resolver
 - **PR #411**: design: complete wdb 45-point watchdog grid, watchdog PASS, combined handoff graded
 - **Issue #276** (closed): design: measure independent watchdog and publish LOCK timing handoff
 - **PR #415**: fix: skip pinned boilerplate bytes when staging run evidence
@@ -259,6 +266,7 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-11-02
 
+- **PR #398**: sim: record 2x-VCO oscillation and duty at 50/100/200/400 MHz (tt/27C/1.8V, batch fleet)
 - **Issue #387** (closed): Single-corner 2x VCO duty and CLK-CLK90 offset measurement for DR-010 (tt/27C/1.8V, batch, cap $20)
 
 ### 2026-11-01
