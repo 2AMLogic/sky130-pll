@@ -475,6 +475,69 @@ class MakeVctrlTablesTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertTrue(err.startswith("error: "), err)
 
+    def _apply_to(self, tmp: str, manifest: bytes) -> tuple[int, str, str, bytes]:
+        # `--apply` the committed scan (every corner estimated, so stderr is
+        # otherwise empty) to a scratch manifest holding `manifest`; return the
+        # run's result together with what the file holds after it.
+        tb_json = Path(tmp) / "tb.json"
+        tb_json.write_bytes(manifest)
+        rc, out, err = self._run(self._argv(str(SCAN_RECORD), 25e6, "--apply", str(tb_json)))
+        return rc, out, err, tb_json.read_bytes()
+
+    def test_an_apply_manifest_that_is_not_json_fails_closed(self):
+        # json.load raises JSONDecodeError, a ValueError the handler did not
+        # catch: the run ended in a traceback with exit status 1, the code
+        # that means a scan-coverage shortfall.
+        for label, manifest in (
+            ("not json", b"not json"),
+            ("empty file", b""),
+            ("not text", b"\xff\xfe"),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_without_measure_sweep_fails_closed(self):
+        # Valid JSON, but no `measure.sweep` object to write the tables into:
+        # a missing key raised KeyError and a non-object there raised
+        # TypeError, both uncaught.
+        for label, manifest in (
+            ("no measure", b"{}"),
+            ("no sweep", b'{"measure": {}}'),
+            ("sweep is a list", b'{"measure": {"sweep": []}}'),
+            ("measure is a list", b'{"measure": []}'),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertIn("measure.sweep", err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_whose_top_level_is_not_an_object_fails_closed(self):
+        for label, manifest in (
+            ("list", b"[]"),
+            ("null", b"null"),
+            ("string", b'"tb"'),
+            ("number", b"3"),
+        ):
+            with self.subTest(manifest=label), tempfile.TemporaryDirectory() as tmp:
+                rc, out, err, after = self._apply_to(tmp, manifest)
+                self.assertEqual((rc, out), (2, ""))
+                self.assertTrue(err.startswith("error: "), err)
+                self.assertIn("measure.sweep", err)
+                self.assertEqual(after, manifest)
+
+    def test_an_apply_manifest_that_cannot_be_read_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, out, err = self._run(
+                self._argv(str(SCAN_RECORD), 25e6, "--apply", str(Path(tmp) / "no-such.json"))
+            )
+        self.assertEqual((rc, out), (2, ""))
+        self.assertTrue(err.startswith("error: "), err)
+
 
 if __name__ == "__main__":
     unittest.main()

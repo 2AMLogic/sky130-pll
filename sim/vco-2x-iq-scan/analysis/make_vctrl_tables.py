@@ -78,6 +78,32 @@ def estimate_vctrl(samples, target_hz):
     return min(max(total, lo - span), hi + span)
 
 
+def read_manifest(path):
+    """The parsed `--apply` manifest: a JSON object with a `measure.sweep`
+    object in it, which is the only part of it `main()` writes into.
+
+    Anything else raises `AnalysisError`, so it is reported like an unreadable
+    record instead of ending the run in a traceback: `json.load` raises
+    `JSONDecodeError` or `UnicodeDecodeError` (both `ValueError`) on text that
+    is not JSON, and a missing key or a level that is not an object raises
+    `KeyError` / `TypeError` on the subscript.
+    """
+    try:
+        with path.open() as fh:
+            d = json.load(fh)
+    except ValueError as e:
+        raise AnalysisError(f"{path}: manifest is not valid JSON ({e})") from e
+    try:
+        sweep = d["measure"]["sweep"]
+    except (KeyError, TypeError) as e:
+        raise AnalysisError(
+            f"{path}: manifest has no measure.sweep to write into ({e!r})"
+        ) from e
+    if not isinstance(sweep, dict):
+        raise AnalysisError(f"{path}: manifest measure.sweep is not an object")
+    return d
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("record")
@@ -99,8 +125,7 @@ def main(argv=None):
             print(f"no estimate (fewer than 3 oscillating samples): {missing}", file=sys.stderr)
         if a.apply:
             tb_json = Path(a.apply)
-            with tb_json.open() as fh:
-                d = json.load(fh)
+            d = read_manifest(tb_json)
             d["measure"]["sweep"]["values"] = [round(0.8 + o, 4) for o in offsets]
             d["measure"]["sweep"]["per_point"] = table
             with tb_json.open("w") as fh:
