@@ -442,7 +442,8 @@ when an unrelated node's `.ic` card is added.
 Cross-referencing those starting voltages against the committed open-loop
 VCO record (`sim/vco/records/20260904-163130-f3ae976.md`; its `f6eeac7`
 re-qualification `sim/vco/records/20261130-070036-4154748.md` reproduces
-those six swept points to within 0.256 %) accounts for
+the predecessor's six swept `VCTRL` values at every PVT point to within
+0.256 %) accounts for
 essentially every verdict in the current committed closed-loop baseline:
 the "no oscillation" points are the ones whose operating point put `VCTRL`
 at ~0 V (a genuine cold start, but with a then-3 µs window far too short to
@@ -622,10 +623,11 @@ PVT point's own ten swept `(VCTRL, f)` pairs from
 between the bracketing pair of swept points). Columns marked "never within
 the rail" are corners whose ring does not reach 800 MHz anywhere in the
 supply range — those ten swept points cannot enter the divider's dead band
-at all, and the ΔV shown is the whole remaining rail. The last column extrapolates
-off the record's top swept segment (the sweep stops at `VCTRL` = 1.6 V), so
-it is an estimate, not a measurement. This is arithmetic on committed
-evidence, not a new measurement, and it is not a `sim/` record.
+at all, and the ΔV shown is the whole remaining rail. The last column
+extrapolates off the record's top swept segment (the sweep stops at
+`VCTRL` = 1.6 V), so it is an estimate, not a measurement. This is
+arithmetic on committed evidence, not a new measurement, and it is not a
+`sim/` record.
 
 The table was first derived from that record's predecessor,
 `sim/vco/records/20260904-163130-f3ae976.md`, which swept six `VCTRL`
@@ -640,10 +642,10 @@ on the predecessor and 0.201 V on the standing record.
 
 Read against the ramp rates above, the narrowest capture window —
 `ff`/−40 °C/1.98 V, 0.201 V (0.222 V on the predecessor's six-value sweep) —
-is **5.9 µs** of cold-start ramp. The widest
-is over 50 µs. At 39 of 45 points the ring would free-run above 800 MHz if
-`VCTRL` ever reached the rail, so at 39 of 45 points a failure to capture
-inside that window is unrecoverable.
+is **5.9 µs** of cold-start ramp. The widest is over 50 µs. At 40 of 45
+points the ring would free-run above 800 MHz if `VCTRL` ever reached the
+rail (every point but the five "never within the rail" rows), so at 40 of
+45 points a failure to capture inside that window is unrecoverable.
 
 **Which design levers actually move this, and which do not.** Working from
 `design/loop-filter/DESIGN.md`'s own sizing derivation, `C1 = Icp·Kv·

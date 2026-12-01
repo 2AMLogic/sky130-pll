@@ -203,8 +203,8 @@ measurements (issue #202):
    `VCTRL`-ripple bound, and it tightens **inversely** with `Kvco`: at the
    Monte Carlo base point (`tt`/125 °C/1.80 V, local slope 1509 MHz/V read
    off `sim/vco/records/20261130-070036-4154748.md`, whose 163.8 / 314.7 MHz
-   at 0.800 / 0.900 V are unchanged from the predecessor's) the whole of row 9 buys
-   only **4.69 mV pk-pk** on `VCTRL`, roughly 10x tighter than the
+   at 0.800 / 0.900 V are unchanged from the predecessor's) the whole of
+   row 9 buys only **4.69 mV pk-pk** on `VCTRL`, roughly 10x tighter than the
    corresponding supply-ripple budget derived from this block's own
    `sim/vco-supply-pushing` record. The derivation, and the finding that this
    mechanism is an order of magnitude short of explaining the
@@ -234,9 +234,9 @@ supply-ripple limit), "a VCO supply-pushing campaign on sky130 (frequency vs.
 full DR-003 5-corner x 3-temperature grid crossed with row 1's ratified
 1.62/1.80/1.98 V supply range; re-qualified under open_pdks `f6eeac7` and
 superseding `20260923-141525-e514bb0.md`, whose swept, result and derived
-tables it reproduces byte-for-byte), with `VCTRL` held fixed at four operating
-points spanning this block's characterized free-running span (0.8, 0.9, 1.2,
-1.5 V).
+tables it reproduces byte-for-byte), with `VCTRL` held fixed at four
+operating points spanning this block's characterized free-running span
+(0.8, 0.9, 1.2, 1.5 V).
 
 **What it measures.** `S`, the fractional-frequency supply-pushing figure
 `(1/f) df/dVDD` in `%/V`, derived (not hand-entered — see
