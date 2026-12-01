@@ -103,12 +103,13 @@ def _corners_dir(write: bool, exp_dir: Path, record_id: str, staging=None):
     artifact store when the record is written (DR-012), not copied into the
     checkout. With no `staging` at all it is the in-tree
     sim/<slug>/corners/<record-id>/ path.
-    When --no-write (the default for sim/selftest.sh and a plain CI check:ci
-    run), it is a real temp directory that is cleaned up on exit -- otherwise
-    every non-recording run (which still has to netlist and simulate for
-    real) would leave an orphaned, record-less sim/<slug>/corners/<id>/
-    directory behind, and neither *.spice nor the sim/README.md-mandated
-    un-ignored *.log pattern excludes those from `git add -A` by accident.
+    When --no-write (which sim/selftest.sh --require-pdk passes unless
+    --record is given), it is a real temp directory that is cleaned up on
+    exit -- otherwise every non-recording run (which still has to netlist and
+    simulate for real) would leave an orphaned, record-less
+    sim/<slug>/corners/<id>/ directory behind, and neither *.spice nor the
+    sim/README.md-mandated un-ignored *.log pattern excludes those from
+    `git add -A` by accident.
     """
     if write:
         path = staging.work_dir if staging is not None else exp_dir / "corners" / record_id
