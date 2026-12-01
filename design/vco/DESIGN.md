@@ -191,20 +191,20 @@ measurements (issue #202):
    DESIGN.md` measures `divider_intN` clean through 800 MHz and dead at
    950 MHz. Because this ring's tuning slope is so steep, the `VCTRL`
    interval between the 250 MHz lock point and the 800 MHz cliff is as
-   narrow as **0.201 V** (`ff`/−40 °C/1.98 V, on the ten-`VCTRL`
-   `sim/vco/records/20261130-070036-4154748.md`; its six-point predecessor
-   gave 0.222 V) — about 5.9 µs of cold-start ramp for the loop to capture
-   in before its feedback path dies irrecoverably. A gentler tuning slope
-   widens that window directly. The
-   per-corner table is in `design/top/DESIGN.md`'s "What a cold-start
-   settling-time fix would actually have to target (#98)" section.
+   narrow as **0.201 V** at `ff`/−40 °C/1.98 V in the ten-`VCTRL` record,
+   `sim/vco/records/20261130-070036-4154748.md` (0.222 V on its six-point
+   predecessor). At that corner the loop has about 5.9 µs of cold-start
+   ramp to capture before it loses feedback. A gentler tuning slope widens
+   that window directly. See the per-corner table in `design/top/DESIGN.md`,
+   "What a cold-start settling-time fix would actually have to target (#98)".
 3. **Row 9's control-node ripple budget (added under issue #202).** Period
    jitter converts a `VCTRL` disturbance into a fractional-frequency one
    through this block's local tuning slope, so row 9's 1.0 % bound is also a
    `VCTRL`-ripple bound, and it tightens **inversely** with `Kvco`: at the
    Monte Carlo base point (`tt`/125 °C/1.80 V, local slope 1509 MHz/V read
-   off `sim/vco/records/20260904-163130-f3ae976.md`) the whole of row 9 buys
-   only **4.69 mV pk-pk** on `VCTRL`, roughly 10x tighter than the
+   off `sim/vco/records/20261130-070036-4154748.md`, whose 163.8 / 314.7 MHz
+   at 0.800 / 0.900 V are unchanged from the predecessor's) the whole of
+   row 9 buys only **4.69 mV pk-pk** on `VCTRL`, roughly 10x tighter than the
    corresponding supply-ripple budget derived from this block's own
    `sim/vco-supply-pushing` record. The derivation, and the finding that this
    mechanism is an order of magnitude short of explaining the
@@ -218,9 +218,9 @@ measurements (issue #202):
 
 None of the three is acted on here — a re-size needs its own `sim/vco` re-run plus the
 closed-loop `sim/pll-lock` re-run tracked in #103 to be argued against, and
-`sim/vco/records/20260904-163130-f3ae976.md` (45 points, measured
-692–1751 MHz/V) is the committed evidence any such re-derivation starts
-from, not the informal table above.
+`sim/vco/records/20261130-070036-4154748.md` (45 points, ten `VCTRL` values
+each, measured 692–1751 MHz/V endpoint-to-endpoint) is the committed
+evidence any such re-derivation starts from, not the informal table above.
 
 ## Update (issue #165): supply pushing measured, replacing the borrowed 1.67x ratio
 
@@ -230,11 +230,13 @@ first of two prerequisites for a future ratification of its Budget 1 (the AC
 supply-ripple limit), "a VCO supply-pushing campaign on sky130 (frequency vs.
 `VDD` at fixed `VCTRL`, across the ratified PVT grid) to replace the borrowed
 1.67x ratio." That campaign is now run and recorded:
-`sim/vco-supply-pushing/records/20260923-141525-e514bb0.md` (45/45 PASS, the
+`sim/vco-supply-pushing/records/20261130-070617-4154748.md` (45/45 PASS, the
 full DR-003 5-corner x 3-temperature grid crossed with row 1's ratified
-1.62/1.80/1.98 V supply range), with `VCTRL` held fixed at four operating
-points spanning this block's characterized free-running span (0.8, 0.9, 1.2,
-1.5 V).
+1.62/1.80/1.98 V supply range; re-qualified under open_pdks `f6eeac7` and
+superseding `20260923-141525-e514bb0.md`, whose swept, result and derived
+tables it reproduces byte-for-byte), with `VCTRL` held fixed at four
+operating points spanning this block's characterized free-running span
+(0.8, 0.9, 1.2, 1.5 V).
 
 **What it measures.** `S`, the fractional-frequency supply-pushing figure
 `(1/f) df/dVDD` in `%/V`, derived (not hand-entered — see

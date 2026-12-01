@@ -440,7 +440,10 @@ from ranges across **the entire supply rail** — 1.9 µV at `ff`/−40 °C/
 when an unrelated node's `.ic` card is added.
 
 Cross-referencing those starting voltages against the committed open-loop
-VCO record (`sim/vco/records/20260904-163130-f3ae976.md`) accounts for
+VCO record (`sim/vco/records/20260904-163130-f3ae976.md`; its `f6eeac7`
+re-qualification `sim/vco/records/20261130-070036-4154748.md` reproduces
+the predecessor's six swept `VCTRL` values at every PVT point to within
+0.256 %) accounts for
 essentially every verdict in the current committed closed-loop baseline:
 the "no oscillation" points are the ones whose operating point put `VCTRL`
 at ~0 V (a genuine cold start, but with a then-3 µs window far too short to
@@ -502,11 +505,12 @@ inputs, all from committed evidence or from informal probes described below:
    ~10 µs timescale of acquisition all three are effectively in parallel
    (`R1·C1` = 1.09 µs, `R3·C3` = 34 ns, both short against it).
 3. **Where the VCO's frequency lands per control voltage**, per corner —
-   the committed 45-point open-loop ten-`VCTRL` record
+   the committed open-loop VCO record
    `sim/vco/records/20261130-070036-4154748.md` (the `f6eeac7`
-   re-qualification, #297; it supersedes the six-`VCTRL`
-   `20260904-163130-f3ae976.md`). The ramp table below takes its
-   `VCTRL`-at-250 MHz values from it.
+   re-qualification, #297) sweeps ten `VCTRL` values per PVT point.
+   It supersedes `20260904-163130-f3ae976.md`. At the six shared voltages,
+   the largest frequency difference is 0.256 % (rounded). The ramp table
+   below uses the ten-point record for its 250 MHz crossings.
 
 **The acquisition ramp.** `dVCTRL/dt = Icp/(C1+C2+C3)` = 22.2 mV/µs at the
 slowest measured corner (`ss`/−40 °C/1.62 V) to 33.9 mV/µs at the fastest
@@ -615,55 +619,45 @@ ten-`VCTRL` VCO record (`sim/vco/records/20261130-070036-4154748.md`) at all
 | fs | 125 | 1.80 | 0.900 | 1.370 | 0.470 | 1001 MHz |
 | fs | 125 | 1.98 | 0.920 | 1.313 | 0.393 | 1267 MHz |
 
-*Derivation, so it can be checked or redone: each row log-interpolates that
-PVT point's own ten swept `(VCTRL, f)` pairs (0.8, 0.9, 0.95, 1.0, 1.05, 1.1,
-1.15, 1.2, 1.4, 1.6 V) from
-`sim/vco/records/20261130-070036-4154748.md`, with ln(f) piecewise-linear in
-`VCTRL` between adjacent swept points. The same derivation on the six-point
-predecessor `20260904-163130-f3ae976.md` reproduces the table this document
-carried until #681 exactly, 45/45; on the ten-point record 38 of the 45 rows
-move — the 250 MHz crossing by at most 3 mV, the 800 MHz crossing by −28 to
-+3 mV — because the four points added between 1.0 V and 1.2 V resolve a
-concave stretch of the tuning curve that the six-point chord overshot.
-Columns marked "never within the rail" are corners whose ring does not reach
-800 MHz anywhere in the supply range — those five points cannot enter the
-divider's dead band at all, and the ΔV shown is the whole remaining rail. The
-last column extrapolates off the record's top swept segment (the sweep stops
-at `VCTRL` = 1.6 V), so it is an estimate, not a measurement. This is
-arithmetic on committed evidence, not a new measurement, and it is not a
-`sim/` record.*
+*Each row uses the ten swept `(VCTRL, f)` pairs for that PVT point from
+`sim/vco/records/20261130-070036-4154748.md`. The sweep voltages are
+0.8, 0.9, 0.95, 1.0, 1.05, 1.10, 1.15, 1.2, 1.4 and 1.6 V. Between
+adjacent voltages, the calculation interpolates ln(f) linearly in `VCTRL`.
+The last column estimates the rail frequency by extrapolating the top
+segment beyond 1.6 V. At the five PVT points marked "never within the
+rail", even the extrapolated frequency is below 800 MHz. Their ΔV runs
+from the 250 MHz crossing to the rail.*
 
-Read against the ramp rates above, the narrowest capture window —
-`ff`/−40 °C/1.98 V, 0.201 V — is **5.9 µs** of cold-start ramp at that
-corner's own measured 33.9 mV/µs. The six-point predecessor record gave
-0.222 V and 6.5 µs at the same corner; `DR-005` cites those, as argued at
-the time, and the tables in this section supersede them — a `Kvco` re-size
-argued under #98 / #103 is to be argued against the ten-point figures. The
-next narrowest windows are 0.222 V (`ff`/−40 °C/1.80 V) and 0.226 V
-(`sf`/−40 °C/1.98 V).
+The same calculation on the six-point predecessor,
+`sim/vco/records/20260904-163130-f3ae976.md`, reproduces all 45 rows of
+the earlier table. Adding 0.95, 1.05, 1.10 and 1.15 V (#583) resolves
+more of the tuning curve. Across the two records, 38 of 45 rows change.
+The 250 MHz crossing moves by at most 3 mV and the 800 MHz crossing
+by −28 to +3 mV. At 19 of the 40 points that reach 800 MHz, the crossing
+fell between 1.0 and 1.2 V, where the six-point chord across the concave
+curve overestimated the voltage needed.
 
-*"The widest is over 50 µs."* This sentence, carried from `25d727cb` until
-#681, **is an estimate, not a derived figure**, and no reading of it as a
-window duration reaches 50 µs: the widest window in the table, 0.765 V at
-`sf`/−40 °C/1.62 V, is 34.5 µs even at the slowest measured rate (22.2
-mV/µs). It is kept only as a time-from-cold-start reading, on this
-assumption: the ramp table above gives a rate at five corners (the
-closed-loop check a sixth, `sf`/125 °C/1.80 V at 37.3 mV/µs), of which just
-two — `ss`/125 °C/1.62 V and `ss`/−40 °C/1.62 V — are to-the-rail rows,
-whose 0.747 V and 0.708 V are among the widest windows. At those two
-corners' own measured rates the window ΔV itself is 25.4 µs and 31.9 µs,
-and the ramp from cold start (0 V) to the end of the window — the rail, at
-these two corners — is 55 µs and 73 µs. Only that time-from-cold-start
-reading clears 50 µs; the window duration at the 40 corners without a
-measured rate is not stated.
+At `ff`/−40 °C/1.98 V, the narrowest window is **0.201 V**, or **5.9 µs**
+at that corner's ramp rate of 33.9 mV/µs. DR-005 cites the six-point
+predecessor's 0.222 V and 6.5 µs at this corner. The tables in this
+section supersede those figures for future `Kvco` sizing under #98 and
+#103. The next narrowest windows are 0.222 V at `ff`/−40 °C/1.80 V and
+0.226 V at `sf`/−40 °C/1.98 V.
 
-At **40** of 45 points the ring would free-run above 800 MHz if `VCTRL`
-ever reached the rail, so at 40 of 45 points a failure to capture inside
-that window is unrecoverable. Counting rule: rows of the last column, `f`
-at `VCTRL` = VDD, above 800 MHz — the five rows at or below 800 MHz are
-exactly the five "never within the rail" rows. (This read "39 of 45" from
-`25d727cb` until #681; the table it counts was byte-identical over that
-span and gives 40 on both the six-point and the ten-point derivation.)
+The earlier “over 50 µs” estimate applies to the ramp from cold start
+(0 V) to the rail, assuming the ramp rate stays constant. Two corners
+with measured pump current illustrate the distinction. At
+`ss`/125 °C/1.62 V (29.4 mV/µs), the 0.747 V window takes 25.4 µs to
+traverse, and the full 1.62 V ramp takes 55 µs. At `ss`/−40 °C/1.62 V
+(22.2 mV/µs), the 0.708 V window takes 31.9 µs and the full ramp takes
+73 µs. The widest voltage window is 0.765 V at `sf`/−40 °C/1.62 V.
+Using that tabulated width and the slowest measured rate (22.2 mV/µs)
+gives 34.5 µs. That corner's own ramp rate is unknown. The ramp table
+covers five corners, and the closed-loop check gives a sixth rate at `sf`/125 °C/1.80 V (37.3 mV/µs).
+
+Counting rows with `f` at `VCTRL` = VDD above 800 MHz gives **40 of 45**
+PVT points. At each of those points, failure to capture inside the window
+is unrecoverable. The other five are the “never within the rail” rows.
 
 **Which design levers actually move this, and which do not.** Working from
 `design/loop-filter/DESIGN.md`'s own sizing derivation, `C1 = Icp·Kv·
@@ -932,7 +926,7 @@ linear in a tuning slope varying ~2.5x across the ratified grid.
 
 The Monte Carlo base point is `tt`/125 °C/1.80 V, `N` = 25 against a 10 MHz
 reference, so `f_out` = 250 MHz and one reference period spans 25 output
-cycles. `sim/vco/records/20260904-163130-f3ae976.md` measures the open-loop
+cycles. `sim/vco/records/20261130-070036-4154748.md` measures the open-loop
 ring at exactly that (corner, temperature, supply):
 
 | `VCTRL` | `f_out` |
@@ -948,7 +942,7 @@ ring at exactly that (corner, temperature, supply):
   those two measured points: **0.865 V** — consistent with the 0.869 V this
   document's own cold-start table lists for `tt`/27 °C/1.80 V.
 - **Supply pushing at that bias**, from
-  `sim/vco-supply-pushing/records/20260923-141525-e514bb0.md`'s derived
+  `sim/vco-supply-pushing/records/20261130-070617-4154748.md`'s derived
   `S_span` column at `tt`/125 °C (−77.7 %/V at `VCTRL` = 0.800 V, −49.3 %/V at
   0.900 V), linearly interpolated to 0.865 V: **−59.3 %/V**.
 
@@ -1073,7 +1067,7 @@ identified twice as the only lever with real headroom:
 |---|---|---|
 | Row-9 `VCTRL`-ripple budget | `sigma_VCTRL <= 0.01 * f / Kvco` — **inversely** proportional | this section |
 | Cold-start acquisition time | `t_ramp = V_op * Kvco * sec(phi_m) / (N * omega_c^2)` — **linear**; `Icp` and the individual `R`/`C` values cancel exactly | `design/loop-filter/DESIGN.md`, "Cold-start acquisition time: measured, and why `Icp` is not a lever" |
-| Capture window before the divider's 800 MHz cliff | widens as the slope flattens (as narrow as 0.201 V today on the ten-`VCTRL` record; 0.222 V on its six-point predecessor) | this document, "What a cold-start settling-time fix would actually have to target" |
+| Capture window before the divider's 800 MHz cliff | widens as the slope flattens (minimum 0.201 V on the ten-`VCTRL` record, previously 0.222 V on its six-point predecessor) | this document, "What a cold-start settling-time fix would actually have to target" |
 | Loop-gain spread the fixed filter must absorb | 2.53x today (692–1751 MHz/V) | `design/loop-filter/DESIGN.md`, "Choosing a single `Kvco` for a fixed filter" |
 
 `design/vco/DESIGN.md` already names the implementation levers for a gentler

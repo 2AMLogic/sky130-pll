@@ -9,7 +9,9 @@ two inputs that have since been superseded by committed evidence: a
 documented `Icp = 5 µA` placeholder (`design/pfd-cp/DESIGN.md` subsequently
 landed `Icp = 10 µA`) and `Kvco = 460 MHz/V` read off `design/vco/DESIGN.md`'s
 informal sanity-check table (`sim/vco/records/20260904-163130-f3ae976.md`
-subsequently measured 692–1751 MHz/V across the full PVT grid). At those real
+subsequently measured 692–1751 MHz/V across the full PVT grid, a spread its
+`f6eeac7` re-qualification `sim/vco/records/20261130-070036-4154748.md`
+reproduces at 691.9–1751 MHz/V). At those real
 inputs the as-authored filter missed DRAFT rows 6 and 7 at several PVT points
 — that is what `sim/loop-ac/records/20260904-184005-51dae17.md` recorded, and
 it is why #92 re-derived the sizing below.
@@ -142,8 +144,8 @@ recomputed trivially (see "Sizing derivation") if any of them moves.
 | Input | Design-point value | Basis |
 |---|---|---|
 | `Icp` (charge-pump current) | **10 µA** | The value `design/pfd-cp/DESIGN.md` actually landed for the charge pump this filter is driven by (its own "Design-point inputs" table). Replaces #26's documented 5 µA placeholder, which existed only because #25 had not landed a current yet. |
-| `Kvco` (sizing design point) | **1101 MHz/V** | The geometric mean of the 692–1751 MHz/V mean tuning slope `sim/vco/records/20260904-163130-f3ae976.md` measured across its 45-point PVT grid — `√(692 · 1751) = 1101`. See "Choosing a single `Kvco` for a fixed filter" below for why the geometric mean and not the min, max or arithmetic mean. Replaces #26's 460 MHz/V, which was read off `design/vco/DESIGN.md`'s explicitly informal single-corner sanity-check table and sits *below* the measured minimum. |
-| `Kvco` (range the filter must survive) | **692 – 1751 MHz/V** | The full measured spread from the same record (692 MHz/V at `ss`/125 °C/1.62 V; 1751 MHz/V at `ff`/−40 °C/1.98 V). The sizing is *solved* at the design point above but *verified* across this whole range — the filter is fixed, the VCO gain is not. |
+| `Kvco` (sizing design point) | **1101 MHz/V** | The geometric mean of the 692–1751 MHz/V mean tuning slope `sim/vco/records/20261130-070036-4154748.md` measured across its 45-point PVT grid — `√(692 · 1751) = 1101` (the record's own figures at the two ends are 691.9 and 1751 MHz/V, which give 1100.7). It supersedes `20260904-163130-f3ae976.md`, whose 692–1751 MHz/V this re-qualification reproduced; nothing in this sizing moves with the re-pin. See "Choosing a single `Kvco` for a fixed filter" below for why the geometric mean and not the min, max or arithmetic mean. Replaces #26's 460 MHz/V, which was read off `design/vco/DESIGN.md`'s explicitly informal single-corner sanity-check table and sits *below* the measured minimum. |
+| `Kvco` (range the filter must survive) | **692 – 1751 MHz/V** | The full measured spread from the same record (691.9 MHz/V at `ss`/125 °C/1.62 V; 1751 MHz/V at `ff`/−40 °C/1.98 V). The sizing is *solved* at the design point above but *verified* across this whole range — the filter is fixed, the VCO gain is not. |
 | `N` (feedback divide) | 20 | Design point within row 4's DRAFT range (4–64). Unchanged from #26. |
 | `f_ref` (reference frequency) | 8 MHz | Design point within row 3's DRAFT range (1–25 MHz). Unchanged from #26. |
 | `f_out = N · f_ref` | 160 MHz | Falls within row 2's DRAFT output band (10–200 MHz continuous) — chosen so this design point is internally self-consistent across rows 2/3/4, not just row 6/7 in isolation. |
