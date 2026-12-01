@@ -1,7 +1,8 @@
 # Shared core for the repo-owned lint drivers: lint-shell-syntax.sh,
 # lint-python-syntax.sh and lint-json.sh source this file -- it is never
 # executed directly. One driver is three variable parts (the coverage glob,
-# the per-file check command, the scope filter) around this fixed mechanism:
+# the check -- per file, or one batch for the whole set -- and the scope
+# filter) around this fixed mechanism:
 # option parsing, the git-repo guard, `ls-files -z` discovery, the
 # empty-coverage-set guard (#482), skip handling and the summary line.
 #
@@ -19,6 +20,15 @@
 #   LINT_ACTION      the "(no option)" line of the usage text (may span lines)
 #   lint_check_one   a function taking one absolute path, returning non-zero
 #                    when the file fails the check
+#   lint_check_batch (optional) replaces the per-file loop with one checker
+#                    process for the whole coverage set (#694). It reads, on
+#                    stdin, NUL-separated (relative path, absolute path) pairs
+#                    for every covered file present in the working tree,
+#                    appends the relative path of each failing file to the
+#                    global array `failed`, and returns 0 once it has run to
+#                    completion. Any other status means the checker itself
+#                    could not run: that is a discovery failure (exit 2), never
+#                    a pass, so a batch driver can never pass vacuously.
 #
 # Contract, identical for every driver (#482):
 #   Exit codes: 0 every file passed; 1 at least one failure;
@@ -27,7 +37,7 @@
 set -uo pipefail
 
 if [ -z "${LINT_TOOL:-}" ] || [ -z "${LINT_GLOB:-}" ] || [ -z "${LINT_FILTER:-}" ] \
-  || ! declare -F lint_check_one >/dev/null; then
+  || { ! declare -F lint_check_one >/dev/null && ! declare -F lint_check_batch >/dev/null; }; then
   echo "lint_common: sourced without a driver's configuration --" \
     "define LINT_TOOL, LINT_GLOB, LINT_FILTER and lint_check_one first" >&2
   exit 2
@@ -120,15 +130,28 @@ fi
 
 failed=()
 skipped=()
-for path in "${files[@]}"; do
-  # Tracked but absent from the working tree: a sparse or partial checkout.
-  # Report it so the gap is visible, but do not fail the check over it.
-  if [ ! -f "$root/$path" ]; then
-    skipped+=("$path")
-    continue
-  fi
-  lint_check_one "$root/$path" || failed+=("$path")
-done
+# Tracked but absent from the working tree: a sparse or partial checkout.
+# Report it so the gap is visible, but do not fail the check over it. Both
+# modes share this handling; they differ only in who checks the present files.
+if declare -F lint_check_batch >/dev/null; then
+  present=()
+  for path in "${files[@]}"; do
+    [ -f "$root/$path" ] || { skipped+=("$path"); continue; }
+    present+=("$path" "$root/$path")
+  done
+  lint_check_batch < <(printf '%s\0' "${present[@]}") || {
+    echo "$LINT_TOOL: the batch checker could not run -- the coverage set is not certified" >&2
+    exit 2
+  }
+else
+  for path in "${files[@]}"; do
+    if [ ! -f "$root/$path" ]; then
+      skipped+=("$path")
+      continue
+    fi
+    lint_check_one "$root/$path" || failed+=("$path")
+  done
+fi
 
 for path in "${skipped[@]}"; do
   echo "$LINT_TOOL: skipped $path (tracked but absent from the working tree)" >&2

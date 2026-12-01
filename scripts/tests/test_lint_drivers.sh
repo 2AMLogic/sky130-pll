@@ -299,6 +299,39 @@ git -C "$empty" add -- docs/data.json
 [ "$rc" -eq 2 ] && grep -qi 'no tracked JSON' "$T/out"
 expect "$tool: JSON only outside the roots fails loudly rather than passing vacuously" $?
 
+# Batch mode (#694): the whole coverage set is parsed by ONE python3 process
+# (the per-file loop spawned 889 for this repo). A shim on PATH counts the
+# invocations (one log line each: it records only the first argument, since
+# the -c code spans lines); the real python3 still does the work, so two
+# malformed files in one run must both still be named, with exit 1.
+shim="$T/shim-$tool"; sysbin="$T/sysbin-$tool"; mkdir -p "$shim" "$sysbin"
+for t in bash dirname git mktemp rm cat; do
+  p="$(command -v "$t")" && ln -s "$p" "$sysbin/$t"
+done
+cat > "$shim/python3" <<X
+#!/usr/bin/env bash
+echo "python3 \$1" >> "$T/python3.log"
+exec "$(command -v python3)" "\$@"
+X
+chmod +x "$shim/python3"
+add 'sim/batch/one.json'    "$good"
+add 'sim/batch/two.json'    "$broken"
+add 'signoff/batch/three.json' "$broken"
+: > "$T/python3.log"
+( cd "$T" && PATH="$shim:$sysbin" bash "$repo/scripts/$tool.sh" ) > "$T/out" 2>&1; rc=$?
+count="$(wc -l < "$T/python3.log")"
+[ "$rc" -eq 1 ] && [ "$count" -eq 1 ] \
+  && grep -qF 'sim/batch/two.json' "$T/out" && grep -qF 'signoff/batch/three.json' "$T/out"
+expect "$tool: one python3 process parses the whole coverage set and names every failure" $?
+git -C "$repo" rm -q --cached -- sim/batch/one.json sim/batch/two.json signoff/batch/three.json
+rm -rf "$repo/sim/batch" "$repo/signoff/batch"
+
+# A batch checker that cannot run (python3 absent) is a discovery failure
+# (exit 2), never a vacuous pass: the batch equivalent of the empty-set guard.
+( cd "$T" && PATH="$sysbin" bash "$repo/scripts/$tool.sh" ) > "$T/out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] && grep -qi 'batch checker' "$T/out"
+expect "$tool: a batch checker that cannot run fails with exit 2 rather than passing" $?
+
 step_non_git_fails
 step_usage_fails
 
