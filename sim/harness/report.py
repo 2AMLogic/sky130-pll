@@ -30,6 +30,7 @@ from .corners import PvtPoint
 from .montecarlo import McTrial
 from .pdk import ResolvedPdk
 from .measure_spec import COMPLETION_MARKER
+from .records_guard import supersedes_ids
 from .report_ac import (
     _render_ac_criteria,
     _render_ac_extremes,
@@ -204,6 +205,12 @@ def _render_footer(
     """Append the `Links` / `Timestamp / author` / `Supersedes` lines shared
     by `render` (PVT) and `render_mc` (Monte Carlo) -- same schema, see
     sim/README.md.
+
+    `supersedes` is the run's `--supersedes` value: one record id or a
+    comma-separated list (issue #686). It is written in canonical form --
+    bare ids, `, `-joined; one id bare, as every committed record has it --
+    through the same parse `records_guard` reads the line back with, so a
+    minted record round-trips whatever whitespace the caller passed.
     """
     a = lines_append
     a("- **Links**:")
@@ -211,7 +218,8 @@ def _render_footer(
     a(f"  - Netlist snapshot: `sim/{slug}/netlist-snapshots/{record_id}.spice`")
     a(f"  - Raw logs: `sim/{slug}/corners/{record_id}/`")
     a(f"- **Timestamp / author**: {datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}, agent-builder")
-    a(f"- **Supersedes**: {supersedes or '(none -- first record for this claim)'}")
+    named = supersedes_ids(supersedes)
+    a(f"- **Supersedes**: {', '.join(named) if named else '(none -- first record for this claim)'}")
 
 
 def render(
