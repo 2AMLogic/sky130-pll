@@ -8,6 +8,12 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-01
+
+- **PR #651**: sim(divider): start the lock population at the RESETB release in all six divider manifests
+- **PR #650**: sim: re-qualify divider-n63/n64 and integrator-floor under open_pdks f6eeac7 on the batch fleet
+- **Issue #649** (closed): sim(harness): the lock detector accepted a pre-reset glitch edge as the lock instant (divider-n64 sf/27 C/1.98 V)
+
 ### 2026-11-30
 
 - **PR #647**: docs(work-log): drop 86 foreign entries and fix 2 canonical forms
