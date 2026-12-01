@@ -86,9 +86,8 @@ Usage:
 
 Standard library only, same convention as `sim/run_corners.py` and the other
 `analysis/` scripts under `sim/`. No PDK, ngspice, xschem or `klt` required,
-and -- like `sim/pll-lock-mc/analysis/jitter_floor.py` -- deliberately no
-import of `sim/harness/`: an `analysis/` script reads committed evidence and
-must keep running when the harness moves.
+and deliberately no import of `sim/harness/`: an `analysis/` script reads
+committed evidence and must keep running when the harness moves.
 """
 
 from __future__ import annotations
