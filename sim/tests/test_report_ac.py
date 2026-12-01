@@ -154,6 +154,41 @@ class RenderAcCriteriaTests(unittest.TestCase):
             criteria(),
         )
 
+    def test_linearized_model_bullet_says_z_is_simulated_for_real_and_a_is_swept(self):
+        text = criteria_text()
+        self.assertIn(
+            "`Z(s)` -- the loop filter's transimpedance -- is **simulated for "
+            "real** from `design/loop-filter`'s own sky130 R/C network",
+            text,
+        )
+        self.assertIn(
+            "Everything else collapses into the single scalar `A = Icp*Kvco/N`, "
+            "applied as the AC magnitude of the injected current source and "
+            "**swept parametrically** over the design points listed below",
+            text,
+        )
+        self.assertIn(
+            "The `1/s` VCO phase integrator is an ideal VCCS into a 1 F "
+            "capacitor in the testbench, not a device model.",
+            text,
+        )
+
+    def test_evidence_meaning_bullet_says_the_charge_pump_and_vco_are_not_simulated(self):
+        text = criteria_text()
+        self.assertIn(
+            "It does **not** simulate the charge pump's or VCO's own "
+            "small-signal behaviour",
+            text,
+        )
+        self.assertIn(
+            "their per-corner gain variation (that is `sim/vco`'s record, "
+            "cited in the loop-gain table's basis column), charge-pump "
+            "non-idealities (finite output impedance, `UP`/`DN` mismatch, "
+            "dead-zone), or any sampled-loop correction beyond the "
+            "continuous-time approximation.",
+            text,
+        )
+
     def test_measurement_method_bullet_names_the_injected_analysis(self):
         text = criteria_text()
         self.assertIn(
