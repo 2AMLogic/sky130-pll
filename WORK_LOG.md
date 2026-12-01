@@ -11,6 +11,8 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #703**: ci: drop the duplicate sim/selftest.sh tail from check:ci and re-attest items 9/10
+- **Issue #693** (closed): CI runs the same 1,064-test sim/tests suite four times per job (about 87% of the run)
 - **PR #705**: docs: drop stale jitter_floor.py comparison from calibration.py
 - **PR #702**: sim: read Supersedes lists in both floor analyses and validate power mint --supersedes
 - **Issue #704** (closed): calibration.py's docstring cites jitter_floor.py as harness-free; it no longer is
