@@ -29,6 +29,20 @@ from .pdk import ResolvedPdk
 
 COMPLETION_MARKER = "Total analysis time"
 ERROR_LINE_RE = re.compile(r"^\s*[Ee]rror[: ]")
+# An analysis ngspice gave up on mid-run reports on lines of its own -- the
+# detail line carries the instant and the node, and a trailing
+# `<analysis> simulation(s) aborted` line closes it -- neither of which
+# begins with `Error:`, so ERROR_LINE_RE cannot see them. A multi-analysis
+# `.control` block carries on past the abort, and at exit ngspice then
+# complains `Error: incomplete or empty netlist ... no simulations run!`
+# regardless, the one `Error:` line such a log holds (#654). The complaint is
+# only true when no analysis produced data, which `No. of Data Rows` (printed
+# for an aborted analysis too, with its partial count) or the completion
+# marker refutes.
+ABORT_DETAIL_RE = re.compile(r"^\s*doAnalyses:\s*\w+:\s+Timestep too small\b")
+ABORTED_ANALYSIS_RE = re.compile(r"^\s*(?:\w+\s+)?simulation\(s\)\s+aborted\s*$")
+EMPTY_NETLIST_ERROR_RE = re.compile(r"^\s*Error: incomplete or empty netlist\s*$")
+DATA_ROWS_RE = re.compile(r"^\s*No\. of Data Rows\s*:\s*(\d+)")
 # Anchor on a line that is exactly `.end` (case-insensitive, optional
 # trailing whitespace) -- a naive substring match on ".end" also hits
 # "**.ends" (the subckt terminator xschem emits earlier in the file), which
@@ -369,7 +383,8 @@ def judge(
     collected log text and the unit's return code -- never how or where
     ngspice ran -- so a unit executed on a batch-fleet instance is judged by
     exactly the criterion a local unit is: ngspice exited 0, printed the
-    manifest's completion marker, and emitted no `Error:` line.
+    manifest's completion marker, and emitted no `Error:` line. Only the
+    text a FAIL carries is read further (`_fail_reason`).
     """
     if outcome.timed_out:
         return (
@@ -377,22 +392,62 @@ def judge(
             f"ngspice exceeded this manifest's {timeout_s} s per-point timeout",
         )
 
-    log_text = outcome.log_text
-    error_lines = [ln for ln in log_text.splitlines() if ERROR_LINE_RE.match(ln)]
-    completed = completion_marker in log_text
+    lines = outcome.log_text.splitlines()
+    error_lines = [ln for ln in lines if ERROR_LINE_RE.match(ln)]
+    completed = completion_marker in outcome.log_text
     passed = outcome.returncode == 0 and completed and not error_lines
 
     if not passed:
-        if error_lines:
-            reason = "ngspice reported: " + "; ".join(error_lines[:3])
-        elif not completed:
-            reason = f"ngspice did not print {completion_marker!r} (run did not finish)"
-        else:
-            reason = f"ngspice exited {outcome.returncode}"
+        reason = _fail_reason(outcome, lines, error_lines, completed, completion_marker)
     else:
         reason = "ok"
 
     return passed, reason
+
+
+def _fail_reason(
+    outcome: executor_mod.NgspiceOutcome,
+    lines: list,
+    error_lines: list,
+    completed: bool,
+    completion_marker: str,
+) -> str:
+    """A failed unit's verdict detail: the cause first, the rest as context.
+
+    An aborted analysis is the cause whenever the log holds one (its detail
+    lines, up to the same three-line cap the `Error:` lines get), and
+    ngspice's exit-time `Error: incomplete or empty netlist` is never the
+    cause once an analysis demonstrably ran; the `Error:` lines are kept as
+    a trailing clause either way so the exit status is not lost. Every other
+    failure reads as it always did.
+    """
+    aborts = list(dict.fromkeys(ln.strip() for ln in lines if ABORT_DETAIL_RE.match(ln)))
+    aborted = sum(1 for ln in lines if ABORTED_ANALYSIS_RE.match(ln))
+    analyses_ran = completed or any(
+        int(m.group(1)) > 0 for m in (DATA_ROWS_RE.match(ln) for ln in lines) if m
+    )
+    false_complaint = (
+        len(error_lines) == 1
+        and bool(EMPTY_NETLIST_ERROR_RE.match(error_lines[0]))
+        and analyses_ran
+    )
+
+    context = error_lines if (aborts or false_complaint) else []
+    if aborts or (false_complaint and aborted):
+        n = aborted or len(aborts)
+        reason = f"ngspice aborted {n} analys{'es' if n != 1 else 'is'}"
+        if aborts:
+            reason += ": " + "; ".join(aborts[:3])
+    elif error_lines and not false_complaint:
+        reason = "ngspice reported: " + "; ".join(error_lines[:3])
+    elif not completed:
+        reason = f"ngspice did not print {completion_marker!r} (run did not finish)"
+    else:
+        reason = f"ngspice exited {outcome.returncode}"
+
+    if context:
+        reason += " (ngspice reported: " + "; ".join(context[:3]) + ")"
+    return reason
 
 
 def _run_ngspice_and_judge(
