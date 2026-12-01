@@ -4,12 +4,23 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
 
 ### 2026-12-01
 
+- **PR #675**: sim(pll, jitter-floor): unpin "the current record" from tb.json prose and guard against it
+- **PR #676**: fix(sim): batch record states the pool width the fleet reported, not the request
+- **PR #672**: sim(loop-ac, pll): mint the f6eeac7 records on the batch fleet and record loop-ac's identical figures and pll's standing FAIL
+- **PR #671**: sim(lf-c1-jitter-sensitivity): mint the four f6eeac7 arm records on the batch fleet and record the held C1 bracket
+- **PR #668**: test(sim): pin report_ac's linearized-model and evidence-meaning caveat bullets by text
+- **PR #669**: sim(lf-c2-jitter-sensitivity): record the f6eeac7 correction as a dated note
+- **Issue #673** (closed): sim/pll/testbench/tb.json's claim text pins a superseded record id, so every new record splices a stale sentence
+- **Issue #674** (closed): Batch records state the requested deck concurrency as if observed, contradicted by the fleet's own pool_diagnostic
+- **Issue #666** (closed): sim/tests: report_ac's two static evidentiary-caveat bullets are still unpinned
+- **Issue #663** (closed): lf-c2-jitter-sensitivity: f6eeac7 re-qualification measures a ~5x larger C2 sensitivity than the superseded records (+41% vs +8% at 8.8x reduction)
 - **PR #665**: test(sim): pin the AC record text of report_ac's three renderers
 - **PR #664**: sim(lf-c2-jitter-sensitivity): mint the three f6eeac7 arm records on the batch fleet and record the larger C2 sensitivity
 - **PR #661**: refactor: split sim/harness/report.py into three domain renderers
@@ -441,9 +452,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 ### 2026-10-02
 
 - **Issue #195** (closed): sim(pll-lock-mc): T1 item 6's negative control needs a degraded *design* variant, which this repo has none of
-
-### 2026-10-01
-
-- **Issue #173** (closed): Sweep host cannot load ngspice/xschem: Homebrew dylibs fail code-signature validation (mig callout failed)
-- **Issue #172** (closed): CI runs stuck in queued status for 3.5+ hours (self-hosted runner likely offline)
 
