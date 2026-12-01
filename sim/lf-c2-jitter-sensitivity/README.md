@@ -1,5 +1,11 @@
 # `sim/lf-c2-jitter-sensitivity/` — period jitter vs. the loop filter's `C2`
 
+> **Correction (2026-12-01):** the `## Results` below are the superseded
+> `c6d73a3` family's. Under `f6eeac7` the same 8.8× `C2` reduction moves the
+> figure by **+41 %**, not 8 % — read
+> [the correction](#correction-2026-12-01-the-f6eeac7-family-measures-a-larger-c2-sensitivity)
+> before quoting them.
+
 How much of the closed-loop PLL's post-lock period jitter is set by one
 loop-filter component: `design/loop-filter`'s `C2`, the shunt capacitor at the
 charge-pump node whose stated design purpose
@@ -88,6 +94,10 @@ capacitance moves the measured post-lock period jitter by **8 %** of itself, and
 leaves the output frequency, the duty cycle and the time-to-lock unchanged to
 the precision the harness prints.
 
+**Superseded 2026-12-01.** This headline and the table below are the `c6d73a3`
+family's; the `f6eeac7` family measures **+41 %** on the same 8.8× arm — see
+[Correction (2026-12-01)](#correction-2026-12-01-the-f6eeac7-family-measures-a-larger-c2-sensitivity).
+
 | Arm | `C2` | Record | Locked | f_out | Duty | Period jitter (RMS) | vs. `nominal` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `nominal` | 10.47 pF | [`20260926-084846-e572408`](records/20260926-084846-e572408.md) | 867 ps | 250.2 MHz | 49.2 % | **0.523 %** (5003 cycles) | — |
@@ -114,6 +124,9 @@ bound — every arm is in fact under it).
    factor left before it is gone entirely is finite — delivers the other +83 %.
    **`C2` is therefore rejected as the negative control's knob, by measurement
    rather than by opinion.**
+   *Superseded 2026-12-01 in its "wide margin" and "weakly" readings — the
+   margin is now ~2.7×, not ~11×; the rejection itself stands. See the
+   [Correction](#correction-2026-12-01-the-f6eeac7-family-measures-a-larger-c2-sensitivity).*
 
 **What that says beyond this issue** (stated because it is a real design finding
 and it is not what `design/loop-filter/DESIGN.md` would lead a reader to expect):
@@ -126,8 +139,143 @@ operating point. It does **not** identify what is — that question belongs to
 `sim/loop-ripple` and to row 9's own design work, not to a sizing probe — and
 nothing here changes a component value in `design/`.
 
+**Withdrawn 2026-12-01.** This inference rested on the 8 % figure; the
+re-qualified family no longer supports it — see the
+[Correction](#correction-2026-12-01-the-f6eeac7-family-measures-a-larger-c2-sensitivity).
+
 The knob that replaced it is `C1`, measured in the sibling unit
 `sim/lf-c1-jitter-sensitivity`.
+
+## Correction (2026-12-01): the `f6eeac7` family measures a larger `C2` sensitivity
+
+*A correction the append-only rule requires be stated here, in the form
+`sim/tolerance-audit/README.md` used for its `vco-supply-pushing` claim. The
+superseded records and the prose above are left as found; what follows
+withdraws the superseded readings above **by supersession, not by deletion**.
+Tracked in #663; the re-qualification itself was #297's `lf-c2` group (PR
+#664).*
+
+### The family as re-measured
+
+All three arms were re-run under open_pdks `f6eeac7` on the batch fleet
+(`c6d73a3` → `f6eeac7`, volare → ciel, ngspice 46 → 47, a local run with no
+`executor` line → fleet jobs), at the same sampling point (`tt`/125 °C/1.80 V,
+`MC_MM_SWITCH` + `MC_PR_SWITCH`, seed 1) and the same pre-charged 20 µs window.
+1/1 PASS in each. Every figure here is read from the three committed records:
+
+| Arm | `C2` | Record | Locked | f_out | Duty | Period jitter (RMS) | vs. `nominal` | Superseded figure |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `nominal` | 10.47 pF | [`20261201-023656-b3fac0d`](records/20261201-023656-b3fac0d.md) | 248.5 ns | 250 MHz | 52.3 % | **0.473 %** (4937 cycles) | — | 0.523 % |
+| `c2div4` | 2.64 pF | [`20261201-034926-b3fac0d`](records/20261201-034926-b3fac0d.md) | 187.1 ns | 250 MHz | 52.3 % | **0.600 %** (4953 cycles) | ×1.268 | 0.551 % |
+| `c2div9` | 1.19 pF | [`20261201-041731-b3fac0d`](records/20261201-041731-b3fac0d.md) | 175.6 ns | 250 MHz | 52.3 % | **0.665 %** (4956 cycles) | ×1.406 | 0.566 % |
+
+Fleet jobs `klt-sim-623e20f6a933` (`nominal`, finished with `--resume` after an
+interrupted first segment), `klt-sim-d41a4962138b` (`c2div4`) and
+`klt-sim-9e64663e8f2a` (`c2div9`), 1525–1548 s per deck under the `sim`
+profile.
+
+**The readings, restated:**
+
+- An 8.8× reduction in `C2` moves the figure by **+41 %** of the `nominal` arm
+  (×1.406), not 8 %; the 4× arm moves it by **+27 %** (×1.268). Arm by arm the
+  re-qualified figure is −9.6 % (`nominal`), +8.9 % (`c2div4`) and +17.5 %
+  (`c2div9`) of its superseded value — the gap between the arms opened while
+  the `nominal` itself fell.
+- **Nothing gated changed.** Every arm is still under row 9's 1.0 % bound
+  (0.473 / 0.600 / 0.665 %), the manifest still declares no `spec_rows`, and
+  `gate_on_bound` is still false — no verdict moved and no spec row is
+  implicated.
+- **The rejection of `C2` as the negative control's knob still holds, by a
+  narrower margin.** The control needs every draw above 1.0 %, i.e. ×2.11 on
+  this `nominal` (+111 %); the 8.8× arm buys ×1.41 (+41 %). The margin between
+  what the control needs and what the knob delivers narrowed from ~11× (+91 %
+  needed against +8 % bought, on the superseded figures) to ~2.7×.
+- `f_out` reads 250 MHz and duty 52.3 % on every arm (250.2 MHz / 49.2 %
+  before), and time-to-lock is **no longer unchanged across arms**: 867 ps on
+  every superseded arm becomes 248.5 / 187.1 / 175.6 ns.
+
+### Readings withdrawn by supersession
+
+Each of these stays in place above, annotated in situ; none of the first four
+describes the committed DUT:
+
+1. **"`C2` is not a lever on this quantity … moves the measured post-lock period
+   jitter by 8 %"** — the headline. At ×1.406 the knob is a lever, just not a
+   large enough one for the control.
+2. **"monotonically but weakly"** — monotonicity survives (0.473 < 0.600 <
+   0.665 %); "weakly" does not.
+3. **"this DUT's measured period jitter is not set by the loop filter's
+   reference-ripple rejection"** — the inference drawn from the 8 % figure
+   against `design/loop-filter/DESIGN.md`'s `Vctrl` headroom reasoning. The
+   re-qualified family no longer supports it, in either direction: one draw per
+   arm cannot say what the figure *is* set by.
+4. **"leaves … the time-to-lock unchanged"** — see the restated readings.
+5. **Reading 1, the `nominal`-vs-`pll-lock-mc` cross-check (0.523 % against
+   0.554 %, "5.6 % apart")** — superseded with its `nominal` figure, and not
+   restatable yet: both `pll-lock-mc` records pre-date the buffer too
+   (follow-up 3 below).
+
+### The confound that bounds every number above
+
+The superseded records were minted 2026-09-26. On 2026-10-15
+`design/top/top.sch` gained the buffered `CLK` output stage (`design/clk-buf`,
+DR-008, commit `1abc764e`), and the arm schematics are regenerated from
+`design/top/top.sch` (`gen_c2_variant.py --check` passes). So the new family
+measures `CLK` **through `clk_buf`** where the old family measured the VCO tap
+directly — the superseded nominal netlist drives the pin from `XXVCO … CLK`,
+with no buffer in it.
+
+**The movement is the re-pin, the DUT change and the simulator/host change
+together; it is not attributable to `open_pdks` alone.** A pure re-pin
+comparison would need the unbuffered DUT, which no longer exists as a committed
+schematic.
+
+### Follow-ups this note leaves open
+
+1. **`sim/lf-c1-jitter-sensitivity`'s four arms** are still on `c6d73a3`
+   records against the same unbuffered DUT. Their re-qualification is #297's
+   next group, to be read against this note.
+2. **The negative control's sizing** (`sim/pll-lock-mc-negative-control`), which
+   chose `C1` over `C2` on the strength of the 8 % reading — #667, a re-read
+   against the buffered DUT once the `lf-c1` records land.
+3. **The `nominal`-vs-`pll-lock-mc` cross-check** cannot be restated until
+   `pll-lock-mc` is re-qualified. That is #297's `pll-lock`/`pll-lock-mc` group,
+   gated on #629 — the batch fleet's whole-job ceiling for cold-start
+   transients, an operator decision. #629 is the gate, not the owner.
+
+The fourth follow-up #663 named — where the corrected reading lives — is
+decided by this note itself, plus the pointer appended to the `sim/README.md`
+campaign row.
+
+### Files that still quote the superseded reading
+
+Left as found: none is a record, the manifests and the generated arms are
+check-guarded and belong to their own units, and each is re-read by follow-ups
+1 and 2 above.
+
+- `sim/README.md` — this unit's row (already followed by the #664
+  re-qualification clause and the pointer to this note) and the
+  `lf-c1-jitter-sensitivity` row ("`C2` moved it by 8 % over 8.8×").
+- `sim/lf-c1-jitter-sensitivity/README.md` — "not a lever … an 8.8× reduction
+  bought 8 %" and "`C2` … moves this figure by 8 % over an 8.8× change".
+- `sim/lf-c1-jitter-sensitivity/testbench/tb.json` — `claim`: "a 9x `C2`
+  reduction moved the measured figure by under a tenth of itself".
+- `sim/lf-c1-jitter-sensitivity/testbench/gen_c1_variant.py` — the "Why not
+  `C2` … it is not a lever on this quantity" header, embedded in the four
+  generated `loop_filter_c1div*.sch`.
+- `sim/pll-lock-mc-negative-control/README.md` — the `C2` area/4 and area/9
+  table rows (0.551 %, 0.566 %) and "not to be a lever on this quantity: an
+  8.8× reduction moves the measured figure by 8 %, where the control needs
+  roughly +91 %".
+- `sim/pll-lock-mc-negative-control/testbench/tb.json` — `sizing_evidence`:
+  "the rejection of the intuitive candidate C2, which
+  `sim/lf-c2-jitter-sensitivity` measured as an 8% effect over an 8.8x
+  change".
+
+Checked and **not** quoting it: `design/loop-filter/DESIGN.md`,
+`design/top/DESIGN.md` and `design/vco/DESIGN.md` — a loose "8 %" grep hits
+them, but on row 6's crossover margin and the `Icp` "not a lever" heading,
+neither of which cites this unit.
 
 ## The window is not `sim/pll-lock-mc`'s, and that is a stated trade
 
