@@ -11,6 +11,10 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #705**: docs: drop stale jitter_floor.py comparison from calibration.py
+- **PR #702**: sim: read Supersedes lists in both floor analyses and validate power mint --supersedes
+- **Issue #704** (closed): calibration.py's docstring cites jitter_floor.py as harness-free; it no longer is
+- **Issue #696** (closed): sim: handle Supersedes lists in both floor analyses and validate power mint inputs
 - **PR #698**: test: share one minimal-manifest helper in measurement parser tests
 - **PR #697**: refactor(sim): dedupe stdlib imports and pass-through run_point stub
 - **PR #691**: sim: let a record's Supersedes line name every record it replaces
