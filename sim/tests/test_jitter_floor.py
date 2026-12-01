@@ -987,6 +987,92 @@ class IntegratorSelectionTests(unittest.TestCase):
                 self.assertEqual(g["record_id"], newer)
                 self.assertEqual(g["floor_frac"], 0.006e-2)
 
+    def _three_at_the_settings(self, tmp: str, supersedes: str | None) -> Path:
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        experiment = self._experiment(
+            tmp, [(rid, "1e-4", "tran 20p 10u 0 200p") for rid in (a, b, c)]
+        )
+        self._record(experiment, a, "G", 0.005)
+        self._record(experiment, b, "G2", 0.006)
+        self._record(experiment, c, "G3", 0.007, supersedes=supersedes)
+        return experiment
+
+    def test_a_record_superseding_two_on_one_line_is_selected(self):
+        # One re-qualification can absorb several records (issue #686): the
+        # third names the first two on a single `Supersedes` line, so both are
+        # set aside and it alone is current (issue #696).
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        with tempfile.TemporaryDirectory() as tmp:
+            experiment = self._three_at_the_settings(tmp, f"{a}, {b}")
+            g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertEqual(g["record_id"], c)
+            self.assertAlmostEqual(g["floor_frac"], 0.007 / 100.0, places=15)
+            # An independently current record at the settings is still a
+            # refusal: the list sets aside exactly the ids it names.
+            self._experiment(tmp, [("20260101-000003-abcdef0", "1e-4", "tran 20p 10u 0 200p")])
+            self._record(experiment, "20260101-000003-abcdef0", "G4", 0.008)
+            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertIn("holds 2 record(s)", str(ctx.exception))
+            self.assertIn("2 superseded record(s) at these settings set aside", str(ctx.exception))
+            self.assertIn("exactly one current record", str(ctx.exception))
+
+    def test_every_supersedes_form_the_guard_accepts_is_read(self):
+        # The field's syntax is `records_guard.supersedes_ids`'s (issue #686):
+        # a missing field and first-record wording supersede nothing, one id
+        # and a backticked list supersede exactly what they name.
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        for supersedes, current, set_aside in (
+            (None, 3, None),
+            ("(none -- first record for this claim)", 3, None),
+            (a, 2, 1),
+            (f"`{a}`, `{b}`", 1, 2),
+        ):
+            with self.subTest(supersedes=supersedes), tempfile.TemporaryDirectory() as tmp:
+                experiment = self._three_at_the_settings(tmp, supersedes)
+                if current == 1:
+                    g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+                    self.assertEqual(g["record_id"], c)
+                    continue
+                with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                    jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+                self.assertIn(f"holds {current} record(s)", str(ctx.exception))
+                if set_aside is None:
+                    self.assertNotIn("superseded record(s)", str(ctx.exception))
+                else:
+                    self.assertIn(f"{set_aside} superseded record(s)", str(ctx.exception))
+
+    def test_a_record_id_in_prose_is_not_a_supersedes_line(self):
+        # Only the `Supersedes` field sets a record aside: the same id in the
+        # record's own prose has no effect, so both records stay current.
+        a, c = "20260101-000000-abcdef0", "20260101-000002-abcdef0"
+        with tempfile.TemporaryDirectory() as tmp:
+            experiment = self._three_at_the_settings(tmp, None)
+            path = experiment / "records" / f"{c}.md"
+            path.write_text(path.read_text().replace(
+                "- **Result**:",
+                f"- **Methodology note**: re-qualifies the variant {a} measured.\n- **Result**:",
+                1,
+            ))
+            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertIn("holds 3 record(s)", str(ctx.exception))
+
+    def test_a_malformed_supersedes_token_is_refused(self):
+        # A token that is not a record id is refused, never dropped: dropped,
+        # it would leave a re-measured record current.
+        a, _b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                    "20260101-000002-abcdef0")
+        with tempfile.TemporaryDirectory() as tmp:
+            experiment = self._three_at_the_settings(tmp, f"{a}, bad-token")
+            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertIn(f"{experiment / 'records' / (c + '.md')}", str(ctx.exception))
+            self.assertIn("'bad-token' is not a record id", str(ctx.exception))
+
     def test_setting_one_aside_does_not_hide_a_second_current_one(self):
         # Three records at the settings, one of them superseded: two current
         # ones remain, and the refusal still counts those -- the set-aside

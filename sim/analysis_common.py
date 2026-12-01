@@ -93,6 +93,26 @@ def record_id(text: str, path: Path) -> str:
     return m.group("record_id")
 
 
+#: A record's `**Supersedes**` field (`sim/README.md`, "Status /
+#: supersession language"): the one line is the field; its value is a record
+#: id, a comma-separated list of them, or first-record wording.
+_SUPERSEDES_FIELD_RE = re.compile(r"^[ \t]*- \*\*Supersedes\*\*:(?P<value>.*)$", re.M)
+
+
+def supersedes_value(text: str) -> str | None:
+    """The value of a record's `**Supersedes**` field -- the text after the
+    colon -- or `None` when the record carries no such line.
+
+    Only the value: its syntax is `sim/harness/records_guard.supersedes_ids`'s
+    to define (issue #686), and a reader that re-derives it drifts, as the
+    first-id-only regexes this replaces did (issue #696). Anchored on the
+    field's own label, so a record id elsewhere in the record -- prose that
+    mentions an earlier record, a rollup table -- is not a `Supersedes` and is
+    not returned."""
+    m = _SUPERSEDES_FIELD_RE.search(text)
+    return None if m is None else m.group("value").strip()
+
+
 def table_rows(
     text: str, header: list[str], path: Path | None = None
 ) -> list[list[str]]:
