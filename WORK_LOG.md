@@ -11,6 +11,11 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #700**: ci: lint JSON in one process, cancel superseded PR runs, skip heavy checks on housekeeping-only PRs, drop the nightly checks run
+- **PR #712**: docs: drop stale check:ci claim from _corners_dir docstring
+- **Issue #709** (closed): sim/harness/cli.py:106 docstring names `check:ci` as a --no-write invoker, which it is not
+- **PR #708**: test(sim): dedupe divider manifest tests, render mock and local imports in test_harness.py
+- **Issue #707** (closed): Deduplicate divider manifest tests, report.render mocks, and 32 local imports in sim/tests/test_harness.py
 - **PR #703**: ci: drop the duplicate sim/selftest.sh tail from check:ci and re-attest items 9/10
 - **Issue #693** (closed): CI runs the same 1,064-test sim/tests suite four times per job (about 87% of the run)
 - **PR #705**: docs: drop stale jitter_floor.py comparison from calibration.py
