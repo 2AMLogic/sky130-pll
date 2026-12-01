@@ -304,12 +304,17 @@ integer-micron geometries above deliver 5235 Ω, 207.6 pF, 10.42 pF and
 
 ## Realized loop performance
 
-**Governing evidence: `sim/loop-ac/records/20260904-204534-3fcd920.md`**
+**Governing evidence: `sim/loop-ac/records/20261201-113507-7477182.md`**
 (21 PVT points — seven process corners including the `ll`/`hh` passive-skew
-corners × three temperatures — × four swept loop-gain design points; it
-supersedes `20260904-184005-51dae17.md`, which measured the as-authored
-values). Nothing in this section is hand-calculated; every number below is
-copied from that record's own worst-case table.
+corners × three temperatures — × four swept loop-gain design points; it is
+the #92 re-sizing measurement re-qualified under the re-pinned open_pdks
+`f6eeac7` on the batch fleet (#297, job `klt-sim-64d01d690218`),
+superseding `20260904-204534-3fcd920.md`, which in turn superseded
+`20260904-184005-51dae17.md`, the as-authored filter's record). Nothing in
+this section is hand-calculated; every number below is copied from that
+record's own worst-case table, and the re-qualification moved none of them:
+all 84 loop-dynamics rows are identical to the predecessor's to the printed
+digit.
 
 Worst case over the **measured `Kvco` range** the filter is designed for
 (692–1751 MHz/V at `Icp` = 10 µA, `N` = 20):
@@ -573,10 +578,14 @@ to those rows still requires its own decision record
   seven process corners (`tt`/`ff`/`ss`/`sf`/`fs` plus the `ll`/`hh`
   passive-skew corners) × three temperatures × four swept loop-gain design
   points, 21/21 points passing the harness's plumbing *and* measurement
-  criteria. Record: `sim/loop-ac/records/20260904-204534-3fcd920.md`,
-  superseding `20260904-184005-51dae17.md` per `sim/README.md`'s append-only
-  convention. Results are summarized under "Realized loop performance"; the
-  record is the authority, this file is not.
+  criteria. Standing record:
+  `sim/loop-ac/records/20261201-113507-7477182.md` — the #92 measurement
+  re-qualified under the re-pinned open_pdks `f6eeac7` on the batch fleet
+  (#297; job `klt-sim-64d01d690218`), every figure identical to the
+  `c6d73a3` record it supersedes, `20260904-204534-3fcd920.md`, which
+  superseded `20260904-184005-51dae17.md` (the as-authored filter) per
+  `sim/README.md`'s append-only convention. Results are summarized under
+  "Realized loop performance"; the record is the authority, this file is not.
 - `xschem -n -q -x --rcfile sim/xschemrc design/loop-filter/loop_filter.sch
   -o design/loop-filter/netlist` re-run after the value edits — exits 0, and
   `netlist/loop_filter.spice` carries the re-sized `W`/`L` on all five

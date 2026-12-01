@@ -95,10 +95,14 @@ answered with a new record with a longer manifest window, not an edit.
   end to end, but a whole point exceeds the fleet's whole-job ceiling and
   cannot be one deck: the grid waits on #625 (see above).
 - `pfd-cp-resolution`: run once locally (a single nominal unit), record
-  `sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`. It **failed**:
-  ngspice aborted the 2.5 ps diagnostic transients at the +/-0.1 ns offsets
-  ("Timestep too small" at `xx1.rstpre`, ~2.05-2.1 us), and the harness marks
-  the whole point incomplete, so that record carries no operating-point,
-  plateau or charge values. A follow-up needs simulator-option control in the
-  `cp` block (none exists today) or a different diagnostic step; a rerun must
-  name this record in `--supersedes`.
+  `sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`, then
+  re-qualified under the re-pinned open_pdks `f6eeac7` on the batch fleet as
+  `sim/pfd-cp-resolution/records/20261201-013019-77885db.md` (#297; job
+  `klt-sim-9be11f111d1c`; supersedes the `c6d73a3` record). Both **failed**
+  identically: ngspice aborted the 2.5 ps diagnostic transients at the
+  +/-0.1 ns offsets ("Timestep too small" at `xx1.rstpre`, ~2.05-2.1 us), and
+  the harness marks the whole point incomplete, so neither record carries
+  operating-point, plateau or charge values. A follow-up needs
+  simulator-option control in the `cp` block (none exists today) or a
+  different diagnostic step; a rerun must name `20261201-013019-77885db` in
+  `--supersedes`.

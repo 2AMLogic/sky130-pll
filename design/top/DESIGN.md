@@ -789,23 +789,45 @@ $::SKYWATER_STDCELLS/sky130_fd_sc_hd.spice` added to `tb_pll.sch`'s own
 PDK's own `libs.tech/xschem/xschemrc` already defines) — see
 `sim/pll/records/` for the re-run that supersedes the stale FAIL record.
 
-The re-run (`sim/pll/records/20260819-123508-fe0e6df.md`) shows 17/27 points
-PASS. The remaining 10 fail in two ways, both traced in the raw per-point
-logs rather than left unexplained: 6 exceed this manifest's 300 s per-point
-timeout (the transient makes very slow progress rather than erroring out),
-and 4 hit an ngspice numeric-overflow error (`Error: <huge value>, 2 out of
-range for ^`) inside the loop filter's `R1` resistor body-diode model
-(`b.xxxtop.xxlf.xr1.brbody` in the per-point logs) — i.e. `VCTRL` (or an
-adjacent loop-filter node) is being driven to a bias extreme outside that
-primitive device model's well-conditioned range. Both failure modes are
-consistent with the open `Icp`/loop-filter/`Kvco` coordination gap described
-below (the `sim/pll-lock` cold-start lock campaign) rather than with a new
-testbench or harness defect: this testbench's 200 ns window captures the loop
-in its initial, uncontrolled transient, which is exactly where an
-under-damped or badly-conditioned loop would produce large swings and slow
-convergence. Reconciling that coordination gap is out of scope for issue #52
-(measurement/campaign work only, no block redesign) — see the `sim/pll-lock`
-section below for the tracking context.
+The #52 re-run (`sim/pll/records/20260819-123508-fe0e6df.md`, open_pdks
+`c6d73a3`) showed 17/27 points PASS. Its remaining 10 failed in two ways,
+both traced in the raw per-point logs rather than left unexplained: 6
+exceeded this manifest's 300 s per-point timeout (the transient makes very
+slow progress rather than erroring out), and 4 hit an ngspice
+numeric-overflow error (`Error: <huge value>, 2 out of range for ^`) inside
+a loop filter resistor's body-diode model — `b.xxxtop.xxlf.xr1.brbody` (R1)
+in two of the per-point logs (`ff`/27 °C/1.80 V, `tt`/−40 °C/1.62 V) and
+`b.xxxtop.xxlf.xr3.brbody` (R3) in the other two (`ff`/125 °C/1.62 V,
+`ss`/−40 °C/1.80 V) — i.e. `VCTRL` (or an adjacent loop-filter node) was
+being driven to a bias extreme outside that primitive device model's
+well-conditioned range.
+
+That record is superseded, not edited: the standing record is
+`sim/pll/records/20261201-113841-7477182.md`, the same manifest re-qualified
+under the re-pinned open_pdks `f6eeac7` on the batch fleet (#297, job
+`klt-sim-a95853b46a15`). It is **still a FAIL, and recorded as one: 43/45
+points PASS.** No point timed out (longest deck 38.6 s against the 300 s
+budget), and the two failures are the predecessor's overflow class, now both
+in R3 (`b.xxxtop.xxlf.xr3.brbody`: `tt`/−40 °C/1.80 V and `fs`/27 °C/1.98 V).
+The pass count is **not** a like-for-like movement: the standing record runs
+the manifest's declared 45-point grid (five corners) where the predecessor
+ran 27 (three), on a DUT that has since gained the re-sized loop filter
+(#95), the reworked `divider_intN` and the buffered `CLK` stage (DR-008),
+with ngspice 47 on the fleet against ngspice 46 locally — the predecessor's
+ten FAILs all PASS, one predecessor PASS now FAILs, and one of the 18 new
+`sf`/`fs` points FAILs. The manifest cites no spec row and states no
+tolerance, so there is no ratified bound to miss, and nothing in it is
+attributed to `open_pdks`.
+
+The overflow failure mode is consistent with the open
+`Icp`/loop-filter/`Kvco` coordination gap described below (the `sim/pll-lock`
+cold-start lock campaign) rather than with a new testbench or harness defect:
+this testbench's 200 ns window captures the loop in its initial, uncontrolled
+transient, which is exactly where an under-damped or badly-conditioned loop
+would produce large swings and slow convergence. Reconciling that
+coordination gap is out of scope for issue #52 (measurement/campaign work
+only, no block redesign) — see the `sim/pll-lock` section below for the
+tracking context.
 
 ## `sim/pll-lock` (issue #52): the closed loop does not lock within a few
 microseconds of cold start, at the corners run so far
