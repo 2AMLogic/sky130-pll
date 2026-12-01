@@ -145,12 +145,104 @@ A layout record with one failing check.
 """
 
 
-class ParseSpecRowsTests(unittest.TestCase):
+class _RepoTreeTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.repo_root = self._fresh_root()
+
+    def _fresh_root(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return Path(tmp.name)
+
+    def write_sim(
+        self,
+        text: str = SIM_RECORD_FIXTURE,
+        *,
+        slug: str = "pdk-smoke",
+        record_id: str = "20260814-022011-dcd6160",
+        declaration: str | None = None,
+        repo_root: Path | None = None,
+    ) -> Path:
+        root = repo_root or self.repo_root
+        records_dir = root / "sim" / slug / "records"
+        records_dir.mkdir(parents=True, exist_ok=True)
+        path = records_dir / f"{record_id}.md"
+        path.write_text(text)
+        if declaration is not None:
+            tb_dir = root / "sim" / slug / "testbench"
+            tb_dir.mkdir(parents=True, exist_ok=True)
+            (tb_dir / "tb.json").write_text(declaration)
+        return path
+
+    def parse_sim(
+        self,
+        text: str = SIM_RECORD_FIXTURE,
+        *,
+        slug: str = "pdk-smoke",
+        record_id: str = "20260814-022011-dcd6160",
+        declaration: str | None = None,
+        repo_root: Path | None = None,
+    ) -> aggregate.EvidenceRecord:
+        root = repo_root or self.repo_root
+        path = self.write_sim(
+            text, slug=slug, record_id=record_id, declaration=declaration, repo_root=root
+        )
+        return aggregate.parse_sim_record(path, repo_root=root)
+
+    def write_layout(
+        self,
+        text: str | None = None,
+        *,
+        block: str = "trivial-cell",
+        record_id: str = "20260814-020940-aa2de71",
+        declaration: str | None = None,
+        latest: str | None = None,
+        repo_root: Path | None = None,
+    ) -> Path:
+        root = repo_root or self.repo_root
+        reports_dir = root / "layout" / block / "reports"
+        report_dir = reports_dir / record_id
+        report_dir.mkdir(parents=True, exist_ok=True)
+        path = report_dir / "record.md"
+        body = (
+            text
+            if text is not None
+            else LAYOUT_RECORD_FIXTURE.replace("20260814-020940-aa2de71", record_id)
+        )
+        path.write_text(body)
+        if declaration is not None:
+            (root / "layout" / block / "spec-rows.json").write_text(declaration)
+        if latest is not None:
+            (reports_dir / "LATEST").write_text(f"{latest}\n")
+        return path
+
+    def parse_layout(
+        self,
+        text: str | None = None,
+        *,
+        block: str = "trivial-cell",
+        record_id: str = "20260814-020940-aa2de71",
+        declaration: str | None = None,
+        latest: str | None = None,
+        repo_root: Path | None = None,
+    ) -> aggregate.EvidenceRecord:
+        root = repo_root or self.repo_root
+        path = self.write_layout(
+            text,
+            block=block,
+            record_id=record_id,
+            declaration=declaration,
+            latest=latest,
+            repo_root=root,
+        )
+        return aggregate.parse_layout_record(path, repo_root=root)
+
+
+class ParseSpecRowsTests(_RepoTreeTestCase):
     def test_parses_number_parameter_anchor_and_target(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            spec_path = Path(tmp) / "target-spec.md"
-            spec_path.write_text(SPEC_FIXTURE)
-            rows = aggregate.parse_spec_rows(spec_path)
+        spec_path = self.repo_root / "target-spec.md"
+        spec_path.write_text(SPEC_FIXTURE)
+        rows = aggregate.parse_spec_rows(spec_path)
 
         self.assertEqual([r.number for r in rows], [0, 1, 2])
         self.assertEqual(rows[1].parameter, "Lock time")
@@ -161,27 +253,15 @@ class ParseSpecRowsTests(unittest.TestCase):
         shuffled = SPEC_FIXTURE.replace(
             "| 0 | [Supply flavor]", "| 9 | [Supply flavor]"
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            spec_path = Path(tmp) / "target-spec.md"
-            spec_path.write_text(shuffled)
-            rows = aggregate.parse_spec_rows(spec_path)
+        spec_path = self.repo_root / "target-spec.md"
+        spec_path.write_text(shuffled)
+        rows = aggregate.parse_spec_rows(spec_path)
         self.assertEqual([r.number for r in rows], [1, 2, 9])
 
 
-class ParseSimRecordTests(unittest.TestCase):
-    def _write(self, tmp: str, text: str, slug: str = "pdk-smoke") -> Path:
-        repo_root = Path(tmp)
-        records_dir = repo_root / "sim" / slug / "records"
-        records_dir.mkdir(parents=True)
-        record_id = "20260814-022011-dcd6160" if "cafef00" not in text else "20260815-000000-cafef00"
-        path = records_dir / f"{record_id}.md"
-        path.write_text(text)
-        return repo_root, path
-
+class ParseSimRecordTests(_RepoTreeTestCase):
     def test_extracts_record_id_claim_verdict_and_detail(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(SIM_RECORD_FIXTURE)
 
         self.assertEqual(rec.record_id, "20260814-022011-dcd6160")
         self.assertEqual(rec.kind, "sim")
@@ -196,17 +276,15 @@ class ParseSimRecordTests(unittest.TestCase):
         )
 
     def test_fail_verdict_and_detail_extracted(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_FAIL_FIXTURE)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(
+            SIM_RECORD_FAIL_FIXTURE, record_id="20260815-000000-cafef00"
+        )
 
         self.assertEqual(rec.verdict, "FAIL")
         self.assertEqual(rec.detail, "26/27 points passed")
 
     def test_spec_row_citation_is_parsed_when_present(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_WITH_SPEC_ROW_FIXTURE)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(SIM_RECORD_WITH_SPEC_ROW_FIXTURE)
         self.assertEqual(rec.spec_rows, [1, 2])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_RECORD)
 
@@ -215,15 +293,11 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Claim**:",
             "- **Spec row(s)**: none -- harness plumbing only\n- **Claim**:",
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, declared_none)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(declared_none)
         self.assertEqual(rec.spec_rows, [])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_RECORD)
 
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(SIM_RECORD_FIXTURE)
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_UNDECLARED)
 
     def test_malformed_citation_is_surfaced_not_read_as_no_rows(self):
@@ -231,9 +305,7 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Claim**:",
             "- **Spec row(s)**: TBD once #1 ratifies\n- **Claim**:",
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, malformed)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(malformed)
         self.assertEqual(rec.spec_rows, [])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MALFORMED)
 
@@ -241,63 +313,44 @@ class ParseSimRecordTests(unittest.TestCase):
         # sim/README.md's append-only rule forbids editing an existing record
         # to add the citation line, so the experiment's own (mutable) manifest
         # is where the mapping lives for those.
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
-            tb = repo_root / "sim" / "pdk-smoke" / "testbench"
-            tb.mkdir(parents=True)
-            (tb / "tb.json").write_text(
-                json.dumps({"spec_rows": [1], "spec_rows_note": "lock time"})
-            )
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(
+            SIM_RECORD_FIXTURE,
+            declaration=json.dumps({"spec_rows": [1], "spec_rows_note": "lock time"}),
+        )
         self.assertEqual(rec.spec_rows, [1])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MANIFEST)
 
     def test_a_records_own_citation_wins_over_the_manifest(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_WITH_SPEC_ROW_FIXTURE)
-            tb = repo_root / "sim" / "pdk-smoke" / "testbench"
-            tb.mkdir(parents=True)
-            (tb / "tb.json").write_text(json.dumps({"spec_rows": [99]}))
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(
+            SIM_RECORD_WITH_SPEC_ROW_FIXTURE,
+            declaration=json.dumps({"spec_rows": [99]}),
+        )
         self.assertEqual(rec.spec_rows, [1, 2])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_RECORD)
 
     def test_supersedes_reference_is_parsed(self):
-        text = _sim_supersedes("20260814-022011-dcd6160")
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-            records_dir.mkdir(parents=True)
-            path = records_dir / "20260901-000000-1234567.md"
-            path.write_text(text)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(
+            _sim_supersedes("20260814-022011-dcd6160"),
+            record_id="20260901-000000-1234567",
+        )
         self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
 
     def test_supersedes_list_is_parsed_in_order(self):
         """Issue #686: a record may name several predecessors, comma-separated
         (backticked or bare); every one is read, in the order written."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-            records_dir.mkdir(parents=True)
-            path = records_dir / "20260901-000000-1234567.md"
-            path.write_text(_sim_supersedes_list(
-                "20260814-022011-dcd6160", "20260815-000000-cafef00"))
-            listed = aggregate.parse_sim_record(path, repo_root=repo_root)
-            path.write_text(_sim_supersedes_list(
-                "20260814-022011-dcd6160", "20260815-000000-cafef00").replace("`", ""))
-            bare = aggregate.parse_sim_record(path, repo_root=repo_root)
+        listed = self.parse_sim(
+            _sim_supersedes_list("20260814-022011-dcd6160", "20260815-000000-cafef00"),
+            record_id="20260901-000000-1234567",
+        )
+        bare = self.parse_sim(
+            _sim_supersedes_list(
+                "20260814-022011-dcd6160", "20260815-000000-cafef00"
+            ).replace("`", ""),
+            record_id="20260901-000000-1234567",
+        )
         expected = ("20260814-022011-dcd6160", "20260815-000000-cafef00")
         self.assertEqual(listed.supersedes, expected)
         self.assertEqual(bare.supersedes, expected)
-
-    def _parse(self, tmp: str, text: str, record_id: str) -> aggregate.EvidenceRecord:
-        repo_root = Path(tmp)
-        records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-        records_dir.mkdir(parents=True)
-        path = records_dir / f"{record_id}.md"
-        path.write_text(text)
-        return aggregate.parse_sim_record(path, repo_root=repo_root)
 
     def test_supersedes_with_trailing_prose_resolves_to_the_first_record_id(self):
         # The way sim/harness/records_guard.py reads the field: the first
@@ -306,8 +359,7 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Supersedes**: (none -- first record for this claim)",
             _SIM_SUPERSEDES_PROSE,
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        rec = self.parse_sim(text, record_id="20260901-000000-1234567")
         self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
         self.assertEqual(rec.record_id, "20260901-000000-1234567")
 
@@ -316,8 +368,7 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Supersedes**: (none -- first record for this claim)",
             "- **Supersedes**: 20260814-022011-dcd6160",
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        rec = self.parse_sim(text, record_id="20260901-000000-1234567")
         self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
 
     def test_first_record_wording_without_parentheses_supersedes_none(self):
@@ -325,8 +376,7 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Supersedes**: (none -- first record for this claim)",
             "- **Supersedes**: none -- first record for this claim",
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        rec = self.parse_sim(text, record_id="20260901-000000-1234567")
         self.assertEqual(rec.supersedes, ())
 
     def test_supersedes_value_with_no_record_id_supersedes_none(self):
@@ -334,30 +384,15 @@ class ParseSimRecordTests(unittest.TestCase):
             "- **Supersedes**: (none -- first record for this claim)",
             "- **Supersedes**: the previous run",
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        rec = self.parse_sim(text, record_id="20260901-000000-1234567")
         self.assertEqual(rec.supersedes, ())
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
-            rec = aggregate.parse_sim_record(path, repo_root=repo_root)
+        rec = self.parse_sim(SIM_RECORD_FIXTURE)
         self.assertEqual(rec.supersedes, ())
 
 
-class ParseLayoutRecordTests(unittest.TestCase):
-    def _write(self, tmp: str, text: str, record_id: str, block: str = "trivial-cell") -> tuple[Path, Path]:
-        repo_root = Path(tmp)
-        report_dir = repo_root / "layout" / block / "reports" / record_id
-        report_dir.mkdir(parents=True)
-        path = report_dir / "record.md"
-        path.write_text(text)
-        return repo_root, path
-
+class ParseLayoutRecordTests(_RepoTreeTestCase):
     def test_extracts_id_from_directory_claim_and_checklist_counts(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(
-                tmp, LAYOUT_RECORD_FIXTURE, "20260814-020940-aa2de71"
-            )
-            rec = aggregate.parse_layout_record(path, repo_root=repo_root)
+        rec = self.parse_layout(LAYOUT_RECORD_FIXTURE)
 
         self.assertEqual(rec.record_id, "20260814-020940-aa2de71")
         self.assertEqual(rec.kind, "layout")
@@ -368,29 +403,23 @@ class ParseLayoutRecordTests(unittest.TestCase):
         self.assertEqual(rec.spec_rows, [])
 
     def test_fail_verdict_and_partial_checklist(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(
-                tmp, LAYOUT_RECORD_FAIL_FIXTURE, "20260901-000000-abcdef0"
-            )
-            rec = aggregate.parse_layout_record(path, repo_root=repo_root)
+        rec = self.parse_layout(
+            LAYOUT_RECORD_FAIL_FIXTURE, record_id="20260901-000000-abcdef0"
+        )
 
         self.assertEqual(rec.verdict, "FAIL")
         self.assertEqual(rec.detail, "1/2 checks passed")
 
     def test_block_declaration_covers_a_record_that_predates_the_convention(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root, path = self._write(
-                tmp, LAYOUT_RECORD_FIXTURE, "20260814-020940-aa2de71"
-            )
-            (repo_root / "layout" / "trivial-cell" / "spec-rows.json").write_text(
-                json.dumps({"spec_rows": [], "spec_rows_note": "flow proof only"})
-            )
-            rec = aggregate.parse_layout_record(path, repo_root=repo_root)
+        rec = self.parse_layout(
+            LAYOUT_RECORD_FIXTURE,
+            declaration=json.dumps({"spec_rows": [], "spec_rows_note": "flow proof only"}),
+        )
         self.assertEqual(rec.spec_rows, [])
         self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MANIFEST)
 
 
-class MalformedDeclarationFallbackTests(unittest.TestCase):
+class MalformedDeclarationFallbackTests(_RepoTreeTestCase):
     """A pre-convention record's citation comes from its experiment's own
     declaration, and that declaration is held to the same contract the
     renderers enforce (scripts/spec_rows.py). A malformed one is surfaced as
@@ -411,108 +440,66 @@ class MalformedDeclarationFallbackTests(unittest.TestCase):
         ("null JSON", "null"),
     )
 
-    def _sim_record(self, tmp: str, declaration: str) -> aggregate.EvidenceRecord:
-        repo_root = Path(tmp)
-        records = repo_root / "sim" / "pdk-smoke" / "records"
-        records.mkdir(parents=True)
-        path = records / "20260814-022011-dcd6160.md"
-        path.write_text(SIM_RECORD_FIXTURE)
-        testbench = repo_root / "sim" / "pdk-smoke" / "testbench"
-        testbench.mkdir(parents=True)
-        (testbench / "tb.json").write_text(declaration)
-        return aggregate.parse_sim_record(path, repo_root=repo_root)
-
-    def _layout_record(self, tmp: str, declaration: str) -> aggregate.EvidenceRecord:
-        repo_root = Path(tmp)
-        report_dir = repo_root / "layout" / "trivial-cell" / "reports" / "20260814-020940-aa2de71"
-        report_dir.mkdir(parents=True)
-        (report_dir / "record.md").write_text(LAYOUT_RECORD_FIXTURE)
-        (repo_root / "layout" / "trivial-cell" / "spec-rows.json").write_text(declaration)
-        return aggregate.parse_layout_record(report_dir / "record.md", repo_root=repo_root)
-
     def test_malformed_sim_declaration_is_surfaced_as_malformed(self):
         for name, declaration in self.MALFORMED_DECLARATIONS:
-            with self.subTest(malformed=name), tempfile.TemporaryDirectory() as tmp:
-                rec = self._sim_record(tmp, declaration)
+            with self.subTest(malformed=name):
+                rec = self.parse_sim(
+                    declaration=declaration, repo_root=self._fresh_root()
+                )
                 self.assertEqual(rec.spec_rows, [])
                 self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MALFORMED)
 
     def test_malformed_layout_declaration_is_surfaced_as_malformed(self):
         for name, declaration in self.MALFORMED_DECLARATIONS:
-            with self.subTest(malformed=name), tempfile.TemporaryDirectory() as tmp:
-                rec = self._layout_record(tmp, declaration)
+            with self.subTest(malformed=name):
+                rec = self.parse_layout(
+                    declaration=declaration, repo_root=self._fresh_root()
+                )
                 self.assertEqual(rec.spec_rows, [])
                 self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MALFORMED)
 
     def test_malformed_note_names_the_declaration_and_the_rule_it_broke(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._sim_record(tmp, '{"spec_rows": ["six"]}')
+        rec = self.parse_sim(declaration='{"spec_rows": ["six"]}')
         self.assertIn("sim/pdk-smoke/testbench/tb.json", rec.spec_rows_note)
         self.assertIn("'six'", rec.spec_rows_note)
 
     def test_malformed_citation_is_counted_as_undeclared_not_as_manifest_resolved(self):
         # The scan summary lumps malformed in with undeclared; it must not
         # inflate the "resolved from the experiment's declaration" count.
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = self._sim_record(tmp, '{"spec_rows": []}')
-            data = aggregate.build_report([], [rec], repo_root=Path(tmp))
-        self.assertEqual(
-            sum(1 for r in aggregate._all_current(data) if r.spec_rows_source == aggregate.SOURCE_MANIFEST),
-            0,
-        )
-        self.assertEqual(
-            sum(
-                1
-                for r in aggregate._all_current(data)
-                if r.spec_rows_source in (aggregate.SOURCE_UNDECLARED, aggregate.SOURCE_MALFORMED)
-            ),
-            1,
-        )
+        rec = self.parse_sim(declaration='{"spec_rows": []}')
+        data = aggregate.build_report([], [rec], repo_root=self.repo_root)
+        summary = aggregate.scan_summary(data)
+        self.assertEqual(summary["cited_by_manifest"], 0)
+        self.assertEqual(summary["undeclared"], 1)
 
     def test_object_without_spec_rows_is_still_undeclared(self):
         # The legacy path is unchanged for a declaration that simply
         # predates the convention: no `spec_rows` key is "nothing declared".
         for kind in ("sim", "layout"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
-                reader = self._sim_record if kind == "sim" else self._layout_record
-                rec = reader(tmp, '{"claim": "x"}')
+            with self.subTest(kind=kind):
+                reader = self.parse_sim if kind == "sim" else self.parse_layout
+                rec = reader(declaration='{"claim": "x"}', repo_root=self._fresh_root())
                 self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_UNDECLARED)
 
     def test_valid_declaration_still_resolves_from_the_manifest(self):
         for kind in ("sim", "layout"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
-                reader = self._sim_record if kind == "sim" else self._layout_record
-                rec = reader(tmp, '{"spec_rows": [1], "spec_rows_note": "lock time"}')
+            with self.subTest(kind=kind):
+                reader = self.parse_sim if kind == "sim" else self.parse_layout
+                rec = reader(
+                    declaration='{"spec_rows": [1], "spec_rows_note": "lock time"}',
+                    repo_root=self._fresh_root(),
+                )
                 self.assertEqual(rec.spec_rows, [1])
                 self.assertEqual(rec.spec_rows_source, aggregate.SOURCE_MANIFEST)
                 self.assertEqual(rec.spec_rows_note, "lock time")
 
 
-class SupersessionTests(unittest.TestCase):
+class SupersessionTests(_RepoTreeTestCase):
     """Supersession is keyed on `(kind, block, record_id)` -- the experiment
     scopes the id (issue #687). Record ids are `<YYYYMMDD>-<HHMMSS>-<commit7>`
     minted per campaign at one-second resolution, so two experiments can carry
     the same id; a `**Supersedes**` line is read the way
     `sim/harness/records_guard.py` reads it."""
-
-    @staticmethod
-    def _write_sim(repo_root: Path, slug: str, record_id: str, text: str) -> None:
-        records_dir = repo_root / "sim" / slug / "records"
-        records_dir.mkdir(parents=True, exist_ok=True)
-        (records_dir / f"{record_id}.md").write_text(text)
-
-    @staticmethod
-    def _write_layout(
-        repo_root: Path, block: str, record_id: str, *, latest: str | None = None
-    ) -> None:
-        reports_dir = repo_root / "layout" / block / "reports"
-        d = reports_dir / record_id
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "record.md").write_text(
-            LAYOUT_RECORD_FIXTURE.replace("20260814-020940-aa2de71", record_id)
-        )
-        if latest is not None:
-            (reports_dir / "LATEST").write_text(f"{latest}\n")
 
     @staticmethod
     def _current_keys(data: aggregate.ReportData) -> set:
@@ -522,16 +509,13 @@ class SupersessionTests(unittest.TestCase):
         }
 
     def test_sim_record_named_in_a_newer_records_supersedes_field_is_excluded(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-            records_dir.mkdir(parents=True)
-            (records_dir / "20260814-022011-dcd6160.md").write_text(SIM_RECORD_FIXTURE)
-            (records_dir / "20260901-000000-1234567.md").write_text(
-                _sim_supersedes("20260814-022011-dcd6160")
-            )
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
+        self.write_sim(SIM_RECORD_FIXTURE)
+        self.write_sim(
+            _sim_supersedes("20260814-022011-dcd6160"),
+            record_id="20260901-000000-1234567",
+        )
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
 
         self.assertIn(("sim", "pdk-smoke", "20260814-022011-dcd6160"), superseded)
         self.assertNotIn(("sim", "pdk-smoke", "20260901-000000-1234567"), superseded)
@@ -544,15 +528,11 @@ class SupersessionTests(unittest.TestCase):
             "- **Supersedes**: (none -- first record for this claim)",
             _SIM_SUPERSEDES_PROSE,
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_sim(
-                repo_root, "pdk-smoke", "20260814-022011-dcd6160", SIM_RECORD_FIXTURE
-            )
-            self._write_sim(repo_root, "pdk-smoke", "20260901-000000-1234567", newer)
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
-            data = aggregate.build_report([], records, repo_root=repo_root)
+        self.write_sim(SIM_RECORD_FIXTURE)
+        self.write_sim(newer, record_id="20260901-000000-1234567")
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        data = aggregate.build_report([], records, repo_root=self.repo_root)
 
         self.assertEqual(superseded, {("sim", "pdk-smoke", "20260814-022011-dcd6160")})
         self.assertEqual(
@@ -567,14 +547,12 @@ class SupersessionTests(unittest.TestCase):
         # experiment's record of the same id current.
         shared = "20261130-070617-4154748"
         newer = "20261201-000000-abcdef0"
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            for slug in ("divider", "vco-supply-pushing"):
-                self._write_sim(repo_root, slug, shared, _sim_record(shared))
-            self._write_sim(repo_root, "divider", newer, _sim_supersedes(shared, newer))
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
-            data = aggregate.build_report([], records, repo_root=repo_root)
+        for slug in ("divider", "vco-supply-pushing"):
+            self.write_sim(_sim_record(shared), slug=slug, record_id=shared)
+        self.write_sim(_sim_supersedes(shared, newer), slug="divider", record_id=newer)
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        data = aggregate.build_report([], records, repo_root=self.repo_root)
 
         self.assertEqual(superseded, {("sim", "divider", shared)})
         self.assertEqual(
@@ -589,13 +567,11 @@ class SupersessionTests(unittest.TestCase):
         # here -- and must not reach into another experiment that holds the id.
         elsewhere = "20260814-022011-dcd6160"
         newer = "20260901-000000-1234567"
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_sim(repo_root, "vco", elsewhere, _sim_record(elsewhere))
-            self._write_sim(repo_root, "pdk-smoke", newer, _sim_supersedes(elsewhere, newer))
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
-            data = aggregate.build_report([], records, repo_root=repo_root)
+        self.write_sim(_sim_record(elsewhere), slug="vco", record_id=elsewhere)
+        self.write_sim(_sim_supersedes(elsewhere, newer), slug="pdk-smoke", record_id=newer)
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        data = aggregate.build_report([], records, repo_root=self.repo_root)
 
         self.assertEqual(superseded, set())
         self.assertEqual(
@@ -607,20 +583,17 @@ class SupersessionTests(unittest.TestCase):
     def test_every_record_named_in_a_supersedes_list_is_excluded(self):
         """Issue #686: a re-qualification that absorbs several records of one
         campaign marks each of them superseded, and only them."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-            records_dir.mkdir(parents=True)
-            (records_dir / "20260814-022011-dcd6160.md").write_text(SIM_RECORD_FIXTURE)
-            (records_dir / "20260815-000000-cafef00.md").write_text(SIM_RECORD_FAIL_FIXTURE)
-            (records_dir / "20260901-000000-1234567.md").write_text(
-                _sim_supersedes_list("20260814-022011-dcd6160", "20260815-000000-cafef00")
-            )
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
-            data = aggregate.build_report([], records, repo_root=repo_root)
-            out = aggregate.render_markdown(data)
-            payload = json.loads(aggregate.render_json(data))
+        self.write_sim(SIM_RECORD_FIXTURE)
+        self.write_sim(SIM_RECORD_FAIL_FIXTURE, record_id="20260815-000000-cafef00")
+        self.write_sim(
+            _sim_supersedes_list("20260814-022011-dcd6160", "20260815-000000-cafef00"),
+            record_id="20260901-000000-1234567",
+        )
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        data = aggregate.build_report([], records, repo_root=self.repo_root)
+        out = aggregate.render_markdown(data)
+        payload = json.loads(aggregate.render_json(data))
 
         self.assertEqual(
             superseded,
@@ -639,55 +612,32 @@ class SupersessionTests(unittest.TestCase):
     def test_a_record_naming_itself_is_not_superseded_by_itself(self):
         """A malformed self-pointer never drops the record from the rollup --
         the aggregator does not silently omit evidence."""
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
-            records_dir.mkdir(parents=True)
-            (records_dir / "20260814-022011-dcd6160.md").write_text(SIM_RECORD_FIXTURE)
-            (records_dir / "20260901-000000-1234567.md").write_text(
-                _sim_supersedes_list("20260901-000000-1234567", "20260814-022011-dcd6160")
-            )
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
+        self.write_sim(SIM_RECORD_FIXTURE)
+        self.write_sim(
+            _sim_supersedes_list("20260901-000000-1234567", "20260814-022011-dcd6160"),
+            record_id="20260901-000000-1234567",
+        )
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
 
         self.assertEqual(superseded, {("sim", "pdk-smoke", "20260814-022011-dcd6160")})
 
     def test_layout_record_not_named_by_latest_pointer_is_excluded(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            reports_dir = repo_root / "layout" / "trivial-cell" / "reports"
-            for record_id, text in (
-                ("20260814-020940-aa2de71", LAYOUT_RECORD_FIXTURE),
-                (
-                    "20260901-000000-abcdef0",
-                    LAYOUT_RECORD_FIXTURE.replace(
-                        "20260814-020940-aa2de71", "20260901-000000-abcdef0"
-                    ),
-                ),
-            ):
-                d = reports_dir / record_id
-                d.mkdir(parents=True)
-                (d / "record.md").write_text(text)
-            (reports_dir / "LATEST").write_text("20260901-000000-abcdef0\n")
-
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
+        self.write_layout(record_id="20260814-020940-aa2de71")
+        self.write_layout(
+            record_id="20260901-000000-abcdef0", latest="20260901-000000-abcdef0"
+        )
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
 
         self.assertIn(("layout", "trivial-cell", "20260814-020940-aa2de71"), superseded)
         self.assertNotIn(("layout", "trivial-cell", "20260901-000000-abcdef0"), superseded)
         self.assertEqual(len(superseded), 1)
 
     def test_missing_latest_pointer_leaves_all_layout_records_current(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            report_dir = (
-                repo_root / "layout" / "trivial-cell" / "reports" / "20260814-020940-aa2de71"
-            )
-            report_dir.mkdir(parents=True)
-            (report_dir / "record.md").write_text(LAYOUT_RECORD_FIXTURE)
-
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
+        self.write_layout(record_id="20260814-020940-aa2de71")
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
 
         self.assertEqual(superseded, set())
 
@@ -698,14 +648,17 @@ class SupersessionTests(unittest.TestCase):
         current = "20260901-000000-abcdef0"
         for other_latest in (None, shared):
             with self.subTest(other_block_latest=other_latest):
-                with tempfile.TemporaryDirectory() as tmp:
-                    repo_root = Path(tmp)
-                    self._write_layout(repo_root, "trivial-cell", shared)
-                    self._write_layout(repo_root, "trivial-cell", current, latest=current)
-                    self._write_layout(repo_root, "other-cell", shared, latest=other_latest)
-                    records = aggregate.discover_evidence(repo_root)
-                    superseded = aggregate.compute_superseded_ids(repo_root, records)
-                    data = aggregate.build_report([], records, repo_root=repo_root)
+                root = self._fresh_root()
+                self.write_layout(block="trivial-cell", record_id=shared, repo_root=root)
+                self.write_layout(
+                    block="trivial-cell", record_id=current, latest=current, repo_root=root
+                )
+                self.write_layout(
+                    block="other-cell", record_id=shared, latest=other_latest, repo_root=root
+                )
+                records = aggregate.discover_evidence(root)
+                superseded = aggregate.compute_superseded_ids(root, records)
+                data = aggregate.build_report([], records, repo_root=root)
 
                 self.assertEqual(superseded, {("layout", "trivial-cell", shared)})
                 self.assertEqual(
@@ -717,16 +670,16 @@ class SupersessionTests(unittest.TestCase):
     def test_sim_slug_and_layout_block_sharing_a_name_do_not_share_supersession(self):
         # The block alone is not the experiment: the kind is part of the key.
         shared = "20260814-022011-dcd6160"
-        with tempfile.TemporaryDirectory() as tmp:
-            repo_root = Path(tmp)
-            self._write_sim(repo_root, "trivial-cell", shared, _sim_record(shared))
-            self._write_sim(
-                repo_root, "trivial-cell", "20260901-000000-1234567", _sim_supersedes(shared)
-            )
-            self._write_layout(repo_root, "trivial-cell", shared, latest=shared)
-            records = aggregate.discover_evidence(repo_root)
-            superseded = aggregate.compute_superseded_ids(repo_root, records)
-            data = aggregate.build_report([], records, repo_root=repo_root)
+        self.write_sim(_sim_record(shared), slug="trivial-cell", record_id=shared)
+        self.write_sim(
+            _sim_supersedes(shared),
+            slug="trivial-cell",
+            record_id="20260901-000000-1234567",
+        )
+        self.write_layout(block="trivial-cell", record_id=shared, latest=shared)
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        data = aggregate.build_report([], records, repo_root=self.repo_root)
 
         self.assertEqual(superseded, {("sim", "trivial-cell", shared)})
         self.assertEqual(
@@ -813,8 +766,6 @@ class RenderMarkdownTests(unittest.TestCase):
         )
 
     def test_json_round_trips(self):
-        import json
-
         spec_rows = [aggregate.SpecRow(0, "Supply flavor", "supply-flavor", "1.8 V core")]
         data = aggregate.build_report(spec_rows, [], repo_root=Path("."))
         payload = json.loads(aggregate.render_json(data))
@@ -830,16 +781,21 @@ class RealRepoSmokeTest(unittest.TestCase):
     record carries a PLL spec-row claim, so this proves the rollup
     mechanism, not a PLL result."""
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.repo_root = MEASUREMENTS_DIR.parent
+        cls.spec_rows = aggregate.parse_spec_rows(cls.repo_root / "spec" / "target-spec.md")
+        cls.records = aggregate.discover_evidence(cls.repo_root)
+
     def test_aggregates_real_evidence_without_error(self):
-        repo_root = MEASUREMENTS_DIR.parent
-        spec_rows = aggregate.parse_spec_rows(repo_root / "spec" / "target-spec.md")
-        records = aggregate.discover_evidence(repo_root)
-        data = aggregate.build_report(spec_rows, records, repo_root=repo_root)
+        data = aggregate.build_report(
+            self.spec_rows, self.records, repo_root=self.repo_root
+        )
 
-        self.assertGreaterEqual(len(spec_rows), 19)
-        self.assertGreaterEqual(len(records), 2)  # pdk-smoke + trivial-cell, at least
+        self.assertGreaterEqual(len(self.spec_rows), 19)
+        self.assertGreaterEqual(len(self.records), 2)  # pdk-smoke + trivial-cell, at least
 
-        blocks = {(r.kind, r.block) for r in records}
+        blocks = {(r.kind, r.block) for r in self.records}
         self.assertIn(("sim", "pdk-smoke"), blocks)
         self.assertIn(("layout", "trivial-cell"), blocks)
 
@@ -848,8 +804,6 @@ class RealRepoSmokeTest(unittest.TestCase):
         self.assertIn("No evidence", markdown)  # no record cites a spec row yet
 
         # render_json must not raise and must be valid JSON.
-        import json
-
         json.loads(aggregate.render_json(data))
 
     def test_vco_record_superseded_through_a_prose_supersedes_line_is_not_current(self):
@@ -859,10 +813,8 @@ class RealRepoSmokeTest(unittest.TestCase):
         `20261130-070036-4154748`. `records_guard` resolves that middle line;
         the rollup used to resolve it to nothing and list its target as
         current. Records are append-only, so the chain only ever grows."""
-        repo_root = MEASUREMENTS_DIR.parent
-        records = aggregate.discover_evidence(repo_root)
-        superseded = aggregate.compute_superseded_ids(repo_root, records)
-        by_key = {r.key: r for r in records}
+        superseded = aggregate.compute_superseded_ids(self.repo_root, self.records)
+        by_key = {r.key: r for r in self.records}
 
         target = ("sim", "vco", "20260819-131741-fe0e6df")
         via = ("sim", "vco", "20260904-163130-f3ae976")
@@ -888,8 +840,16 @@ class FmaxRollupTests(unittest.TestCase):
         )
 
     def test_empty_section_says_so_and_does_not_claim_item_8(self):
-        md = aggregate.render_markdown(self._data([]).__class__(
-            generated_at="t", spec_rows=[], rows={}, unmapped=[], total_scanned=0, superseded_count=0))
+        md = aggregate.render_markdown(
+            aggregate.ReportData(
+                generated_at="t",
+                spec_rows=[],
+                rows={},
+                unmapped=[],
+                total_scanned=0,
+                superseded_count=0,
+            )
+        )
         self.assertIn("No Fmax record has been committed yet.", md)
         self.assertIn("does not make item 8 met", md)
 
