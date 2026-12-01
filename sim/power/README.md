@@ -75,13 +75,20 @@ klt sim $S/pfd-cp.shard00.request.json --backend batch --format json \
 # shared with other sweeps); a refused submit is reported, never run locally:
 for r in $S/*.shard*.request.json; do klt sim $r --backend batch --format json \
     -o ${r%.request.json}.out > ${r%.request.json}.report.json; done   # serial; or 4 at a time
-python3 sim/power/mint.py --reports-dir $S [--supersedes <id>]
+python3 sim/power/mint.py --reports-dir $S [--supersedes "<id>[, <id>...]"]
 python3 measurements/aggregate.py --out measurements/report.md
 ```
 
 Each shard's report must be saved as `$S/<block>.shard<NN>.report.json`;
 `mint.py` merges them and refuses a duplicated PVT point. It records every
 fleet job id.
+
+`--supersedes` names the record(s) this run re-measures -- one id, or a
+comma-separated list when one run absorbs several (`sim/README.md`, "Status /
+supersession language"). Every id must name an existing
+`sim/power/records/<id>.md`; a token that is not a record id, or an id with no
+record, is refused before anything is written. The minter renders the ids bare,
+once each, in the order given: `- **Supersedes**: <id>, <id>`.
 
 The requests carry `"backend": "batch"`; `KLT_SIM_BACKEND` / the batch fleet
 configuration come from the environment. The fleet refuses a client whose

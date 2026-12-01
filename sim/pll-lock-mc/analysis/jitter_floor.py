@@ -167,9 +167,14 @@ from analysis_common import (  # noqa: E402
     repo_rel as _repo_rel,
     single_point_detail,
     stated_cards,
+    supersedes_value,
     table_rows,
     tran_card,
 )
+# The one harness import an analysis script makes: `records_guard` is
+# stdlib-only, and `supersedes_ids` is what defines the `**Supersedes**`
+# field's syntax, so reading it from anything else drifts (issue #696).
+from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 #: The campaign's current record: the one `sim/pll-lock-mc/records/` holds
 #: that supersedes the other. The positional argument restates another.
@@ -180,12 +185,6 @@ CALIBRATION_EXPERIMENT = REPO_ROOT / "sim" / "jitter-calibration"
 #: dump grid and `reltol` is selected from it (`select_integrator_record`).
 INTEGRATOR_EXPERIMENT = REPO_ROOT / "sim" / "integrator-floor"
 OUTPUT = Path(__file__).resolve().parent / "jitter-floor" / "restatement.md"
-
-#: Whom a record supersedes; standing is derived from these, never stored
-#: (sim/README.md, "Status / supersession language").
-_SUPERSEDES_RE = re.compile(
-    r"^\s*- \*\*Supersedes\*\*:\s*`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})", re.M
-)
 
 #: Ratified spec row 9 (`DR-006`), as a fraction of the output period. Asserted
 #: against the Monte Carlo manifest's own gated bound rather than trusted --
@@ -288,14 +287,25 @@ def _reltol(cards: str) -> float | None:
 
 
 def _superseded_ids(records: list) -> set:
-    """Every record id some record in `records` names on its `Supersedes` line.
+    """Every record id some record in `records` names on its `Supersedes` line
+    -- every id of a list (issue #686), read by the parser that defines the
+    field's syntax (`records_guard.supersedes_ids`, issue #696).
 
     Standing is derived, never stored (sim/README.md, "Status / supersession
     language"): a re-qualified variant leaves the record it superseded beside
-    it, at the same settings, so those ids are what tells the two apart."""
+    it, at the same settings, so those ids are what tells the two apart. A
+    token that is not a record id is refused, never dropped: dropped, the
+    record it would have named stays current."""
     superseded = set()
     for path in records:
-        superseded.update(m.group("id") for m in _SUPERSEDES_RE.finditer(path.read_text()))
+        try:
+            superseded.update(
+                supersedes_ids(
+                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
+                )
+            )
+        except RecordsGuardError as exc:
+            raise AnalysisError(str(exc)) from exc
     return superseded
 
 
