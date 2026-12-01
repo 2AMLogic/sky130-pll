@@ -86,11 +86,24 @@ on:
 
 # One run at a time per event and ref. A new push to a pull request cancels
 # that PR's superseded run (cancel-in-progress is true for pull_request events
-# only); a push to `main`, the nightly and a manual dispatch are never
-# cancelled. The event name is part of the group on purpose: GitHub replaces a
-# *pending* run in a group whenever a new one is queued there, whatever
+# only); for every other event a run that has *started* is never cancelled.
+# The event name is part of the group on purpose: GitHub replaces a *pending*
+# run in a group whenever a new one is queued there, whatever
 # cancel-in-progress says, so the nightly must not share `main`'s group with
 # push runs (issue #694).
+#
+# The same rule is why a pending `main` push run is not protected: every push
+# to `main` shares the one group `ci-push-refs/heads/main`, so in a burst of
+# merges at most one run is in progress and one is waiting, and each further
+# push supersedes the waiting one. Those runs conclude `cancelled`, and that
+# is accepted here (issue #715): the trade-off `.loom/docs/ci-principles.md`
+# rule 2 endorses. The tip of `main` is always verified; what a burst loses
+# is the per-commit verdict for the intermediate commits that never started.
+# `cancelled` is no verdict, neither a pass nor a failure: it must never be
+# read as a pass (rule 6), and a superseded run is not re-run to "complete"
+# the record. Only a job-less `cancelled` run is this case; a run
+# cancelled after it started (it has jobs) breaks rule 2, so split the two
+# before reading a `cancelled` count.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
