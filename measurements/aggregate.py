@@ -171,6 +171,12 @@ def _read_declaration(path: Path, key_holder) -> SpecRowCitation | None:
     )
 
 
+def _declaration_relpath(kind: str, block: str) -> str:
+    if kind == "sim":
+        return f"sim/{block}/testbench/tb.json"
+    return f"layout/{block}/spec-rows.json"
+
+
 def _declared_spec_rows(repo_root: Path, kind: str, block: str) -> SpecRowCitation | None:
     """The experiment's own declaration, used only when a record has none.
 
@@ -185,11 +191,8 @@ def _declared_spec_rows(repo_root: Path, kind: str, block: str) -> SpecRowCitati
     This is a shrinking legacy path, not a parallel convention: every record
     minted from here on carries its own line and never reaches this fallback.
     """
-    if kind == "sim":
-        rel = Path("sim") / block / "testbench" / "tb.json"
-    else:
-        rel = Path("layout") / block / "spec-rows.json"
-    return _read_declaration(repo_root / rel, rel.as_posix())
+    rel = _declaration_relpath(kind, block)
+    return _read_declaration(repo_root / rel, rel)
 
 
 def _resolve_citation(
@@ -252,11 +255,7 @@ class EvidenceRecord:
 
     def declared_in(self) -> str:
         """The experiment declaration a manifest-sourced citation came from."""
-        return (
-            f"sim/{self.block}/testbench/tb.json"
-            if self.kind == "sim"
-            else f"layout/{self.block}/spec-rows.json"
-        )
+        return _declaration_relpath(self.kind, self.block)
 
     def rows_provenance(self) -> str:
         """Human-readable "on whose authority" for the rows above."""
@@ -590,6 +589,27 @@ def _all_current(data: ReportData) -> list[EvidenceRecord]:
     return list(seen.values())
 
 
+def scan_summary(data: ReportData) -> dict[str, int]:
+    """Scan and citation-provenance tallies across current records."""
+    current = _all_current(data)
+    return {
+        "total_scanned": data.total_scanned,
+        "superseded": data.superseded_count,
+        "current": data.total_scanned - data.superseded_count,
+        "cited_by_record": sum(
+            1 for r in current if r.spec_rows_source == SOURCE_RECORD
+        ),
+        "cited_by_manifest": sum(
+            1 for r in current if r.spec_rows_source == SOURCE_MANIFEST
+        ),
+        "undeclared": sum(
+            1
+            for r in current
+            if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
+        ),
+    }
+
+
 def _fmax_mhz(value: float | None) -> str:
     return "--" if value is None else f"{value:g}"
 
@@ -728,34 +748,23 @@ def render_markdown(data: ReportData) -> str:
             )
     a("")
     _render_fmax_section(a, data)
+    summary = scan_summary(data)
     a("## Scan summary")
     a("")
-    a(f"- Evidence records scanned: {data.total_scanned}")
-    current_count = data.total_scanned - data.superseded_count
-    a(f"- Current (non-superseded): {current_count}")
+    a(f"- Evidence records scanned: {summary['total_scanned']}")
+    a(f"- Current (non-superseded): {summary['current']}")
     a(
         "- Superseded (excluded from the tables above; still retained, "
-        f"append-only, under `sim/`/`layout/`): {data.superseded_count}"
+        f"append-only, under `sim/`/`layout/`): {summary['superseded']}"
     )
-    by_record = sum(
-        1 for r in _all_current(data) if r.spec_rows_source == SOURCE_RECORD
-    )
-    by_manifest = sum(
-        1 for r in _all_current(data) if r.spec_rows_source == SOURCE_MANIFEST
-    )
-    undeclared = sum(
-        1
-        for r in _all_current(data)
-        if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
-    )
-    a(f"- Spec-row citation stated by the record itself: {by_record}")
+    a(f"- Spec-row citation stated by the record itself: {summary['cited_by_record']}")
     a(
         "- Spec-row citation resolved from the experiment's own declaration "
         "(`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) "
         "because the record predates the convention and is append-only: "
-        f"{by_manifest}"
+        f"{summary['cited_by_manifest']}"
     )
-    a(f"- **Current records with no spec-row declaration at all: {undeclared}**")
+    a(f"- **Current records with no spec-row declaration at all: {summary['undeclared']}**")
     a("")
     return "\n".join(lines)
 
@@ -788,22 +797,7 @@ def render_json(data: ReportData) -> str:
             for row in data.spec_rows
         ],
         "unmapped_evidence": [rec_dict(r) for r in data.unmapped],
-        "scan_summary": {
-            "total_scanned": data.total_scanned,
-            "superseded": data.superseded_count,
-            "current": data.total_scanned - data.superseded_count,
-            "cited_by_record": sum(
-                1 for r in _all_current(data) if r.spec_rows_source == SOURCE_RECORD
-            ),
-            "cited_by_manifest": sum(
-                1 for r in _all_current(data) if r.spec_rows_source == SOURCE_MANIFEST
-            ),
-            "undeclared": sum(
-                1
-                for r in _all_current(data)
-                if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
-            ),
-        },
+        "scan_summary": scan_summary(data),
     }
     return json.dumps(payload, indent=2) + "\n"
 
