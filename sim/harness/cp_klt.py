@@ -246,7 +246,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
         version = self.klt_version()
-        self._log(f"run_corners.py: submitting {len(units)} cp deck(s) to the batch fleet "
+        self._log(f"run_corners.py: submitting {len(units)} deck(s) to the batch fleet "
                   f"(klt {version or 'version unknown'})")
         report = self._submit(bdir, timeout_s * len(units) + 3600)
         self._ingest(report, units, bdir)

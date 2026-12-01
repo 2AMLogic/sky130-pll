@@ -13,8 +13,9 @@ lock, #98).
 
 ## Why this is not a `tb.json` campaign
 
-`sim/run_corners.py` has no executor for the batch fleet (its fleet route is
-`--executor batch`, which covers `cp` and transient `measure` manifests only), and its reducer
+`sim/run_corners.py` has no batch-fleet executor for a power request (its
+fleet route is `--executor batch`, which carries `cp`, transient `measure`, `ac`
+and bare-analysis `tb.json` manifests as per-point decks), and its reducer
 (`sim/harness/measure.py`) reduces node *voltages*. This campaign is a
 `klt sim` request per block instead (the fleet-native path; `klt sim` splits
 the 45 corners across the batch backend), plus a small reducer for the branch

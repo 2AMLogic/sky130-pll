@@ -222,7 +222,7 @@ evidence record are identical for every backend.
 | Executor | Runs units | Dependencies |
 |---|---|---|
 | `local` (default) | as subprocesses on this host | stdlib only |
-| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route for `cp`") | `klt` |
+| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)") | `klt` |
 
 ```sh
 python3 sim/run_corners.py divider --executor local           # default; today's behaviour
@@ -766,7 +766,14 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `spec_rows`/`spec_rows_note` supply the (mechanism-only) row citation that
   `measurements/aggregate.py` discovers without any aggregator change.
 
-### Batch-fleet route for `cp`: `--executor batch` (issue #290)
+### Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing): `--executor batch` (issue #290)
+
+The deck-list route carries four kinds of manifest: a `cp` block, a transient
+`measure` block, an `ac` block, and a bare-analysis **plumbing** manifest
+whose schematic carries its own analysis card and so has no analysis block at
+all. Each ships every PVT point's patched netlist as one `decks[]` entry and
+brings the unit's artifacts back beside it, so `runner.judge` and the
+unchanged reducers read them exactly as for a local run.
 
 `klt sim` corner requests own the deck's single `.control` block and cannot
 `alter` a PULSE source, so a `cp` manifest cannot be a corner request. It
@@ -785,12 +792,18 @@ python3 sim/run_corners.py pfd-cp --executor batch      # explicit
 KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically for cp
 ```
 
-- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp`
-  manifest with no `--executor`/`"executor"` key resolves to `batch`
-  (`executor.resolve_name`). `--executor remote` is **refused** (retired, #425), and
-  `--executor batch` for a manifest with neither a `cp` nor a transient
-  `measure` block is refused. An explicit
-  `--executor local` is still honoured (a single debug point).
+- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
+  `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
+  (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
+  grid never runs locally there) applies to them without launching a job the
+  whole-job ceiling will kill. A `measure` manifest and a bare plumbing
+  manifest use the route only when asked for: a `measure` deck can outlast the
+  ceiling (below), and "no analysis block" is not a positive identification of
+  a deck the route knows how to carry, so a plumbing manifest is admitted only
+  with a `schematic` (one the PVT runner can run). `--executor remote` is
+  **refused** (retired, #425), and so is `--executor batch` for anything else
+  (`{}`; the Fmax driver's `search` manifest, which owns its own route, #417).
+  An explicit `--executor local` is still honoured (a single debug point).
 - **No fallback, ever**: a submit failure, a capacity refusal (retried by waiting
   and resubmitting the same job, never by running locally), a `klt` or fleet
   runner that does not accept `decks[]` (`DecksUnsupported`), or a job-level
@@ -834,7 +847,32 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   gives -- the returned dump is byte-identical to the local run's. The smoke
   starts warm because from DR-005's discharged loop filter `CLK` is flat for
   the first ~20 us (see `sim/pll-lock-smoke/README.md`).
-- **Tests**: `sim/tests/test_cp_klt.py`, `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
+- **`ac` campaigns (issue #653)**: `sim/loop-ac` takes the same route. The
+  harness already composes the whole deck (`acmeasure.build_ac_control_block`:
+  one `alter` of the source's acmag + one `ac dec` + one `wrdata` per swept
+  loop-gain point, ending in the block's own completion marker), so the deck
+  ships as is and `outputs` are `acmeasure.waveform_names`
+  (`<corner_id>-ac000..NNN.raw`), copied back beside the unit for the
+  unchanged `acmeasure` reducer. An `ac` manifest **is** auto-routed on a
+  `KLT_SIM_BACKEND=batch` host, like `cp`: its decks are cheap (seconds), so
+  there is no ceiling to outlast. Same failure policy.
+- **Bare-analysis plumbing campaigns (issue #653)**: a manifest with no
+  `cp`/`measure`/`ac` block (`sim/pll`: the schematic carries its own
+  `.tran 50p 200n` plus the `.print` that makes it run in batch mode) ships
+  its patched netlist **unchanged** -- the harness injects no `.control` block
+  -- and the `decks[]` entry declares **no output**. The unit is judged on the
+  returned simulator log alone: the unchanged `runner.judge` requires ngspice's
+  exit 0, no `Error:` line, and ngspice's **own** `Total analysis time` banner
+  (`runner.COMPLETION_MARKER`) in the collected stdout+stderr. The harness never
+  echoes that marker and no file's existence is ever completion evidence, so a
+  run that exits 0 without finishing fails as `did not print 'Total analysis
+  time' (run did not finish)`. Whether the fleet accepts an output-less deck
+  is a fact to read from a smoke record, not to assume: see "Fleet status"
+  below. Plumbing manifests are **not** auto-routed: pass `--executor batch`
+  explicitly. There is no "refuse before submit" outcome and no local fallback
+  for them.
+- **Tests**: `sim/tests/test_cp_klt.py` (`cp`, `ac` and bare decks: mocked
+  `klt`, stdlib only), `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
   with `klt` 0.9.0) accepts `decks[]`, runs the caller-composed deck
   byte-for-byte, returns every declared dump, and the unchanged judge and
