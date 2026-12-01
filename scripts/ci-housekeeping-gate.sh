@@ -15,8 +15,8 @@
 #
 #   WORK_LOG.md   WORK_PLAN.md   work_log/   .loom/   .claude/   .agents/
 #
-# Only the heavy steps are gated (npm run lint, npm run test,
-# bash sim/selftest.sh and signoff/run-signoff.sh --check). The four tree-wide
+# Only the heavy steps are gated (npm run lint, npm run test, Install klt and
+# signoff/run-signoff.sh --check). The four tree-wide structural checks of
 # structural checks of check:base always run, and that is what makes the set
 # safe: scripts/check_artifact_manifests.py hashes every tracked blob, so a
 # work_log/ file carrying stored-evidence bytes still fails the job, and

@@ -108,7 +108,7 @@
         "role": "testbench",
         "path": "sim/selftest.sh",
         "passed": true,
-        "content_hash": "sha256:926c352a750bb4740a6c1d795953fca4fc4cb52918083edff6d14a897ed8eb03"
+        "content_hash": "sha256:27e945a5c097e6499aab316bfaf17dccd54f8b4f17ac7979583f4a675b61f00a"
       },
       {
         "check": "command",

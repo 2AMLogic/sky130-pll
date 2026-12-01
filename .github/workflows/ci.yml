@@ -3,8 +3,7 @@ name: CI
 # Self-check inventory for this repo (see sim/README.md, sim/harness/README.md,
 # CLAUDE.md) and where each one runs:
 #
-#   - `package.json` `check:base` plus `bash sim/selftest.sh` -- together the
-#     commands of `check:ci` (JSON syntax of sim/pdk.json and every
+#   - `package.json` `check:ci` (JSON syntax of sim/pdk.json and every
 #     sim/**/testbench/tb.json manifest, shell/python syntax of the harness
 #     scripts, `sim/tests/` unit coverage for sim/harness's own
 #     PDK-resolution/corner-matrix/netlist-patch/record-provenance logic,
@@ -19,19 +18,24 @@ name: CI
 #     schedule exists for `pdk-smoke`, and this job already runs on every
 #     merge). The job runs those commands in two tiers. The four tree-wide
 #     structural checks of `check:base` always run. The heavy steps (`npm run
-#     lint`, `npm run test`, `bash sim/selftest.sh` and the signoff tier check
-#     below) are skipped only for a pull request whose every changed path is
+#     lint`, `npm run test`, `Install klt` and the signoff tier check below)
+#     are skipped only for a pull request whose every changed path is
 #     housekeeping (WORK_LOG.md, WORK_PLAN.md, work_log/, .loom/, .claude/,
 #     .agents/) -- the decision is scripts/ci-housekeeping-gate.sh's, covered by
 #     scripts/tests/test_ci_housekeeping_gate.sh. The skip is PR-only and fails
 #     closed: every push to `main`, the nightly and a dispatch run the full
 #     job, which stays the check of the merged tree (there is no merge queue).
 #     Headless, no PDK needed -- true on every host, not just this
-#     CI runner: the heavy part is a plain `bash sim/selftest.sh` (no flags),
-#     which only runs stage 1's PDK-free unit tests and exits; it never
-#     resolves or simulates against a PDK even on a host that has one
-#     installed (see sim/selftest.sh's own header). Simulating at all needs
-#     the separate `--require-pdk` opt-in below (issue #183).
+#     CI runner: `check:ci` is `check:base` alone, which never resolves or
+#     simulates against a PDK even on a host that has one installed. Its
+#     only `sim/` execution is `test:unit`'s PDK-free `sim/tests` unit
+#     discovery -- the same suite a plain `bash sim/selftest.sh` (no flags)
+#     runs as its stage 1 and nothing more (see sim/selftest.sh's own
+#     header), so the `selftest.sh` tail `check:ci` used to carry was a
+#     second run of that suite and was dropped (issue #693). The plain
+#     `selftest.sh` still runs in this job as the item 9 attestation's cold
+#     start (`signoff/run-signoff.sh --check` bullet below). Simulating at
+#     all needs the separate `--require-pdk` opt-in below (issue #183).
 #   - `sim/run_corners.py pdk-smoke` (the harness's own liveness test: proves
 #     the pinned sky130 PDK models load in ngspice, xschem netlists
 #     headlessly, and the PVT knobs actually reach the simulator) via
@@ -137,9 +141,10 @@ jobs:
           python3 scripts/check_artifact_manifests.py --tree HEAD
 
       # The heavy steps: the first half of `check:base` (`npm run lint`,
-      # `npm run test`), `bash sim/selftest.sh`, and the signoff tier check.
-      # Together with the structural step above they are exactly `check:ci`
-      # plus the tier check; `check:ci` itself keeps its meaning for local use.
+      # `npm run test`) and the signoff tier check. Together with the
+      # structural step above they are exactly `check:ci` (`check:base` alone,
+      # issue #693) plus the tier check; `check:ci` itself keeps its meaning
+      # for local use.
       - name: npm run lint
         if: steps.housekeeping.outputs.heavy != 'false'
         run: npm run lint
@@ -147,10 +152,6 @@ jobs:
       - name: npm run test
         if: steps.housekeeping.outputs.heavy != 'false'
         run: npm run test
-
-      - name: bash sim/selftest.sh (stage 1, PDK-free unit tests)
-        if: steps.housekeeping.outputs.heavy != 'false'
-        run: bash sim/selftest.sh
 
       - name: Install klt (klayout-tools) for the signoff tier check
         if: steps.housekeeping.outputs.heavy != 'false'

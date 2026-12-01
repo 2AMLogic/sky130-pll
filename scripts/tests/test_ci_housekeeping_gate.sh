@@ -202,9 +202,9 @@ awk '
   END { flush() }
 ' "$workflow" > "$T/steps"
 
-[ "$(grep -c '^gated' "$T/steps")" -eq 5 ]
-expect "ci.yml: exactly the five heavy steps of checks carry the gate" $?
-for frag in 'name: npm run lint' 'name: npm run test' 'sim/selftest.sh' 'Install klt' 'signoff/run-signoff.sh --check'; do
+[ "$(grep -c '^gated' "$T/steps")" -eq 4 ]
+expect "ci.yml: exactly the four heavy steps of checks carry the gate" $?
+for frag in 'name: npm run lint' 'name: npm run test' 'Install klt' 'signoff/run-signoff.sh --check'; do
   grep -q "^gated.*$frag" "$T/steps"
   expect "ci.yml: heavy step '$frag' is gated" $?
 done
@@ -222,7 +222,7 @@ expect "ci.yml: setup-python is never gated" $?
 expect "ci.yml: the gate step runs before every gated step" $?
 
 # The gate fails closed in the workflow too: only an exact 'false' skips.
-[ "$(grep -c "if: steps.housekeeping.outputs.heavy != 'false'" "$workflow")" -eq 5 ]
+[ "$(grep -c "if: steps.housekeeping.outputs.heavy != 'false'" "$workflow")" -eq 4 ]
 expect "ci.yml: every gate reads '!= false', so a missing output runs the heavy steps" $?
 
 # The structural step is the four tree-wide checks of check:base, verbatim.
@@ -263,7 +263,7 @@ expect "ci.yml: cancel-in-progress is true only for pull_request events" $?
 expect "ci.yml: no trigger-level paths/paths-ignore filter" $?
 
 # The local entry points keep their meaning.
-grep -qF '"check:ci": "npm run check:base && bash sim/selftest.sh"' "$root/package.json"
+grep -qF '"check:ci": "npm run check:base"' "$root/package.json"
 expect "package.json: check:ci is unchanged" $?
 grep -qF 'scripts/tests/test_ci_housekeeping_gate.sh' "$root/package.json"
 expect "package.json: the gate test is part of test:shell" $?

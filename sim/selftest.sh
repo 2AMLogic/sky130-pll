@@ -5,7 +5,9 @@
 #   sim/selftest.sh                unit tests ONLY -- headless, launches no ngspice/xschem
 #                                   process, whatever PDK the host has installed. This is
 #                                   the intentional default (see "Default is headless" below)
-#                                   and is what `npm run check:ci` runs.
+#                                   and is what the item 9 attestation runs as its cold
+#                                   start (`npm run check:ci` runs the same unit tests
+#                                   through its test:unit instead, issue #693).
 #   sim/selftest.sh --require-pdk  ALSO opts into the end-to-end PVT smoke + Monte Carlo
 #                                   smoke stages (stages 3/4 below), simulating for real via
 #                                   ngspice/xschem; fails (instead of skipping) if the PDK is
@@ -65,8 +67,10 @@ if [ "${REQUIRE_PDK}" -ne 1 ]; then
   echo
   echo "SKIP: simulation stages (2-4/4) -- sim/selftest.sh only simulates when passed"
   echo "      --require-pdk (see --help), regardless of whether this host has the PDK"
-  echo "      installed. This keeps a plain invocation -- e.g. 'npm run check:ci' --"
-  echo "      headless and free of any ngspice/xschem process on every host."
+  echo "      installed. This keeps a plain invocation headless and free of any"
+  echo "      ngspice/xschem process on every host (the item 9 attestation runs"
+  echo "      it this way as its cold start; 'npm run check:ci' runs these same"
+  echo "      unit tests through its test:unit instead, issue #693)."
   echo "      Unit tests passed. Run 'sim/selftest.sh --require-pdk' (or 'npm run"
   echo "      check:all') to exercise the harness end to end."
   exit 0
