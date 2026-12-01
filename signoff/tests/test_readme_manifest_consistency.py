@@ -13,11 +13,15 @@ Tests that the check correctly:
 6. Fails when README prose restates a full 64-hex sha256: pin literal, and
    passes on the truncated illustrative literals and the documented
    edge-case shapes (63/65-hex, uppercase, split across a line wrap)
+
+The check is driven in-process (`main(["--repo-root", <scratch>])` with
+stderr captured), so no script is copied and no subprocess is spawned.
 """
 
+import contextlib
+import io
 import json
 import pathlib
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,6 +31,19 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.test_support import load_module  # noqa: E402
+
+consistency = load_module(
+    "readme_manifest_consistency",
+    _REPO_ROOT / "signoff" / "readme-manifest-consistency.py",
+)
+
+
+def run_check(repo_root):
+    """Run the check against ``repo_root``; return ``(exit code, stderr)``."""
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        code = consistency.main(["--repo-root", str(repo_root)])
+    return code, stderr.getvalue()
 
 
 class TestReadmeManifestConsistency(unittest.TestCase):
@@ -39,25 +56,13 @@ class TestReadmeManifestConsistency(unittest.TestCase):
         self.signoff_dir = self.repo_root / "signoff"
         self.signoff_dir.mkdir()
 
-        # Create the check script symlink/copy
-        script_src = pathlib.Path(__file__).parent.parent / "readme-manifest-consistency.py"
-        self.script_path = self.signoff_dir / "readme-manifest-consistency.py"
-        import shutil
-        shutil.copy2(script_src, self.script_path)
-
     def tearDown(self):
         """Clean up temporary files."""
         self.temp_dir.cleanup()
 
     def _run_check(self):
         """Run the check script and return exit code."""
-        result = subprocess.run(
-            [sys.executable, str(self.script_path)],
-            cwd=str(self.repo_root),
-            capture_output=True,
-            text=True,
-        )
-        return result.returncode, result.stdout, result.stderr
+        return run_check(self.repo_root)
 
     def test_check_passes_with_matching_record_id(self):
         """Test that check passes when README cites the manifest's record."""
@@ -89,7 +94,7 @@ The record's spot-check
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should pass
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(exit_code, 0, f"Check should pass but got: {stderr}")
 
     def test_check_fails_with_stale_record_id(self):
@@ -123,7 +128,7 @@ The record's spot-check
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should fail
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertNotEqual(exit_code, 0, "Check should fail with stale record ID")
         self.assertIn(stale_record, stderr)
         self.assertIn(current_record, stderr)
@@ -162,7 +167,7 @@ cited by this block-manifest before issue #157's pin bump) shows the failure mod
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should pass despite historical reference
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(exit_code, 0, f"Check should pass (ignoring historical refs) but got: {stderr}")
 
     def test_sibling_block_citation_passes(self):
@@ -194,7 +199,7 @@ The trivial-cell flow's DRC envelope for its own record is
 """
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(
             exit_code, 0, f"Check should pass (sibling block out of scope) but got: {stderr}"
         )
@@ -232,7 +237,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
 """
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(
             exit_code, 0, f"Check should pass (marker exempts reworded history) but got: {stderr}"
         )
@@ -243,7 +248,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         readme = "`layout/pll/reports/20260924-041509-c53e7c4/drc.json`"
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertNotEqual(exit_code, 0)
         self.assertIn("manifest", stderr.lower())
 
@@ -262,7 +267,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         }
         (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertNotEqual(exit_code, 0)
         self.assertIn("README", stderr)
 
@@ -289,7 +294,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         readme = f"Cites `layout/pll/reports/{stale_record}/drc.json`.\n"
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(exit_code, 1)
         self.assertIn("<!-- signoff-historical-record -->", stderr)
         self.assertIn("citing line", stderr)
@@ -316,7 +321,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
             "Cites `layout/pll/reports/20260924-041509-c53e7c4/drc.json`.\n"
         )
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(exit_code, 1)
         # Substantive line still names the offending path.
         self.assertIn("cannot extract record ID", stderr)
@@ -346,7 +351,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
             "Cites `layout/pll/reports/20260906-195205-4a08c71/drc.json`.\n"
         )
 
-        exit_code, stdout, stderr = self._run_check()
+        exit_code, stderr = self._run_check()
         self.assertEqual(exit_code, 1)
         self.assertIn("layout/pll/BOGUS.json", stderr)
         self.assertNotIn("README record IDs do not match the manifest", stderr)
@@ -394,10 +399,6 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         (self.repo_root / "signoff" / "evidence").mkdir(parents=True)
         (self.repo_root / "measurements").mkdir()
         (self.repo_root / "docs").mkdir()
-        import shutil
-        script_src = pathlib.Path(__file__).parent.parent / "readme-manifest-consistency.py"
-        self.script_path = self.repo_root / "signoff" / "readme-manifest-consistency.py"
-        shutil.copy2(script_src, self.script_path)
         (self.repo_root / "measurements" / "report.md").write_text(REPORT_MD)
         self._write_report(met=3, rows=22)
         self._write_manifest(cite_item8=True)
@@ -458,13 +459,7 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         )
 
     def _run(self):
-        result = subprocess.run(
-            [sys.executable, str(self.script_path)],
-            cwd=str(self.repo_root),
-            capture_output=True,
-            text=True,
-        )
-        return result.returncode, result.stderr
+        return run_check(self.repo_root)
 
     def test_consistent_inputs_pass(self):
         code, stderr = self._run()
@@ -539,16 +534,27 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         """The committed envelope against the committed report -- the same
         check `npm run check:ci` runs, pinned here so a regression in the
         parser cannot pass by finding no rows at all."""
-        repo = pathlib.Path(__file__).resolve().parents[2]
-        module = load_module(
-            "consistency", repo / "signoff" / "readme-manifest-consistency.py", register=False
+        states = consistency.report_row_states(
+            (_REPO_ROOT / "measurements" / "report.md").read_text()
         )
-        states = module.report_row_states((repo / "measurements" / "report.md").read_text())
         self.assertIn(8, states)
         self.assertTrue(states[8][0], "row 8 (lock time) should read FAIL in the report")
         self.assertTrue(states[9][0], "row 9's deterministic records should read FAIL")
-        manifest = json.loads((repo / "signoff" / "block-manifest.json").read_text())
-        self.assertEqual(module.check_item8_disclosure(repo, manifest), [])
+        manifest = json.loads((_REPO_ROOT / "signoff" / "block-manifest.json").read_text())
+        self.assertEqual(consistency.check_item8_disclosure(_REPO_ROOT, manifest), [])
+
+    def test_dot_input_path_is_not_a_cited_report(self):
+        """A `"."` provenance.input.path names the repo root, not a report.
+        It used to be accepted and then reported as an unreadable directory;
+        now it is refused as naming no repo-relative report at all."""
+        envelope_path = self.repo_root / "signoff" / "evidence" / "characterization-report.json"
+        envelope = json.loads(envelope_path.read_text())
+        envelope["provenance"]["input"]["path"] = "."
+        envelope_path.write_text(json.dumps(envelope))
+        code, stderr = self._run()
+        self.assertEqual(code, 1)
+        self.assertIn("names no repo-relative provenance.input.path report", stderr)
+        self.assertNotIn("Is a directory", stderr)
 
 
 class TestNoPinLiterals(unittest.TestCase):
@@ -569,10 +575,6 @@ class TestNoPinLiterals(unittest.TestCase):
         self.repo_root = pathlib.Path(self.temp_dir.name)
         self.signoff_dir = self.repo_root / "signoff"
         self.signoff_dir.mkdir()
-        import shutil
-        script_src = pathlib.Path(__file__).parent.parent / "readme-manifest-consistency.py"
-        self.script_path = self.signoff_dir / "readme-manifest-consistency.py"
-        shutil.copy2(script_src, self.script_path)
         self._write_manifest()
         self._write_readme()
 
@@ -600,13 +602,7 @@ class TestNoPinLiterals(unittest.TestCase):
         )
 
     def _run(self):
-        result = subprocess.run(
-            [sys.executable, str(self.script_path)],
-            cwd=str(self.repo_root),
-            capture_output=True,
-            text=True,
-        )
-        return result.returncode, result.stderr
+        return run_check(self.repo_root)
 
     def test_readme_without_pin_literals_passes(self):
         """Prose that points at the manifest and states the invariant passes."""
@@ -664,6 +660,13 @@ class TestNoPinLiterals(unittest.TestCase):
         )
         code, stderr = self._run()
         self.assertEqual(code, 0, stderr)
+
+
+class TestCommittedRepo(unittest.TestCase):
+    def test_committed_prose_manifest_and_report_agree(self):
+        """The whole check over the committed repo -- what `npm run check:ci`
+        runs -- through the same `--repo-root` entry point the tests use."""
+        self.assertEqual(consistency.main(["--repo-root", str(_REPO_ROOT)]), 0)
 
 
 if __name__ == "__main__":
