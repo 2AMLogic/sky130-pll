@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-11-30T11:05:25Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-01T00:07:33Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -26,15 +26,18 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 |  |  |  | sim/divider-n5 (20260911-100824-7d2f839) | PASS | `sim/divider-n5/records/20260911-100824-7d2f839.md` |
 |  |  |  | sim/divider-n5 (20260919-023351-32f268f) | PASS | `sim/divider-n5/records/20260919-023351-32f268f.md` |
 |  |  |  | sim/divider-n5 (20261130-081339-4154748) | PASS | `sim/divider-n5/records/20261130-081339-4154748.md` |
-|  |  |  | sim/divider-n63 (20260911-101042-7d2f839) | PASS | `sim/divider-n63/records/20260911-101042-7d2f839.md` |
-|  |  |  | sim/divider-n63 (20260911-104153-7d2f839) | PASS | `sim/divider-n63/records/20260911-104153-7d2f839.md` |
-|  |  |  | sim/divider-n64 (20260911-074438-073b241) | PASS | `sim/divider-n64/records/20260911-074438-073b241.md` |
+|  |  |  | sim/divider-n63 (20261130-223523-420f4c3) | PASS | `sim/divider-n63/records/20261130-223523-420f4c3.md` |
+|  |  |  | sim/divider-n63 (20261130-223527-420f4c3) | PASS | `sim/divider-n63/records/20261130-223527-420f4c3.md` |
+|  |  |  | sim/divider-n63 (20261130-223531-420f4c3) | PASS | `sim/divider-n63/records/20261130-223531-420f4c3.md` |
+|  |  |  | sim/divider-n63 (20261130-223535-420f4c3) | PASS | `sim/divider-n63/records/20261130-223535-420f4c3.md` |
+|  |  |  | sim/divider-n63 (20261130-223539-420f4c3) | PASS | `sim/divider-n63/records/20261130-223539-420f4c3.md` |
 |  |  |  | sim/divider-n64 (20260911-101305-7d2f839) | PASS | `sim/divider-n64/records/20260911-101305-7d2f839.md` |
-|  |  |  | sim/divider-n64 (20260911-104400-7d2f839) | PASS | `sim/divider-n64/records/20260911-104400-7d2f839.md` |
-|  |  |  | sim/divider-n64 (20260911-125347-aa4478c) | PASS | `sim/divider-n64/records/20260911-125347-aa4478c.md` |
 |  |  |  | sim/divider-n64 (20260911-160518-3b65794) | PASS | `sim/divider-n64/records/20260911-160518-3b65794.md` |
-|  |  |  | sim/divider-n64 (20260911-171337-fbf217b) | PASS | `sim/divider-n64/records/20260911-171337-fbf217b.md` |
-|  |  |  | sim/divider-n64 (20260911-180406-071a336) | PASS | `sim/divider-n64/records/20260911-180406-071a336.md` |
+|  |  |  | sim/divider-n64 (20261130-223503-420f4c3) | PASS | `sim/divider-n64/records/20261130-223503-420f4c3.md` |
+|  |  |  | sim/divider-n64 (20261130-223507-420f4c3) | PASS | `sim/divider-n64/records/20261130-223507-420f4c3.md` |
+|  |  |  | sim/divider-n64 (20261130-223511-420f4c3) | PASS | `sim/divider-n64/records/20261130-223511-420f4c3.md` |
+|  |  |  | sim/divider-n64 (20261130-223515-420f4c3) | PASS | `sim/divider-n64/records/20261130-223515-420f4c3.md` |
+|  |  |  | sim/divider-n64 (20261130-223519-420f4c3) | PASS | `sim/divider-n64/records/20261130-223519-420f4c3.md` |
 | 5 | Kvco | ≤ a fixed-filter-compatible bound (gf180-pll used ≤ 150 MHz/V) | sim/vco (20260819-131741-fe0e6df) | PASS | `sim/vco/records/20260819-131741-fe0e6df.md` -- rows via `sim/vco/testbench/tb.json` |
 |  |  |  | sim/vco (20260927-081603-25bc597) | PASS | `sim/vco/records/20260927-081603-25bc597.md` |
 |  |  |  | sim/vco (20260927-093607-25bc597) | PASS | `sim/vco/records/20260927-093607-25bc597.md` |
@@ -73,9 +76,9 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 
 | Kind | Block | Record | Claim | Verdict | Detail | Why unmapped | Citation |
 |---|---|---|---|---|---|---|---|
-| sim | integrator-floor | 20260925-201301-d8b1ab7 | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20260925-201301-d8b1ab7.md` |
-| sim | integrator-floor | 20260925-201647-d8b1ab7 | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20260925-201647-d8b1ab7.md` |
-| sim | integrator-floor | 20260925-203420-d8b1ab7 | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20260925-203420-d8b1ab7.md` |
+| sim | integrator-floor | 20261130-223732-d48efad | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20261130-223732-d48efad.md` |
+| sim | integrator-floor | 20261130-233210-1a20ddb | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20261130-233210-1a20ddb.md` |
+| sim | integrator-floor | 20261130-234634-f29e232 | ngspice integrator-error null control on design/vco (issue #202). The DUT is design/vco/vco_ring5.sch -- the ring sim/pll-lock-mc's closed loop is built on --… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/integrator-floor/records/20261130-234634-f29e232.md` |
 | sim | jitter-calibration | 20260925-103212-518b31f | Transfer of a KNOWN period-jitter figure through this harness's own period-jitter reducer, measured rather than argued (issue #185). The DUT is an ideal piecew… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-calibration/records/20260925-103212-518b31f.md` |
 | sim | jitter-calibration | 20260925-103238-518b31f | Transfer of a KNOWN period-jitter figure through this harness's own period-jitter reducer, measured rather than argued (issue #185). The DUT is an ideal piecew… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-calibration/records/20260925-103238-518b31f.md` |
 | sim | jitter-calibration | 20260925-103303-518b31f | Transfer of a KNOWN period-jitter figure through this harness's own period-jitter reducer, measured rather than argued (issue #185). The DUT is an ideal piecew… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/jitter-calibration/records/20260925-103303-518b31f.md` |
@@ -135,9 +138,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 114
-- Current (non-superseded): 83
-- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 31
-- Spec-row citation stated by the record itself: 75
+- Evidence records scanned: 127
+- Current (non-superseded): 86
+- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 41
+- Spec-row citation stated by the record itself: 78
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 8
 - **Current records with no spec-row declaration at all: 0**
