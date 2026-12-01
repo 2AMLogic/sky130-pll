@@ -50,7 +50,9 @@ measured number of its own. Its inputs are:
   * `sim/integrator-floor/records/*.md` -- the integrator-error null
     controls on `design/vco`'s ring open-loop; the one at the measured
     record's own dump grid and `reltol` is selected from them (never pinned),
-    and there must be exactly one.
+    and there must be exactly one *current* one -- a record another record
+    supersedes is set aside first, so a re-qualified variant is read from the
+    record that superseded it.
 
 ## The two derivations, and why each is defensible
 
@@ -179,6 +181,12 @@ CALIBRATION_EXPERIMENT = REPO_ROOT / "sim" / "jitter-calibration"
 INTEGRATOR_EXPERIMENT = REPO_ROOT / "sim" / "integrator-floor"
 OUTPUT = Path(__file__).resolve().parent / "jitter-floor" / "restatement.md"
 
+#: Whom a record supersedes; standing is derived from these, never stored
+#: (sim/README.md, "Status / supersession language").
+_SUPERSEDES_RE = re.compile(
+    r"^\s*- \*\*Supersedes\*\*:\s*`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})", re.M
+)
+
 #: Ratified spec row 9 (`DR-006`), as a fraction of the output period. Asserted
 #: against the Monte Carlo manifest's own gated bound rather than trusted --
 #: see `_assert_bound`.
@@ -279,6 +287,18 @@ def _reltol(cards: str) -> float | None:
         raise AnalysisError(f"unreadable reltol in a `.options` card: {m.group(1)!r}") from exc
 
 
+def _superseded_ids(records: list) -> set:
+    """Every record id some record in `records` names on its `Supersedes` line.
+
+    Standing is derived, never stored (sim/README.md, "Status / supersession
+    language"): a re-qualified variant leaves the record it superseded beside
+    it, at the same settings, so those ids are what tells the two apart."""
+    superseded = set()
+    for path in records:
+        superseded.update(m.group("id") for m in _SUPERSEDES_RE.finditer(path.read_text()))
+    return superseded
+
+
 def select_integrator_record(experiment: Path, step_s: float, reltol: float | None) -> dict:
     """The `sim/integrator-floor` record at the measured record's own dump grid
     and `reltol`: the integrator's share of the floor.
@@ -286,11 +306,13 @@ def select_integrator_record(experiment: Path, step_s: float, reltol: float | No
     The period jitter the reducer reports for `design/vco`'s ring open-loop
     (true jitter zero by construction), whose edges ngspice's timestep
     controller places rather than a source's breakpoints. Selected, never
-    pinned: every record of the experiment is read, and exactly one must have
-    run at these settings -- the experiment's variants differ in grid and in
-    tolerance (D: 200 ps, defaults; T: 200 ps, `reltol=1e-4`; G: 20 ps,
-    `reltol=1e-4`), and a variant at other settings is the integrator's share
-    of a different measurement. None, or several, is refused.
+    pinned: every record of the experiment is read, and exactly one *current*
+    one must have run at these settings -- the experiment's variants differ in
+    grid and in tolerance (D: 200 ps, defaults; T: 200 ps, `reltol=1e-4`; G:
+    20 ps, `reltol=1e-4`), and a variant at other settings is the integrator's
+    share of a different measurement. A record another record supersedes is
+    set aside first, so a re-qualified variant is read from its current
+    record. None, or several, is refused.
     """
     records = sorted((experiment / "records").glob("*.md"))
     if not records:
@@ -302,15 +324,19 @@ def select_integrator_record(experiment: Path, step_s: float, reltol: float | No
         own_step_s, _ = tran_card(cards, path)
         if math.isclose(own_step_s, step_s, rel_tol=1e-9) and _reltol(cards) == reltol:
             matches.append((path, text))
-    if len(matches) != 1:
+    superseded = _superseded_ids(records)
+    current = [(path, text) for path, text in matches if path.stem not in superseded]
+    if len(current) != 1:
+        set_aside = len(matches) - len(current)
         raise AnalysisError(
-            f"{experiment}/records/ holds {len(matches)} record(s) at a "
+            f"{experiment}/records/ holds {len(current)} record(s) at a "
             f"{1e12 * step_s:g} ps dump grid with "
             + ("ngspice's default reltol;" if reltol is None else f"reltol={reltol:g};")
-            + " this restatement needs exactly one -- the integrator's share at the "
-            "measured record's own settings"
+            + (f" {set_aside} superseded record(s) at these settings set aside;" if set_aside else "")
+            + " this restatement needs exactly one current record -- the integrator's "
+            "share at the measured record's own settings"
         )
-    path, text = matches[0]
+    path, text = current[0]
     variant = VARIANT_RE.search(text)
     if variant is None:
         raise AnalysisError(
