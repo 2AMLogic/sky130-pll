@@ -172,6 +172,19 @@ tables but are still counted in the scan summary — the append-only history
 under `sim/`/`layout/` itself is unaffected either way; this only changes
 what the *report* highlights as current.
 
+**One `Supersedes` line names one record.** The `sim/` convention is
+one-to-one: a record's `**Supersedes**` field carries a single
+`<record-id>`, and the harness refuses a `--supersedes` that is not exactly
+one existing record of the same campaign (`sim/harness/records_guard.py`).
+So when a campaign built its coverage across several records and one newer
+record re-measures all of them, the newer record can name only one, and the
+others stay listed as **current** here even though every point they carry
+has been re-measured. That is the convention as defined, not a record the
+scan missed: the campaign row of `sim/README.md` states any such coverage
+and is where to read it (the `divider-n5` and `divider-n64` rows are the
+examples at the time of writing). Widening the convention is tracked in
+#686.
+
 ## Testing
 
 ```bash
