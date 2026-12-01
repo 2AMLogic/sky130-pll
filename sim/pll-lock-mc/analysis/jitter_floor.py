@@ -167,14 +167,10 @@ from analysis_common import (  # noqa: E402
     repo_rel as _repo_rel,
     single_point_detail,
     stated_cards,
-    supersedes_value,
+    superseded_ids,
     table_rows,
     tran_card,
 )
-# The one harness import an analysis script makes: `records_guard` is
-# stdlib-only, and `supersedes_ids` is what defines the `**Supersedes**`
-# field's syntax, so reading it from anything else drifts (issue #696).
-from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 #: The campaign's current record: the one `sim/pll-lock-mc/records/` holds
 #: that supersedes the other. The positional argument restates another.
@@ -286,29 +282,6 @@ def _reltol(cards: str) -> float | None:
         raise AnalysisError(f"unreadable reltol in a `.options` card: {m.group(1)!r}") from exc
 
 
-def _superseded_ids(records: list) -> set:
-    """Every record id some record in `records` names on its `Supersedes` line
-    -- every id of a list (issue #686), read by the parser that defines the
-    field's syntax (`records_guard.supersedes_ids`, issue #696).
-
-    Standing is derived, never stored (sim/README.md, "Status / supersession
-    language"): a re-qualified variant leaves the record it superseded beside
-    it, at the same settings, so those ids are what tells the two apart. A
-    token that is not a record id is refused, never dropped: dropped, the
-    record it would have named stays current."""
-    superseded = set()
-    for path in records:
-        try:
-            superseded.update(
-                supersedes_ids(
-                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
-                )
-            )
-        except RecordsGuardError as exc:
-            raise AnalysisError(str(exc)) from exc
-    return superseded
-
-
 def select_integrator_record(experiment: Path, step_s: float, reltol: float | None) -> dict:
     """The `sim/integrator-floor` record at the measured record's own dump grid
     and `reltol`: the integrator's share of the floor.
@@ -334,7 +307,7 @@ def select_integrator_record(experiment: Path, step_s: float, reltol: float | No
         own_step_s, _ = tran_card(cards, path)
         if math.isclose(own_step_s, step_s, rel_tol=1e-9) and _reltol(cards) == reltol:
             matches.append((path, text))
-    superseded = _superseded_ids(records)
+    superseded = superseded_ids(records)
     current = [(path, text) for path, text in matches if path.stem not in superseded]
     if len(current) != 1:
         set_aside = len(matches) - len(current)
