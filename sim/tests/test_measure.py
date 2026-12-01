@@ -13,7 +13,9 @@ simulator.
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -712,6 +714,98 @@ class MeasureTraceTests(unittest.TestCase):
         m = measure.measure_trace(times, values, self.OSC_SPEC, supply_v=1.62)
         self.assertTrue(m.oscillating)
         self.assertAlmostEqual(m.freq_hz, 500e6, delta=500e6 * 2e-3)
+
+
+class LockPopulationStartTests(unittest.TestCase):
+    """The lock detector's population starts at `settle_from`, so a rising
+    edge *before* that instant can never be reported as the lock instant
+    (issue #649).
+
+    Every standalone-divider testbench holds RESETB low through a
+    `pwl(0 0 5n 0 6n 1.8)` release, and FBCLK can show a start-up edge at
+    the initial operating point, before that release. With the population
+    admitted from time zero such an edge is a candidate lock edge: an archived
+    sim/divider-n64 row (records/20260911-171337-fbf217b.md) read `locked at
+    570.7 ps` -- before the testbench's own reset -- because a glitch edge
+    followed by real 256 ns edges spans five cycles within the +/-2 % band.
+    The six manifests therefore start the population at the release, and the
+    synthetic trace here (that glitch edge, then clean N:1 output) pins the
+    behaviour at three cutoffs.
+    """
+
+    DIVIDERS = (
+        "divider", "divider-n4", "divider-n5", "divider-n20", "divider-n63", "divider-n64",
+    )
+    GLITCH_S = 570.7e-12
+    FIRST_REAL_S = 268.5e-9
+    PERIOD_S = 256e-9
+
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = measure.MeasureSpec.from_manifest(cls._manifest("divider-n64"))
+        step_s = measure.parse_spice_time(cls.spec.tran_step)
+        # Five dump steps per ramp: both samples bracketing a 50 % crossing
+        # then sit on the ramp, so the interpolated edge is the injected one.
+        edge_s = 5 * step_s
+        n_real = int((cls.spec.tran_stop_s - cls.FIRST_REAL_S) // cls.PERIOD_S) + 1
+        periods = [cls.FIRST_REAL_S - cls.GLITCH_S] + [cls.PERIOD_S] * n_real
+        times, values = wave_from_periods(
+            periods, step_s=step_s, edge_s=edge_s, t0_s=cls.GLITCH_S - edge_s / 2
+        )
+        n = int(round(cls.spec.tran_stop_s / step_s)) + 1
+        cls.times, cls.values = times[:n], values[:n]
+
+    @staticmethod
+    def _manifest(slug: str) -> dict:
+        return json.loads((SIM_DIR / slug / "testbench" / "tb.json").read_text())
+
+    @staticmethod
+    def _reset_release_s(slug: str, manifest: dict) -> float:
+        """The instant the schematic's own RESETB pwl first reaches its final
+        level -- the end of the release ramp."""
+        text = (SIM_DIR / slug / "testbench" / manifest["schematic"]).read_text()
+        pairs = re.search(r"pwl\(([^)]*)\)", text).group(1).split()
+        points = [
+            (measure.parse_spice_time(pairs[i]), float(pairs[i + 1]))
+            for i in range(0, len(pairs), 2)
+        ]
+        return next(t for t, v in points if v == points[-1][1])
+
+    def _lock_time(self, cutoff_s: float):
+        m = measure.measure_trace(
+            self.times, self.values, dataclasses.replace(self.spec, settle_from_s=cutoff_s),
+            supply_v=1.8,
+        )
+        self.assertTrue(m.locked)
+        return m.lock_time_s
+
+    def test_every_divider_manifest_starts_its_population_at_the_reset_release(self):
+        for slug in self.DIVIDERS:
+            with self.subTest(slug=slug):
+                tb = self._manifest(slug)
+                self.assertEqual(tb["measure"]["settle_from"], "6n")
+                spec = measure.MeasureSpec.from_manifest(tb)
+                self.assertGreaterEqual(spec.settle_from_s, self._reset_release_s(slug, tb))
+                self.assertIn("`settle_from`", tb["methodology_note"])
+                self.assertIn("#649", tb["methodology_note"])
+
+    def test_a_population_from_time_zero_reports_the_glitch_as_the_lock(self):
+        # The archived row's failure, as the negative control: the glitch edge
+        # opens a five-cycle window of 1291.93 ns against 1280 ns expected
+        # (-0.92 %, in band) and every window after it is exact, so a
+        # population admitted from time zero locks on the glitch.
+        self.assertAlmostEqual(self._lock_time(0.0), 570.7e-12, delta=1e-15)
+
+    def test_a_cutoff_at_the_reset_release_skips_the_glitch(self):
+        self.assertAlmostEqual(self._lock_time(6e-9), 268.5e-9, delta=1e-15)
+
+    def test_a_cutoff_past_the_first_real_edge_reports_the_next_one(self):
+        self.assertAlmostEqual(self._lock_time(300e-9), 524.5e-9, delta=1e-15)
+
+    def test_the_committed_manifest_locks_on_the_first_real_edge(self):
+        m = measure.measure_trace(self.times, self.values, self.spec, supply_v=1.8)
+        self.assertTrue(m.locked)
+        self.assertAlmostEqual(m.lock_time_s, 268.5e-9, delta=1e-15)
 
 
 class TransitionMeasureTraceTests(unittest.TestCase):
