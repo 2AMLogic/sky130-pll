@@ -81,8 +81,12 @@ SOURCE_UNDECLARED = "undeclared"
 SOURCE_MALFORMED = "malformed"
 
 # A record ID is always <YYYYMMDD>-<HHMMSS>-<short-git-sha> (sim/README.md,
-# layout/README.md).
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]+$")
+# layout/README.md; the sha is seven characters, `sim/harness/report.py`'s
+# `make_record_id`). Unanchored, and otherwise identical to
+# `sim/harness/records_guard.RECORD_ID_RE`, so that a `**Supersedes**` line
+# resolves here exactly the way the sim tree's own guard resolves it: the
+# first record id on the line, wherever it sits (issue #687).
+RECORD_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
 
 
 def _parse_spec_row_refs(text: str) -> list[int]:
@@ -233,6 +237,19 @@ class EvidenceRecord:
     def citation(self) -> str:
         return f"`{self.path.as_posix()}`"
 
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """`(kind, block, record_id)`: the identity supersession is keyed on.
+
+        A record id is minted per campaign -- `<date>-<time>-<commit7>` at
+        one-second resolution (`sim/harness/report.make_record_id`) -- so two
+        experiments can carry the same id, and `records_guard` only validates
+        a `Supersedes` pointer within one campaign's own `records/`. The
+        experiment is what makes the id unique, so it belongs in the key
+        (issue #687).
+        """
+        return (self.kind, self.block, self.record_id)
+
     def declared_in(self) -> str:
         """The experiment declaration a manifest-sourced citation came from."""
         return (
@@ -281,6 +298,24 @@ def parse_spec_rows(spec_path: Path) -> list[SpecRow]:
     return rows
 
 
+def _parse_supersedes(value: str) -> str | None:
+    """The record id a `**Supersedes**` field names, read the way the sim
+    tree's own guard reads it (`sim/harness/records_guard._parse_supersedes`).
+
+    The field's attested forms (that module's doc) are a bare id, a backticked
+    id followed by prose, or one of the two "first record" wordings -- so the
+    id is *searched* for on the line. Requiring the whole field to be exactly
+    one id resolved the trailing-prose form to nothing and left its target
+    listed as current (issue #687). Where the guard refuses an unparseable
+    value at write time, a committed record is only read: a value naming no
+    id supersedes nothing.
+    """
+    if value.startswith("(none") or re.match(r"none\b", value):
+        return None
+    found = RECORD_ID_RE.search(value)
+    return found.group(0) if found else None
+
+
 _SIM_FIELD_RE = {
     "record_id": re.compile(r"^-\s*\*\*Record ID\*\*:\s*(.+)$", re.MULTILINE),
     "claim": re.compile(r"^-\s*\*\*Claim\*\*:\s*(.+)$", re.MULTILINE),
@@ -309,11 +344,7 @@ def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     verdict = overall.group(1) if overall else "UNKNOWN"
     detail = (overall.group(2) or "").strip() if overall else ""
 
-    supersedes_raw = field_value("supersedes")
-    supersedes = None
-    candidate = supersedes_raw.strip("`() ")
-    if RECORD_ID_RE.match(candidate):
-        supersedes = candidate
+    supersedes = _parse_supersedes(field_value("supersedes"))
 
     slug = path.relative_to(repo_root).parts[1]  # sim/<slug>/records/<id>.md
     citation = _resolve_citation(text, repo_root=repo_root, kind="sim", block=slug)
@@ -407,26 +438,40 @@ def _layout_latest_ids(repo_root: Path, records: list[EvidenceRecord]) -> dict[s
     return latest
 
 
-def compute_superseded_ids(repo_root: Path, records: list[EvidenceRecord]) -> set[str]:
-    """Record IDs that a newer record (sim) or a `LATEST` pointer (layout)
-    marks as no longer current.
+def compute_superseded_ids(
+    repo_root: Path, records: list[EvidenceRecord]
+) -> set[tuple[str, str, str]]:
+    """`EvidenceRecord.key`s of the records a newer record (sim) or a
+    `LATEST` pointer (layout) marks as no longer current.
 
     Mirrors each tree's own status/supersession convention rather than
     inventing a new one: sim/README.md's "Status / supersession language"
     (`Supersedes` field on the newer record) and layout/README.md's
     `reports/LATEST` pointer.
+
+    Both are scoped to the experiment, as each tree defines them: a sim
+    record's `Supersedes` target is resolved among that record's own
+    `sim/<slug>/records/`, and a `LATEST` pointer governs only its own
+    `layout/<block>/reports/`. Keyed on the bare id, one experiment's
+    supersession reached every experiment holding the same id (issue #687).
+    The result holds only records that exist, so its size is exactly the
+    number excluded from the rollup.
     """
-    superseded: set[str] = set()
+    named: set[tuple[str, str, str]] = set()
     for r in records:
         if r.supersedes:
-            superseded.add(r.supersedes)
+            named.add((r.kind, r.block, r.supersedes))
     latest_by_block = _layout_latest_ids(repo_root, records)
+
+    superseded: set[tuple[str, str, str]] = set()
     for r in records:
+        if r.key in named:
+            superseded.add(r.key)
         if r.kind != "layout":
             continue
         latest = latest_by_block.get(r.block)
         if latest and r.record_id != latest:
-            superseded.add(r.record_id)
+            superseded.add(r.key)
     return superseded
 
 
@@ -492,8 +537,8 @@ class ReportData:
 
 
 def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, repo_root: Path) -> ReportData:
-    superseded_ids = compute_superseded_ids(repo_root, records)
-    current = [r for r in records if r.record_id not in superseded_ids]
+    superseded = compute_superseded_ids(repo_root, records)
+    current = [r for r in records if r.key not in superseded]
 
     rows: dict[int, list[EvidenceRecord]] = {row.number: [] for row in spec_rows}
     unmapped: list[EvidenceRecord] = []
@@ -521,7 +566,7 @@ def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, rep
         rows=rows,
         unmapped=unmapped,
         total_scanned=len(records),
-        superseded_count=len(superseded_ids),
+        superseded_count=len(superseded),
         fmax=fmax,
     )
 
