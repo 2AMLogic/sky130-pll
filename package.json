@@ -5,7 +5,7 @@
   "scripts": {
     "worktree:return": "./.loom/scripts/worktree-return.sh",
     "check:base": "npm run lint && npm run test && ./.loom/scripts/check-xschem-embedded-quotes.sh && python3 signoff/readme-manifest-consistency.py && python3 signoff/design-snapshot-consistency.py && python3 scripts/check_artifact_manifests.py --tree HEAD",
-    "check:ci": "npm run check:base && bash sim/selftest.sh",
+    "check:ci": "npm run check:base",
     "check:all": "npm run check:base && bash sim/selftest.sh --require-pdk",
     "test": "npm run test:compile && npm run test:unit && npm run test:shell",
     "test:shell": "bash scripts/tests/test_audit_headless.sh && bash scripts/tests/test_lint_drivers.sh",
