@@ -502,8 +502,11 @@ inputs, all from committed evidence or from informal probes described below:
    ~10 µs timescale of acquisition all three are effectively in parallel
    (`R1·C1` = 1.09 µs, `R3·C3` = 34 ns, both short against it).
 3. **Where the VCO's frequency lands per control voltage**, per corner —
-   the committed 45-point open-loop record
-   `sim/vco/records/20260904-163130-f3ae976.md`.
+   the committed 45-point open-loop ten-`VCTRL` record
+   `sim/vco/records/20261130-070036-4154748.md` (the `f6eeac7`
+   re-qualification, #297; it supersedes the six-`VCTRL`
+   `20260904-163130-f3ae976.md`). The ramp table below takes its
+   `VCTRL`-at-250 MHz values from it.
 
 **The acquisition ramp.** `dVCTRL/dt = Icp/(C1+C2+C3)` = 22.2 mV/µs at the
 slowest measured corner (`ss`/−40 °C/1.62 V) to 33.9 mV/µs at the fastest
@@ -514,9 +517,9 @@ voltage therefore takes:
 |---|---|---|---|---|
 | `ff`/−40 °C/1.98 V | 7.50 µA | 33.9 mV/µs | 0.870 V | 25.7 µs |
 | `tt`/27 °C/1.80 V | 7.05 µA | 31.9 mV/µs | 0.869 V | 27.3 µs |
-| `fs`/−40 °C/1.98 V | 7.08 µA | 32.0 mV/µs | 0.925 V | 28.9 µs |
+| `fs`/−40 °C/1.98 V | 7.08 µA | 32.0 mV/µs | 0.922 V | 28.8 µs |
 | `ss`/125 °C/1.62 V | 6.50 µA | 29.4 mV/µs | 0.873 V | 29.7 µs |
-| `ss`/−40 °C/1.62 V | 4.91 µA | 22.2 mV/µs | 0.914 V | 41.2 µs |
+| `ss`/−40 °C/1.62 V | 4.91 µA | 22.2 mV/µs | 0.912 V | 41.1 µs |
 
 **Confirmed in the closed loop.** Those numbers are built from an open-loop
 pump measurement and a component table, so they were checked against the
@@ -561,71 +564,106 @@ clean through 800 MHz and completely dead at 950 MHz, and once `FBCLK` dies
 the loop has no feedback and `VCTRL` runs to the rail irrecoverably. So the
 loop has exactly the `VCTRL` interval between its own 250 MHz point and its
 own 800 MHz point to capture in. Log-interpolating the committed open-loop
-VCO record at all 45 ratified PVT points:
+ten-`VCTRL` VCO record (`sim/vco/records/20261130-070036-4154748.md`) at all
+45 ratified PVT points:
 
 | Corner | T (°C) | VDD (V) | `VCTRL` @ 250 MHz | `VCTRL` @ 800 MHz | capture window ΔV | f at `VCTRL` = VDD* |
 |---|---|---|---|---|---|---|
-| tt | −40 | 1.62 | 0.883 | 1.591 | 0.708 | 807 MHz |
-| tt | −40 | 1.80 | 0.883 | 1.172 | 0.289 | 1182 MHz |
-| tt | −40 | 1.98 | 0.888 | 1.138 | 0.249 | 1608 MHz |
-| tt | 27 | 1.62 | 0.863 | 1.523 | 0.660 | 828 MHz |
-| tt | 27 | 1.80 | 0.869 | 1.198 | 0.329 | 1123 MHz |
-| tt | 27 | 1.98 | 0.881 | 1.168 | 0.287 | 1466 MHz |
-| tt | 125 | 1.62 | 0.849 | 1.599 | 0.750 | 806 MHz |
+| tt | −40 | 1.62 | 0.883 | 1.594 | 0.710 | 806 MHz |
+| tt | −40 | 1.80 | 0.883 | 1.153 | 0.270 | 1182 MHz |
+| tt | −40 | 1.98 | 0.888 | 1.116 | 0.227 | 1614 MHz |
+| tt | 27 | 1.62 | 0.863 | 1.525 | 0.662 | 828 MHz |
+| tt | 27 | 1.80 | 0.869 | 1.196 | 0.327 | 1126 MHz |
+| tt | 27 | 1.98 | 0.881 | 1.153 | 0.273 | 1470 MHz |
+| tt | 125 | 1.62 | 0.849 | 1.597 | 0.748 | 807 MHz |
 | tt | 125 | 1.80 | 0.865 | 1.316 | 0.451 | 1038 MHz |
-| tt | 125 | 1.98 | 0.882 | 1.252 | 0.370 | 1303 MHz |
+| tt | 125 | 1.98 | 0.882 | 1.252 | 0.370 | 1295 MHz |
 | ff | −40 | 1.62 | 0.856 | 1.230 | 0.373 | 931 MHz |
-| ff | −40 | 1.80 | 0.861 | 1.110 | 0.250 | 1366 MHz |
-| ff | −40 | 1.98 | 0.870 | 1.092 | **0.222** | 1814 MHz |
+| ff | −40 | 1.80 | 0.861 | 1.082 | 0.222 | 1365 MHz |
+| ff | −40 | 1.98 | 0.870 | 1.071 | **0.201** | 1814 MHz |
 | ff | 27 | 1.62 | 0.835 | 1.251 | 0.416 | 949 MHz |
-| ff | 27 | 1.80 | 0.848 | 1.140 | 0.293 | 1270 MHz |
-| ff | 27 | 1.98 | 0.863 | 1.128 | 0.264 | 1659 MHz |
-| ff | 125 | 1.62 | 0.826 | 1.344 | 0.518 | 902 MHz |
-| ff | 125 | 1.80 | 0.846 | 1.199 | 0.353 | 1141 MHz |
-| ff | 125 | 1.98 | 0.866 | 1.188 | 0.322 | 1465 MHz |
-| ss | −40 | 1.62 | 0.914 | never within the rail | 0.706 (to the rail) | 695 MHz |
-| ss | −40 | 1.80 | 0.907 | 1.282 | 0.375 | 1035 MHz |
-| ss | −40 | 1.98 | 0.911 | 1.180 | 0.269 | 1429 MHz |
-| ss | 27 | 1.62 | 0.890 | never within the rail | 0.730 (to the rail) | 718 MHz |
-| ss | 27 | 1.80 | 0.891 | 1.344 | 0.453 | 993 MHz |
-| ss | 27 | 1.98 | 0.899 | 1.223 | 0.325 | 1317 MHz |
+| ff | 27 | 1.80 | 0.848 | 1.116 | 0.268 | 1278 MHz |
+| ff | 27 | 1.98 | 0.863 | 1.106 | 0.243 | 1651 MHz |
+| ff | 125 | 1.62 | 0.826 | 1.344 | 0.518 | 903 MHz |
+| ff | 125 | 1.80 | 0.846 | 1.198 | 0.352 | 1139 MHz |
+| ff | 125 | 1.98 | 0.866 | 1.183 | 0.317 | 1465 MHz |
+| ss | −40 | 1.62 | 0.912 | never within the rail | 0.708 (to the rail) | 696 MHz |
+| ss | −40 | 1.80 | 0.907 | 1.282 | 0.376 | 1034 MHz |
+| ss | −40 | 1.98 | 0.910 | 1.169 | 0.260 | 1430 MHz |
+| ss | 27 | 1.62 | 0.890 | never within the rail | 0.730 (to the rail) | 719 MHz |
+| ss | 27 | 1.80 | 0.891 | 1.345 | 0.454 | 994 MHz |
+| ss | 27 | 1.98 | 0.899 | 1.224 | 0.325 | 1316 MHz |
 | ss | 125 | 1.62 | 0.873 | never within the rail | 0.747 (to the rail) | 719 MHz |
-| ss | 125 | 1.80 | 0.884 | 1.472 | 0.588 | 925 MHz |
+| ss | 125 | 1.80 | 0.884 | 1.471 | 0.588 | 924 MHz |
 | ss | 125 | 1.98 | 0.898 | 1.337 | 0.439 | 1186 MHz |
 | sf | −40 | 1.62 | 0.855 | never within the rail | 0.765 (to the rail) | 765 MHz |
-| sf | −40 | 1.80 | 0.852 | 1.154 | 0.302 | 1149 MHz |
-| sf | −40 | 1.98 | 0.858 | 1.107 | 0.249 | 1607 MHz |
-| sf | 27 | 1.62 | 0.828 | 1.564 | 0.737 | 815 MHz |
-| sf | 27 | 1.80 | 0.834 | 1.178 | 0.345 | 1124 MHz |
-| sf | 27 | 1.98 | 0.846 | 1.139 | 0.293 | 1469 MHz |
-| sf | 125 | 1.62 | 0.805 | 1.531 | 0.726 | 826 MHz |
-| sf | 125 | 1.80 | 0.824 | 1.258 | 0.434 | 1057 MHz |
-| sf | 125 | 1.98 | 0.845 | 1.194 | 0.349 | 1327 MHz |
-| fs | −40 | 1.62 | 0.916 | 1.506 | 0.591 | 832 MHz |
-| fs | −40 | 1.80 | 0.916 | 1.189 | 0.273 | 1193 MHz |
-| fs | −40 | 1.98 | 0.925 | 1.166 | 0.240 | 1616 MHz |
-| fs | 27 | 1.62 | 0.894 | 1.539 | 0.645 | 825 MHz |
-| fs | 27 | 1.80 | 0.901 | 1.247 | 0.347 | 1115 MHz |
-| fs | 27 | 1.98 | 0.917 | 1.196 | 0.278 | 1477 MHz |
+| sf | −40 | 1.80 | 0.852 | 1.134 | 0.282 | 1152 MHz |
+| sf | −40 | 1.98 | 0.858 | 1.084 | 0.226 | 1613 MHz |
+| sf | 27 | 1.62 | 0.828 | 1.563 | 0.736 | 815 MHz |
+| sf | 27 | 1.80 | 0.834 | 1.167 | 0.333 | 1123 MHz |
+| sf | 27 | 1.98 | 0.846 | 1.119 | 0.272 | 1479 MHz |
+| sf | 125 | 1.62 | 0.805 | 1.533 | 0.727 | 825 MHz |
+| sf | 125 | 1.80 | 0.824 | 1.258 | 0.434 | 1056 MHz |
+| sf | 125 | 1.98 | 0.845 | 1.191 | 0.347 | 1326 MHz |
+| fs | −40 | 1.62 | 0.914 | 1.506 | 0.593 | 831 MHz |
+| fs | −40 | 1.80 | 0.914 | 1.182 | 0.268 | 1193 MHz |
+| fs | −40 | 1.98 | 0.922 | 1.150 | 0.228 | 1614 MHz |
+| fs | 27 | 1.62 | 0.894 | 1.538 | 0.644 | 825 MHz |
+| fs | 27 | 1.80 | 0.901 | 1.247 | 0.347 | 1111 MHz |
+| fs | 27 | 1.98 | 0.916 | 1.194 | 0.278 | 1483 MHz |
 | fs | 125 | 1.62 | 0.887 | never within the rail | 0.733 (to the rail) | 784 MHz |
-| fs | 125 | 1.80 | 0.900 | 1.370 | 0.470 | 1000 MHz |
-| fs | 125 | 1.98 | 0.922 | 1.313 | 0.390 | 1271 MHz |
+| fs | 125 | 1.80 | 0.900 | 1.370 | 0.470 | 1001 MHz |
+| fs | 125 | 1.98 | 0.920 | 1.313 | 0.393 | 1267 MHz |
 
 *Derivation, so it can be checked or redone: each row log-interpolates that
-PVT point's own six swept `(VCTRL, f)` pairs from
-`sim/vco/records/20260904-163130-f3ae976.md`. Columns marked "never within
-the rail" are corners whose ring does not reach 800 MHz anywhere in the
-supply range — those six points cannot enter the divider's dead band at all,
-and the ΔV shown is the whole remaining rail. The last column extrapolates
-off the record's top swept segment (the sweep stops at `VCTRL` = 1.6 V), so
-it is an estimate, not a measurement. This is arithmetic on committed
-evidence, not a new measurement, and it is not a `sim/` record.
+PVT point's own ten swept `(VCTRL, f)` pairs (0.8, 0.9, 0.95, 1.0, 1.05, 1.1,
+1.15, 1.2, 1.4, 1.6 V) from
+`sim/vco/records/20261130-070036-4154748.md`, with ln(f) piecewise-linear in
+`VCTRL` between adjacent swept points. The same derivation on the six-point
+predecessor `20260904-163130-f3ae976.md` reproduces the table this document
+carried until #681 exactly, 45/45; on the ten-point record 38 of the 45 rows
+move — the 250 MHz crossing by at most 3 mV, the 800 MHz crossing by −28 to
++3 mV — because the four points added between 1.0 V and 1.2 V resolve a
+concave stretch of the tuning curve that the six-point chord overshot.
+Columns marked "never within the rail" are corners whose ring does not reach
+800 MHz anywhere in the supply range — those five points cannot enter the
+divider's dead band at all, and the ΔV shown is the whole remaining rail. The
+last column extrapolates off the record's top swept segment (the sweep stops
+at `VCTRL` = 1.6 V), so it is an estimate, not a measurement. This is
+arithmetic on committed evidence, not a new measurement, and it is not a
+`sim/` record.*
 
 Read against the ramp rates above, the narrowest capture window —
-`ff`/−40 °C/1.98 V, 0.222 V — is **6.5 µs** of cold-start ramp. The widest
-is over 50 µs. At 39 of 45 points the ring would free-run above 800 MHz if
-`VCTRL` ever reached the rail, so at 39 of 45 points a failure to capture
-inside that window is unrecoverable.
+`ff`/−40 °C/1.98 V, 0.201 V — is **5.9 µs** of cold-start ramp at that
+corner's own measured 33.9 mV/µs. The six-point predecessor record gave
+0.222 V and 6.5 µs at the same corner; `DR-005` cites those, as argued at
+the time, and the tables in this section supersede them — a `Kvco` re-size
+argued under #98 / #103 is to be argued against the ten-point figures. The
+next narrowest windows are 0.222 V (`ff`/−40 °C/1.80 V) and 0.226 V
+(`sf`/−40 °C/1.98 V).
+
+*"The widest is over 50 µs."* This sentence, carried from `25d727cb` until
+#681, **is an estimate, not a derived figure**, and no reading of it as a
+window duration reaches 50 µs: the widest window in the table, 0.765 V at
+`sf`/−40 °C/1.62 V, is 34.5 µs even at the slowest measured rate (22.2
+mV/µs). It is kept only as a time-from-cold-start reading, on this
+assumption: the ramp table above gives a rate at five corners (the
+closed-loop check a sixth, `sf`/125 °C/1.80 V at 37.3 mV/µs), of which just
+two — `ss`/125 °C/1.62 V and `ss`/−40 °C/1.62 V — are to-the-rail rows,
+whose 0.747 V and 0.708 V are among the widest windows. At those two
+corners' own measured rates the window ΔV itself is 25.4 µs and 31.9 µs,
+and the ramp from cold start (0 V) to the end of the window — the rail, at
+these two corners — is 55 µs and 73 µs. Only that time-from-cold-start
+reading clears 50 µs; the window duration at the 40 corners without a
+measured rate is not stated.
+
+At **40** of 45 points the ring would free-run above 800 MHz if `VCTRL`
+ever reached the rail, so at 40 of 45 points a failure to capture inside
+that window is unrecoverable. Counting rule: rows of the last column, `f`
+at `VCTRL` = VDD, above 800 MHz — the five rows at or below 800 MHz are
+exactly the five "never within the rail" rows. (This read "39 of 45" from
+`25d727cb` until #681; the table it counts was byte-identical over that
+span and gives 40 on both the six-point and the ten-point derivation.)
 
 **Which design levers actually move this, and which do not.** Working from
 `design/loop-filter/DESIGN.md`'s own sizing derivation, `C1 = Icp·Kv·
@@ -1035,7 +1073,7 @@ identified twice as the only lever with real headroom:
 |---|---|---|
 | Row-9 `VCTRL`-ripple budget | `sigma_VCTRL <= 0.01 * f / Kvco` — **inversely** proportional | this section |
 | Cold-start acquisition time | `t_ramp = V_op * Kvco * sec(phi_m) / (N * omega_c^2)` — **linear**; `Icp` and the individual `R`/`C` values cancel exactly | `design/loop-filter/DESIGN.md`, "Cold-start acquisition time: measured, and why `Icp` is not a lever" |
-| Capture window before the divider's 800 MHz cliff | widens as the slope flattens (as narrow as 0.222 V today) | this document, "What a cold-start settling-time fix would actually have to target" |
+| Capture window before the divider's 800 MHz cliff | widens as the slope flattens (as narrow as 0.201 V today on the ten-`VCTRL` record; 0.222 V on its six-point predecessor) | this document, "What a cold-start settling-time fix would actually have to target" |
 | Loop-gain spread the fixed filter must absorb | 2.53x today (692–1751 MHz/V) | `design/loop-filter/DESIGN.md`, "Choosing a single `Kvco` for a fixed filter" |
 
 `design/vco/DESIGN.md` already names the implementation levers for a gentler
