@@ -78,12 +78,20 @@ SIM_RECORD_FAIL_FIXTURE = """\
 
 
 def _sim_supersedes(record_id_superseded: str) -> str:
+    """The fixture as a later record (`20260901-000000-1234567`, in its H1 and
+    its **Record ID** line alike) naming `record_id_superseded`."""
     return SIM_RECORD_FIXTURE.replace(
-        "20260814-022011-dcd6160", "20260901-000000-1234567", 1
+        "20260814-022011-dcd6160", "20260901-000000-1234567"
     ).replace(
         "- **Supersedes**: (none -- first record for this claim)",
         f"- **Supersedes**: `{record_id_superseded}`",
     )
+
+
+def _sim_supersedes_list(*record_ids_superseded: str) -> str:
+    """The same record, naming several predecessors (issue #686) in the form
+    `sim/harness/report.py` renders."""
+    return _sim_supersedes(", ".join(record_ids_superseded))
 
 
 LAYOUT_RECORD_FIXTURE = """\
@@ -167,7 +175,7 @@ class ParseSimRecordTests(unittest.TestCase):
         self.assertEqual(rec.verdict, "PASS")
         self.assertEqual(rec.detail, "27/27 points passed")
         self.assertEqual(rec.spec_rows, [])
-        self.assertIsNone(rec.supersedes)
+        self.assertEqual(rec.supersedes, ())
         self.assertEqual(
             rec.path.as_posix(), "sim/pdk-smoke/records/20260814-022011-dcd6160.md"
         )
@@ -248,13 +256,31 @@ class ParseSimRecordTests(unittest.TestCase):
             path = records_dir / "20260901-000000-1234567.md"
             path.write_text(text)
             rec = aggregate.parse_sim_record(path, repo_root=repo_root)
-        self.assertEqual(rec.supersedes, "20260814-022011-dcd6160")
+        self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
+
+    def test_supersedes_list_is_parsed_in_order(self):
+        """Issue #686: a record may name several predecessors, comma-separated
+        (backticked or bare); every one is read, in the order written."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
+            records_dir.mkdir(parents=True)
+            path = records_dir / "20260901-000000-1234567.md"
+            path.write_text(_sim_supersedes_list(
+                "20260814-022011-dcd6160", "20260815-000000-cafef00"))
+            listed = aggregate.parse_sim_record(path, repo_root=repo_root)
+            path.write_text(_sim_supersedes_list(
+                "20260814-022011-dcd6160", "20260815-000000-cafef00").replace("`", ""))
+            bare = aggregate.parse_sim_record(path, repo_root=repo_root)
+        expected = ("20260814-022011-dcd6160", "20260815-000000-cafef00")
+        self.assertEqual(listed.supersedes, expected)
+        self.assertEqual(bare.supersedes, expected)
 
     def test_first_record_supersedes_none(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
             rec = aggregate.parse_sim_record(path, repo_root=repo_root)
-        self.assertIsNone(rec.supersedes)
+        self.assertEqual(rec.supersedes, ())
 
 
 class ParseLayoutRecordTests(unittest.TestCase):
@@ -417,6 +443,50 @@ class SupersessionTests(unittest.TestCase):
 
         self.assertIn("20260814-022011-dcd6160", superseded)
         self.assertNotIn("20260901-000000-1234567", superseded)
+
+    def test_every_record_named_in_a_supersedes_list_is_excluded(self):
+        """Issue #686: a re-qualification that absorbs several records of one
+        campaign marks each of them superseded, and only them."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
+            records_dir.mkdir(parents=True)
+            (records_dir / "20260814-022011-dcd6160.md").write_text(SIM_RECORD_FIXTURE)
+            (records_dir / "20260815-000000-cafef00.md").write_text(SIM_RECORD_FAIL_FIXTURE)
+            (records_dir / "20260901-000000-1234567.md").write_text(
+                _sim_supersedes_list("20260814-022011-dcd6160", "20260815-000000-cafef00")
+            )
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+            data = aggregate.build_report([], records, repo_root=repo_root)
+            out = aggregate.render_markdown(data)
+            payload = json.loads(aggregate.render_json(data))
+
+        self.assertEqual(
+            superseded, {"20260814-022011-dcd6160", "20260815-000000-cafef00"}
+        )
+        self.assertEqual(data.superseded_count, 2)
+        self.assertIn("Current (non-superseded): 1", out)
+        self.assertEqual(
+            [r["supersedes"] for r in payload["unmapped_evidence"]],
+            [["20260814-022011-dcd6160", "20260815-000000-cafef00"]],
+        )
+
+    def test_a_record_naming_itself_is_not_superseded_by_itself(self):
+        """A malformed self-pointer never drops the record from the rollup --
+        the aggregator does not silently omit evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            records_dir = repo_root / "sim" / "pdk-smoke" / "records"
+            records_dir.mkdir(parents=True)
+            (records_dir / "20260814-022011-dcd6160.md").write_text(SIM_RECORD_FIXTURE)
+            (records_dir / "20260901-000000-1234567.md").write_text(
+                _sim_supersedes_list("20260901-000000-1234567", "20260814-022011-dcd6160")
+            )
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+
+        self.assertEqual(superseded, {"20260814-022011-dcd6160"})
 
     def test_layout_record_not_named_by_latest_pointer_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -226,7 +226,7 @@ class EvidenceRecord:
     detail: str
     spec_rows: list[int]
     path: Path  # repo-root-relative
-    supersedes: str | None = None
+    supersedes: tuple[str, ...] = ()  # every id on its **Supersedes** line
     spec_rows_source: str = SOURCE_RECORD
     spec_rows_note: str = ""
 
@@ -291,6 +291,20 @@ _SIM_OVERALL_RE = re.compile(
 )
 
 
+def _parse_supersedes(raw: str) -> tuple[str, ...]:
+    """The record ids a `**Supersedes**` value names, in order and without
+    repeats: one id, or a comma-separated list of them (issue #686 -- a
+    re-qualification that re-measures several records of one campaign names
+    them all, so the rollup marks every one superseded). A token that is
+    not a record id -- the "first record" wordings -- names nothing."""
+    ids: list[str] = []
+    for token in raw.split(","):
+        candidate = token.strip("`() ")
+        if RECORD_ID_RE.match(candidate) and candidate not in ids:
+            ids.append(candidate)
+    return tuple(ids)
+
+
 def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     """Parse a `sim/<slug>/records/<record-id>.md` evidence record.
 
@@ -309,11 +323,7 @@ def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     verdict = overall.group(1) if overall else "UNKNOWN"
     detail = (overall.group(2) or "").strip() if overall else ""
 
-    supersedes_raw = field_value("supersedes")
-    supersedes = None
-    candidate = supersedes_raw.strip("`() ")
-    if RECORD_ID_RE.match(candidate):
-        supersedes = candidate
+    supersedes = _parse_supersedes(field_value("supersedes"))
 
     slug = path.relative_to(repo_root).parts[1]  # sim/<slug>/records/<id>.md
     citation = _resolve_citation(text, repo_root=repo_root, kind="sim", block=slug)
@@ -382,7 +392,7 @@ def parse_layout_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
         detail=detail,
         spec_rows=citation.rows,
         path=path.relative_to(repo_root),
-        supersedes=None,
+        supersedes=(),
         spec_rows_source=citation.source,
         spec_rows_note=citation.note,
     )
@@ -413,13 +423,14 @@ def compute_superseded_ids(repo_root: Path, records: list[EvidenceRecord]) -> se
 
     Mirrors each tree's own status/supersession convention rather than
     inventing a new one: sim/README.md's "Status / supersession language"
-    (`Supersedes` field on the newer record) and layout/README.md's
-    `reports/LATEST` pointer.
+    (`Supersedes` field on the newer record -- every id of a list, issue
+    #686) and layout/README.md's `reports/LATEST` pointer. A record naming
+    itself supersedes nothing by that token: the rollup never omits a record
+    over its own malformed line.
     """
     superseded: set[str] = set()
     for r in records:
-        if r.supersedes:
-            superseded.add(r.supersedes)
+        superseded.update(s for s in r.supersedes if s != r.record_id)
     latest_by_block = _layout_latest_ids(repo_root, records)
     for r in records:
         if r.kind != "layout":

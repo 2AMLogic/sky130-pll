@@ -19,6 +19,12 @@ simulation):
   forever);
 - the attested **Supersedes** forms (bare id, backticked id with trailing
   prose, and the two "first record" wordings);
+- several ids on one **Supersedes** line (issue #686): a re-qualification
+  that re-measures several records of one campaign names them all, the guard
+  validates every id and chains each named record to the new tip, the
+  renderer writes the list in the form the guard reads back, and the edge
+  cases (whitespace, duplicates, a token that is not an id, a record naming
+  itself) each have one defined outcome;
 - key parity: the builder each lane calls before simulating produces exactly
   the key the parser extracts from the record the lane would write, over the
   numeric-spelling differences between lanes (%g vs str() temperatures,
@@ -52,6 +58,7 @@ NETLIST_SHA_A = "a" * 64
 NETLIST_SHA_B = "b" * 64
 RECORD_ID_A = "20260911-074438-073b241"
 RECORD_ID_B = "20260911-101305-7d2f839"
+RECORD_ID_C = "20261130-223511-420f4c3"
 SUBSET = "one process-corner row per run (issue #130)"
 
 
@@ -316,10 +323,114 @@ class RecordsGuardTestCase(unittest.TestCase):
         )
         write_record(self.records_dir, record)
         parsed = rg.scan_records(self.records_dir)[0]
-        self.assertIsNone(parsed.supersedes)
+        self.assertEqual(parsed.supersedes, ())
         with self.assertRaises(rg.RecordsGuardError):
             self.check(matrix_key=pvt_key(total_points=9), sha=NETLIST_SHA_A,
                        supersedes=None)
+
+    # --- several ids on one **Supersedes** line (issue #686) ---
+
+    def test_supersedes_accepts_a_list_and_validates_each_id(self):
+        """A re-qualification that re-measures several records of one
+        campaign names them all; every id must exist in the records dir."""
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_A, total_points=9, sha=NETLIST_SHA_A))
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_B, total_points=3, sha=NETLIST_SHA_A))
+        self.check(matrix_key=pvt_key(total_points=45), sha=NETLIST_SHA_B,
+                   supersedes=f"{RECORD_ID_A}, {RECORD_ID_B}")
+        with self.assertRaises(rg.RecordsGuardError) as caught:
+            self.check(matrix_key=pvt_key(total_points=45), sha=NETLIST_SHA_B,
+                       supersedes=f"{RECORD_ID_A}, 20260101-000000-0000000")
+        message = str(caught.exception)
+        self.assertIn("'20260101-000000-0000000'", message)
+        self.assertNotIn(RECORD_ID_A, message)
+        self.assertIn(str(self.records_dir), message)
+
+    def test_committed_list_chains_every_named_record_to_the_new_tip(self):
+        """C names both A and B: the next re-run of either A's or B's key is
+        refused, and each refusal names C -- the one current record."""
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_A, total_points=9, sha=NETLIST_SHA_A))
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_B, total_points=9, sha=NETLIST_SHA_B))
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_C, total_points=45, sha=NETLIST_SHA_B,
+                                supersedes=f"{RECORD_ID_A}, {RECORD_ID_B}"))
+        parsed = {r.id: r for r in rg.scan_records(self.records_dir)}
+        self.assertEqual(parsed[RECORD_ID_C].supersedes, (RECORD_ID_A, RECORD_ID_B))
+        key = pvt_key(total_points=9)
+        for sha in (NETLIST_SHA_A, NETLIST_SHA_B):
+            with self.subTest(sha=sha):
+                with self.assertRaises(rg.RecordsGuardError) as caught:
+                    self.check(matrix_key=key, sha=sha, supersedes=None)
+                self.assertIn("--supersedes " + RECORD_ID_C, str(caught.exception))
+
+    def test_supersedes_ids_tolerates_whitespace_and_collapses_duplicates(self):
+        self.assertEqual(rg.supersedes_ids(f"  `{RECORD_ID_A}` , {RECORD_ID_A},"),
+                         (RECORD_ID_A,))
+        self.assertEqual(rg.supersedes_ids(f"{RECORD_ID_A},{RECORD_ID_B}"),
+                         (RECORD_ID_A, RECORD_ID_B))
+        self.assertEqual(rg.supersedes_ids(None), ())
+        self.assertEqual(rg.supersedes_ids("(none -- first record for this claim)"), ())
+        self.assertEqual(rg.supersedes_ids("none (first record for this experiment)"), ())
+
+    def test_supersedes_ids_stops_at_prose_after_a_backticked_id(self):
+        """The attested hand-written form: a backticked id with a trailing
+        note. The note is not a pointer, even when it contains a comma."""
+        value = f"`{RECORD_ID_A}` (widens that record's subset, see its own field)"
+        self.assertEqual(rg.supersedes_ids(value), (RECORD_ID_A,))
+        self.assertEqual(
+            rg.supersedes_ids(f"`{RECORD_ID_A}`, `{RECORD_ID_B}` (both rows)"),
+            (RECORD_ID_A, RECORD_ID_B),
+        )
+
+    def test_supersedes_ids_refuses_a_token_that_is_not_a_record_id(self):
+        """A typo in the list is refused as a non-id, not silently dropped --
+        dropping it would leave a re-measured record current in the rollup,
+        the gap issue #686 closes."""
+        with self.assertRaises(rg.RecordsGuardError) as caught:
+            self.check(matrix_key=pvt_key(total_points=9), sha=NETLIST_SHA_A,
+                       supersedes=f"{RECORD_ID_A}, not-a-record")
+        message = str(caught.exception)
+        self.assertIn("--supersedes", message)
+        self.assertIn("not a record id", message)
+
+    def test_committed_record_naming_itself_is_refused(self):
+        """A **Supersedes** line naming its own record is the smallest
+        possible cycle: a committed-record defect to fix by hand."""
+        write_record(self.records_dir,
+                     pvt_record(RECORD_ID_A, total_points=9, sha=NETLIST_SHA_A,
+                                supersedes=RECORD_ID_A))
+        with self.assertRaises(rg.RecordsGuardError) as caught:
+            rg.scan_records(self.records_dir)
+        self.assertIn("names the record itself", str(caught.exception))
+
+    def test_renderer_writes_the_list_the_guard_reads_back(self):
+        """`report.py` renders a multi-id `--supersedes` as a comma-separated
+        list (one id bare, as every committed record has it), in canonical
+        form whatever whitespace the caller passed -- the form
+        `supersedes_ids` reads back, so a minted record round-trips."""
+        from harness import report as report_mod
+
+        def supersedes_line(supersedes) -> str:
+            lines: list[str] = []
+            report_mod._render_footer(
+                lines_append=lines.append, slug="divider-n64",
+                record_id=RECORD_ID_C, supersedes=supersedes,
+            )
+            return [line for line in lines if line.startswith("- **Supersedes**:")][0]
+
+        self.assertEqual(supersedes_line(f"{RECORD_ID_A}, {RECORD_ID_B}"),
+                         f"- **Supersedes**: {RECORD_ID_A}, {RECORD_ID_B}")
+        self.assertEqual(supersedes_line(RECORD_ID_A),
+                         f"- **Supersedes**: {RECORD_ID_A}")
+        self.assertEqual(supersedes_line(None),
+                         "- **Supersedes**: (none -- first record for this claim)")
+        self.assertEqual(
+            rg.supersedes_ids(supersedes_line(f"  {RECORD_ID_A} ,{RECORD_ID_B}").split(": ", 1)[1]),
+            (RECORD_ID_A, RECORD_ID_B),
+        )
 
     def test_non_record_file_is_skipped(self):
         self.records_dir.mkdir(parents=True, exist_ok=True)
@@ -767,7 +878,7 @@ class RealRecordsReplayTestCase(unittest.TestCase):
             for r in records:
                 groups.setdefault(r.collision_key, []).append(r)
             for key, rs in groups.items():
-                superseded = {r.supersedes for r in rs if r.supersedes}
+                superseded = {s for r in rs for s in r.supersedes}
                 tips = [r.id for r in rs if r.id not in superseded]
                 if len(tips) > 1:
                     multi_tip.append(
@@ -776,16 +887,17 @@ class RealRecordsReplayTestCase(unittest.TestCase):
         self.assertEqual(multi_tip, [])
 
     def test_every_committed_supersedes_pointer_resolves(self):
-        """Across all lanes: every **Supersedes** id in sim/*/records/ names
-        a record that exists -- the invariant the new guards' arm 1 checks
-        for runs about to land."""
+        """Across all lanes: every id on a **Supersedes** line in
+        sim/*/records/ names a record that exists -- the invariant the new
+        guards' arm 1 checks, id by id, for runs about to land."""
         broken = []
         for records_dir in sorted((REPO_ROOT / "sim").glob("*/records")):
             records = rg.scan_records(records_dir)
             ids = {r.id for r in records}
             for r in records:
-                if r.supersedes is not None and r.supersedes not in ids:
-                    broken.append(f"{records_dir.parent.name}/{r.id} -> {r.supersedes}")
+                for named in r.supersedes:
+                    if named not in ids:
+                        broken.append(f"{records_dir.parent.name}/{r.id} -> {named}")
         self.assertEqual(broken, [])
 
 

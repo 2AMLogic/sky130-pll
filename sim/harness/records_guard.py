@@ -11,10 +11,17 @@ claim)" (issue #503).
 `cli._run_experiment` (PVT and `--mc`) and `fmax_cli.cmd` call `check()`
 before any simulation starts, with two checks:
 
-1. a given `--supersedes` must name a record that exists in the lane's
-   `records/` directory (a typo'd pointer must not land);
+1. every id a given `--supersedes` names must be a record that exists in the
+   lane's `records/` directory (a typo'd pointer must not land);
 2. with no `--supersedes`, no existing record may carry the new run's
    collision key.
+
+`--supersedes` names one record or, comma-separated, several (issue #686): a
+re-qualification that re-measures a whole campaign absorbs every record the
+campaign accumulated, and each of them is superseded by it. One field, one
+syntax -- `supersedes_ids` reads the `**Supersedes**` line of a committed
+record and the flag alike, and `report._render_footer` writes the form it
+reads back.
 
 The collision key is the *re-run identity*: normalized claim text + the
 lane's matrix block + the netlist SHA-256 + the run's analysis identity.
@@ -46,7 +53,8 @@ line, one of the three matrix blocks (`**Corner matrix run**` for PVT,
 `**Statistical sampling point**` for Monte Carlo, `**Search / corner matrix
 run**` for Fmax), the `- **Netlist provenance**` line's SHA-256, and the
 `- **Supersedes**:` line in any of its attested forms (bare id, backticked id
-with trailing prose, or one of the two "first record" wordings).
+with trailing prose, a comma-separated list of either, or one of the two
+"first record" wordings).
 
 Stdlib only; no PDK, no simulation -- the unit tests over `sim/tests/` run
 without either.
@@ -74,7 +82,7 @@ class RecordsGuardError(RuntimeError):
 @dataclass(frozen=True)
 class ExistingRecord:
     id: str
-    supersedes: str | None
+    supersedes: tuple[str, ...]  # every id on its **Supersedes** line; () = none
     claim: str
     matrix_key: tuple
     netlist_sha: str
@@ -394,16 +402,51 @@ def _canon_fmax_block(lines: list[str]) -> tuple:
     return ("fmax", moduli, corners, temps, supplies, cells, subset)
 
 
-def _parse_supersedes(line: str, path: Path) -> str | None:
+def _parse_supersedes(line: str, path: Path) -> tuple[str, ...]:
     value = line.split(":", 1)[1].strip()
-    if value.startswith("(none") or re.match(r"none\b", value):
-        return None
-    found = RECORD_ID_RE.search(value)
-    if found is None:
+    return supersedes_ids(value, where=f"{path}: **Supersedes**")
+
+
+# One token of a **Supersedes** list: an id, bare or backticked. The lookahead
+# ends the id at the token's edge, a closing backtick or the next separator,
+# so a token that merely *starts* like an id (`...-073b241abc`) is not one.
+_SUPERSEDES_TOKEN_RE = re.compile(r"`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})`?(?=$|[\s,])")
+
+
+def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple[str, ...]:
+    """The record ids a `**Supersedes**` value names, in the order written and
+    without repeats; `()` for a first record.
+
+    One syntax for the committed line and the `--supersedes` flag (issue
+    #686): either "first record" wording, a bare id, a backticked id, or a
+    comma-separated list of either -- the form `report._render_footer`
+    writes. Whitespace around a token and a trailing comma are tolerated. A
+    backticked id may carry prose after its closing backtick (`vco`'s
+    widening note); that prose ends the list, so a comma inside it is not a
+    separator. Any other token that is not a record id is refused rather
+    than dropped: dropped, it would leave a re-measured record current in
+    the rollup -- the gap issue #686 closes. `where` names the line in that
+    refusal."""
+    text = (value or "").strip()
+    if value is None or text.startswith("(none") or re.match(r"none\b", text):
+        return ()
+    ids: list[str] = []
+    for raw in text.split(","):
+        token = raw.strip()
+        if not token:
+            continue
+        found = _SUPERSEDES_TOKEN_RE.match(token)
+        if found is None:
+            raise RecordsGuardError(f"{where}: {token!r} is not a record id")
+        if found.group("id") not in ids:
+            ids.append(found.group("id"))
+        if token[found.end():]:
+            break  # prose after a backticked id: the list ends here
+    if not ids:
         raise RecordsGuardError(
-            f"{path}: unparseable **Supersedes** value {value!r}"
+            f"{where}: not a record id or a comma-separated list of them: {value!r}"
         )
-    return found.group(0)
+    return tuple(ids)
 
 
 def parse_record(path: Path) -> ExistingRecord | None:
@@ -413,7 +456,7 @@ def parse_record(path: Path) -> ExistingRecord | None:
     neither a netlist digest nor a matrix block. A file carrying exactly one
     of those two markers (a truncated lane record) is refused."""
     lines = path.read_text().splitlines()
-    record_id, claim_parts, netlist_sha, supersedes = None, None, None, None
+    record_id, claim_parts, netlist_sha, supersedes = None, None, None, ()
     matrix_key: tuple | None = None
     analysis: str | None = None
     i = 0
@@ -477,6 +520,12 @@ def parse_record(path: Path) -> ExistingRecord | None:
                         "sampling point** or **Search / corner matrix run**)")
     if problems:
         raise RecordsGuardError(f"{path}: committed record lacks {' and '.join(problems)}")
+    if record_id in supersedes:
+        # The smallest possible cycle in a chain the guard below walks
+        # forward; a committed-record defect to fix by hand, like any other.
+        raise RecordsGuardError(
+            f"{path}: **Supersedes** names the record itself ({record_id})"
+        )
     if analysis is None:
         analysis = _recover_analysis(lines, matrix_key[0])
     return ExistingRecord(
@@ -559,17 +608,21 @@ def check(
     analysis: str = "",
 ) -> None:
     """Refuse a record write that would violate the append-only rule:
-    `--supersedes` naming no record in `records_dir`, or -- when no
-    `--supersedes` is given -- an existing record carrying this run's
-    collision key. `analysis` is the run's canonical analysis identity
-    (`measure_analysis_identity` / `fmax_search_identity`). Raises
-    `RecordsGuardError`; a caller catches it and exits non-zero before
-    simulating."""
+    `--supersedes` naming no record in `records_dir` -- every id of a
+    comma-separated list must exist -- or, when no `--supersedes` is given,
+    an existing record carrying this run's collision key. `analysis` is the
+    run's canonical analysis identity (`measure_analysis_identity` /
+    `fmax_search_identity`). Raises `RecordsGuardError`; a caller catches it
+    and exits non-zero before simulating."""
     records = scan_records(records_dir)
-    if supersedes is not None:
-        if supersedes not in {r.id for r in records}:
+    named = supersedes_ids(supersedes, where="--supersedes")
+    if named:
+        known = {r.id for r in records}
+        missing = [s for s in named if s not in known]
+        if missing:
             raise RecordsGuardError(
-                f"--supersedes {supersedes!r} names no record in {records_dir}"
+                f"--supersedes {', '.join(repr(s) for s in missing)} "
+                f"names no record in {records_dir}"
             )
         return
     key = (_norm_ws(claim), matrix_key, netlist_sha, _norm_ws(analysis))
@@ -578,8 +631,12 @@ def check(
         return
     # `records` is sorted by id, so a fork (two records naming the same
     # predecessor) keeps the newest successor -- deterministic, and a fork
-    # is malformed history the guard has no way to repair.
-    successor_of = {r.supersedes: r.id for r in records if r.supersedes}
+    # is malformed history the guard has no way to repair. A record naming
+    # several predecessors (issue #686) is one successor of each of them.
+    successor_of: dict[str, str] = {}
+    for r in records:
+        for named_id in r.supersedes:
+            successor_of[named_id] = r.id
     current, matched = matching[-1].id, matching[-1].id
     visited = {current}
     while current in successor_of:
