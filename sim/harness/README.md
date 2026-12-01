@@ -19,7 +19,10 @@ sim/harness/
   measure_waveform.py pure `wrdata` parsing and waveform primitives (edges, frequency, duty, lock, jitter)
   acmeasure.py   reduce an AC sweep to loop bandwidth / phase margin / gain margin
   cpmeasure.py   charge-pump current/charge analysis (`cp` block): control generation + reducers
-  report.py      render the append-only records/<record-id>.md evidence record
+  report.py      render the append-only records/<record-id>.md evidence record (public entry point; re-exports the three below)
+  report_measure.py   transient `measure`-block criteria and per-point / MC-trial / ripple / sweep / quadrature tables
+  report_ac.py   AC loop-response criteria, loop-gain + PVT tables, PVT extremes
+  report_cp.py   charge-pump sweep criteria and operating-point / compliance / phase tables
   cli.py         argparse glue: --check-env / --print-env / --list / <slug> [--mc]
 ```
 
