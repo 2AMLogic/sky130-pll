@@ -37,14 +37,33 @@ Exit codes:
   1  A check failed, or an input it needs is unreadable
 """
 
+import argparse
 import json
 import pathlib
 import re
 import sys
 
+# manifest_guards.py is imported by name, not as `signoff.manifest_guards`:
+# this file runs as a script (sys.path[0] is then this directory, not the
+# repo root) and is loaded by path in the tests, so in both cases the module
+# is reached through this directory on sys.path.
+_HERE = pathlib.Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
-def main():
-    repo_root = pathlib.Path(__file__).parent.parent
+from manifest_guards import generic_input_path, iter_cited_evidence  # noqa: E402
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=pathlib.Path(__file__).resolve().parent.parent,
+        help="repository root the manifest, this README and the report are read from",
+    )
+    args = parser.parse_args(argv)
+    repo_root = args.repo_root
     manifest_path = repo_root / "signoff" / "block-manifest.json"
     readme_path = repo_root / "signoff" / "README.md"
 
@@ -172,12 +191,7 @@ def check_item3_records(manifest, readme_text):
     Raises ``ManifestShapeError`` when the item-3 evidence path carries no
     record ID, before any README comparison happens.
     """
-    item3_evidence = manifest.get("evidence", {}).get("3", {})
-    if isinstance(item3_evidence, dict):
-        item3_file = item3_evidence.get("file", "")
-    else:
-        # Might be a string (old format)
-        item3_file = item3_evidence if isinstance(item3_evidence, str) else ""
+    item3_file = next((path for item, path, _ in iter_cited_evidence(manifest) if item == "3"), "")
 
     # Record ID and block directory from the item-3 path:
     # layout/<block>/reports/<record-id>/...
@@ -250,7 +264,6 @@ def check_counts_and_kind(repo_root, manifest, readme_text):
     return errors
 
 
-SPEC_ROW_RE = re.compile(r"^\|\s*(\d+)?\s*\|")
 ROW_LIST_RE = re.compile(r"\brows? (\d+(?:(?:,? and |, )\d+)*)")
 
 
@@ -297,32 +310,12 @@ def rows_named(sentences):
     return named
 
 
-def generic_input_path(envelope):
-    """The repo-relative artifact a generic envelope names in
-    ``provenance.input.path`` (a string, or ``{"path": ..., "scope": "repo"}``
-    -- the opt-in field klayout-tools#2403 added), or None."""
-    provenance = envelope.get("provenance")
-    input_block = provenance.get("input") if isinstance(provenance, dict) else None
-    named = input_block.get("path") if isinstance(input_block, dict) else None
-    if isinstance(named, dict) and named.get("scope") == "repo":
-        named = named.get("path")
-    if not isinstance(named, str) or not named:
-        return None
-    parts = pathlib.PurePosixPath(named)
-    if parts.is_absolute() or ".." in parts.parts:
-        return None
-    return named
-
-
 def check_item8_disclosure(repo_root, manifest):
     """Check 3: an item-8 generic envelope's summary discloses the report's
     FAIL and no-evidence rows."""
     errors = []
-    for key, entry in (manifest.get("evidence") or {}).items():
+    for key, path, _pinned in iter_cited_evidence(manifest):
         if key.split(".", 1)[0] != "8":
-            continue
-        path = entry.get("file") if isinstance(entry, dict) else entry
-        if not isinstance(path, str):
             continue
         try:
             envelope = json.loads((repo_root / path).read_text())
