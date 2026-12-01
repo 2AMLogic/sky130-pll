@@ -81,8 +81,12 @@ SOURCE_UNDECLARED = "undeclared"
 SOURCE_MALFORMED = "malformed"
 
 # A record ID is always <YYYYMMDD>-<HHMMSS>-<short-git-sha> (sim/README.md,
-# layout/README.md).
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]+$")
+# layout/README.md; the sha is seven characters, `sim/harness/report.py`'s
+# `make_record_id`). Unanchored, and otherwise identical to
+# `sim/harness/records_guard.RECORD_ID_RE`, so that a `**Supersedes**` line
+# resolves here exactly the way the sim tree's own guard resolves it: the
+# first record id on the line, wherever it sits (issue #687).
+RECORD_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
 
 
 def _parse_spec_row_refs(text: str) -> list[int]:
@@ -233,6 +237,19 @@ class EvidenceRecord:
     def citation(self) -> str:
         return f"`{self.path.as_posix()}`"
 
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """`(kind, block, record_id)`: the identity supersession is keyed on.
+
+        A record id is minted per campaign -- `<date>-<time>-<commit7>` at
+        one-second resolution (`sim/harness/report.make_record_id`) -- so two
+        experiments can carry the same id, and `records_guard` only validates
+        a `Supersedes` pointer within one campaign's own `records/`. The
+        experiment is what makes the id unique, so it belongs in the key
+        (issue #687).
+        """
+        return (self.kind, self.block, self.record_id)
+
     def declared_in(self) -> str:
         """The experiment declaration a manifest-sourced citation came from."""
         return (
@@ -281,6 +298,29 @@ def parse_spec_rows(spec_path: Path) -> list[SpecRow]:
     return rows
 
 
+def _parse_supersedes(value: str) -> tuple[str, ...]:
+    """The record ids a `**Supersedes**` field names, in order and without
+    repeats, read the way the sim tree's own guard reads it
+    (`sim/harness/records_guard._parse_supersedes`).
+
+    The field is one id, a comma-separated list of them (issue #686 -- a
+    re-qualification that re-measures several records names them all), a
+    backticked id followed by prose, or one of the two "first record"
+    wordings. Each comma-separated token is *searched* for its id, so the
+    prose form still resolves (issue #687). Where the guard refuses an
+    unparseable value at write time, a committed record is only read: a
+    value naming no id supersedes nothing.
+    """
+    if value.startswith("(none") or re.match(r"none\b", value):
+        return ()
+    ids: list[str] = []
+    for token in value.split(","):
+        found = RECORD_ID_RE.search(token)
+        if found and found.group(0) not in ids:
+            ids.append(found.group(0))
+    return tuple(ids)
+
+
 _SIM_FIELD_RE = {
     "record_id": re.compile(r"^-\s*\*\*Record ID\*\*:\s*(.+)$", re.MULTILINE),
     "claim": re.compile(r"^-\s*\*\*Claim\*\*:\s*(.+)$", re.MULTILINE),
@@ -289,20 +329,6 @@ _SIM_FIELD_RE = {
 _SIM_OVERALL_RE = re.compile(
     r"\*\*Overall:\s*(PASS|FAIL)\*\*(?:\s*\(([^)]*)\))?"
 )
-
-
-def _parse_supersedes(raw: str) -> tuple[str, ...]:
-    """The record ids a `**Supersedes**` value names, in order and without
-    repeats: one id, or a comma-separated list of them (issue #686 -- a
-    re-qualification that re-measures several records of one campaign names
-    them all, so the rollup marks every one superseded). A token that is
-    not a record id -- the "first record" wordings -- names nothing."""
-    ids: list[str] = []
-    for token in raw.split(","):
-        candidate = token.strip("`() ")
-        if RECORD_ID_RE.match(candidate) and candidate not in ids:
-            ids.append(candidate)
-    return tuple(ids)
 
 
 def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
@@ -417,27 +443,43 @@ def _layout_latest_ids(repo_root: Path, records: list[EvidenceRecord]) -> dict[s
     return latest
 
 
-def compute_superseded_ids(repo_root: Path, records: list[EvidenceRecord]) -> set[str]:
-    """Record IDs that a newer record (sim) or a `LATEST` pointer (layout)
-    marks as no longer current.
+def compute_superseded_ids(
+    repo_root: Path, records: list[EvidenceRecord]
+) -> set[tuple[str, str, str]]:
+    """`EvidenceRecord.key`s of the records a newer record (sim) or a
+    `LATEST` pointer (layout) marks as no longer current.
 
     Mirrors each tree's own status/supersession convention rather than
     inventing a new one: sim/README.md's "Status / supersession language"
     (`Supersedes` field on the newer record -- every id of a list, issue
-    #686) and layout/README.md's `reports/LATEST` pointer. A record naming
-    itself supersedes nothing by that token: the rollup never omits a record
-    over its own malformed line.
+    #686) and layout/README.md's
+    `reports/LATEST` pointer. A record naming itself supersedes nothing by
+    that token: the rollup never omits a record over its own malformed line.
+
+    Both are scoped to the experiment, as each tree defines them: a sim
+    record's `Supersedes` target is resolved among that record's own
+    `sim/<slug>/records/`, and a `LATEST` pointer governs only its own
+    `layout/<block>/reports/`. Keyed on the bare id, one experiment's
+    supersession reached every experiment holding the same id (issue #687).
+    The result holds only records that exist, so its size is exactly the
+    number excluded from the rollup.
     """
-    superseded: set[str] = set()
+    named: set[tuple[str, str, str]] = set()
     for r in records:
-        superseded.update(s for s in r.supersedes if s != r.record_id)
+        named.update(
+            (r.kind, r.block, s) for s in r.supersedes if s != r.record_id
+        )
     latest_by_block = _layout_latest_ids(repo_root, records)
+
+    superseded: set[tuple[str, str, str]] = set()
     for r in records:
+        if r.key in named:
+            superseded.add(r.key)
         if r.kind != "layout":
             continue
         latest = latest_by_block.get(r.block)
         if latest and r.record_id != latest:
-            superseded.add(r.record_id)
+            superseded.add(r.key)
     return superseded
 
 
@@ -503,8 +545,8 @@ class ReportData:
 
 
 def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, repo_root: Path) -> ReportData:
-    superseded_ids = compute_superseded_ids(repo_root, records)
-    current = [r for r in records if r.record_id not in superseded_ids]
+    superseded = compute_superseded_ids(repo_root, records)
+    current = [r for r in records if r.key not in superseded]
 
     rows: dict[int, list[EvidenceRecord]] = {row.number: [] for row in spec_rows}
     unmapped: list[EvidenceRecord] = []
@@ -532,7 +574,7 @@ def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, rep
         rows=rows,
         unmapped=unmapped,
         total_scanned=len(records),
-        superseded_count=len(superseded_ids),
+        superseded_count=len(superseded),
         fmax=fmax,
     )
 

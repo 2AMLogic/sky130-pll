@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-01T11:54:37Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-01T16:02:40Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -10,8 +10,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 |---|---|---|---|---|---|
 | 0 | Supply flavor | 1.8 V core (`nfet_01v8`/`pfet_01v8`) — **RATIFIED 2026-08-13 (DR-001, #1)** | No evidence | -- | -- |
 | 1 | Supply range | 1.8 V ±10 % (1.62–1.98 V) — **RATIFIED 2026-08-19 (DR-002, #19)** | No evidence | -- | -- |
-| 2 | Output band | 10 – 200 MHz continuous, **carried from gf180-pll and NOT assumed to hold** | sim/vco (20260819-131741-fe0e6df) | PASS | `sim/vco/records/20260819-131741-fe0e6df.md` -- rows via `sim/vco/testbench/tb.json` |
-|  |  |  | sim/vco (20260927-081603-25bc597) | PASS | `sim/vco/records/20260927-081603-25bc597.md` |
+| 2 | Output band | 10 – 200 MHz continuous, **carried from gf180-pll and NOT assumed to hold** | sim/vco (20260927-081603-25bc597) | PASS | `sim/vco/records/20260927-081603-25bc597.md` |
 |  |  |  | sim/vco (20260927-093607-25bc597) | PASS | `sim/vco/records/20260927-093607-25bc597.md` |
 |  |  |  | sim/vco (20261130-070036-4154748) | PASS | `sim/vco/records/20261130-070036-4154748.md` |
 |  |  |  | sim/vco-2x-duty (20261102-172016-7b7f96b) | PASS | `sim/vco-2x-duty/records/20261102-172016-7b7f96b.md` |
@@ -38,8 +37,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 |  |  |  | sim/divider-n64 (20261130-223511-420f4c3) | PASS | `sim/divider-n64/records/20261130-223511-420f4c3.md` |
 |  |  |  | sim/divider-n64 (20261130-223515-420f4c3) | PASS | `sim/divider-n64/records/20261130-223515-420f4c3.md` |
 |  |  |  | sim/divider-n64 (20261130-223519-420f4c3) | PASS | `sim/divider-n64/records/20261130-223519-420f4c3.md` |
-| 5 | Kvco | ≤ a fixed-filter-compatible bound (gf180-pll used ≤ 150 MHz/V) | sim/vco (20260819-131741-fe0e6df) | PASS | `sim/vco/records/20260819-131741-fe0e6df.md` -- rows via `sim/vco/testbench/tb.json` |
-|  |  |  | sim/vco (20260927-081603-25bc597) | PASS | `sim/vco/records/20260927-081603-25bc597.md` |
+| 5 | Kvco | ≤ a fixed-filter-compatible bound (gf180-pll used ≤ 150 MHz/V) | sim/vco (20260927-081603-25bc597) | PASS | `sim/vco/records/20260927-081603-25bc597.md` |
 |  |  |  | sim/vco (20260927-093607-25bc597) | PASS | `sim/vco/records/20260927-093607-25bc597.md` |
 |  |  |  | sim/vco (20261130-070036-4154748) | PASS | `sim/vco/records/20261130-070036-4154748.md` |
 | 6 | Loop bandwidth | f_c well below f_ref, hard ceiling `f_c < f_ref/10` | sim/loop-ac (20261201-113507-7477182) | PASS | `sim/loop-ac/records/20261201-113507-7477182.md` |
@@ -141,8 +139,8 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 ## Scan summary
 
 - Evidence records scanned: 139
-- Current (non-superseded): 88
-- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 51
+- Current (non-superseded): 87
+- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 52
 - Spec-row citation stated by the record itself: 82
-- Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 6
+- Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**

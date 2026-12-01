@@ -385,6 +385,17 @@ class RecordsGuardTestCase(unittest.TestCase):
             (RECORD_ID_A, RECORD_ID_B),
         )
 
+    def test_supersedes_ids_refuses_a_record_id_after_prose(self):
+        """Prose ends the list, so an id written after it would be dropped
+        silently -- refused instead (the gap issue #686 closes)."""
+        C = "20260911-101305-7d2f839"
+        for value in (
+            f"`{RECORD_ID_A}` (note), {RECORD_ID_B}, {C}",
+            f"{RECORD_ID_A}, {RECORD_ID_B} (note), {C}",
+        ):
+            with self.assertRaises(rg.RecordsGuardError, msg=value):
+                rg.supersedes_ids(value)
+
     def test_supersedes_ids_refuses_a_token_that_is_not_a_record_id(self):
         """A typo in the list is refused as a non-id, not silently dropped --
         dropping it would leave a re-measured record current in the rollup,

@@ -77,11 +77,12 @@ SIM_RECORD_FAIL_FIXTURE = """\
 """
 
 
-def _sim_supersedes(record_id_superseded: str) -> str:
-    """The fixture as a later record (`20260901-000000-1234567`, in its H1 and
-    its **Record ID** line alike) naming `record_id_superseded`."""
+def _sim_supersedes(record_id_superseded: str, record_id: str = "20260901-000000-1234567") -> str:
+    # Every occurrence of the fixture's id moves to the superseding record's
+    # own id (the H1 *and* the `**Record ID**` bullet), so the superseding
+    # record parses under the id the file name and the set assertions use.
     return SIM_RECORD_FIXTURE.replace(
-        "20260814-022011-dcd6160", "20260901-000000-1234567"
+        "20260814-022011-dcd6160", record_id
     ).replace(
         "- **Supersedes**: (none -- first record for this claim)",
         f"- **Supersedes**: `{record_id_superseded}`",
@@ -92,6 +93,20 @@ def _sim_supersedes_list(*record_ids_superseded: str) -> str:
     """The same record, naming several predecessors (issue #686) in the form
     `sim/harness/report.py` renders."""
     return _sim_supersedes(", ".join(record_ids_superseded))
+
+
+# The one committed `**Supersedes**` line that carries its id plus prose
+# (sim/vco/records/20260904-163130-f3ae976.md, issue #687), abbreviated.
+_SIM_SUPERSEDES_PROSE = (
+    "- **Supersedes**: `20260814-022011-dcd6160` (widens that record's "
+    "single-corner subset to the full PVT grid -- see this record's own "
+    "**Corner matrix run** field)"
+)
+
+
+def _sim_record(record_id: str, text: str = SIM_RECORD_FIXTURE) -> str:
+    """The fixture restamped with `record_id` in every place it appears."""
+    return text.replace("20260814-022011-dcd6160", record_id)
 
 
 LAYOUT_RECORD_FIXTURE = """\
@@ -276,7 +291,52 @@ class ParseSimRecordTests(unittest.TestCase):
         self.assertEqual(listed.supersedes, expected)
         self.assertEqual(bare.supersedes, expected)
 
-    def test_first_record_supersedes_none(self):
+    def _parse(self, tmp: str, text: str, record_id: str) -> aggregate.EvidenceRecord:
+        repo_root = Path(tmp)
+        records_dir = repo_root / "sim" / "pdk-smoke" / "records"
+        records_dir.mkdir(parents=True)
+        path = records_dir / f"{record_id}.md"
+        path.write_text(text)
+        return aggregate.parse_sim_record(path, repo_root=repo_root)
+
+    def test_supersedes_with_trailing_prose_resolves_to_the_first_record_id(self):
+        # The way sim/harness/records_guard.py reads the field: the first
+        # record id on the line, wherever it sits (issue #687, symptom 1).
+        text = _sim_record("20260901-000000-1234567").replace(
+            "- **Supersedes**: (none -- first record for this claim)",
+            _SIM_SUPERSEDES_PROSE,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
+        self.assertEqual(rec.record_id, "20260901-000000-1234567")
+
+    def test_bare_supersedes_id_without_backticks_is_resolved(self):
+        text = _sim_record("20260901-000000-1234567").replace(
+            "- **Supersedes**: (none -- first record for this claim)",
+            "- **Supersedes**: 20260814-022011-dcd6160",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        self.assertEqual(rec.supersedes, ("20260814-022011-dcd6160",))
+
+    def test_first_record_wording_without_parentheses_supersedes_none(self):
+        text = _sim_record("20260901-000000-1234567").replace(
+            "- **Supersedes**: (none -- first record for this claim)",
+            "- **Supersedes**: none -- first record for this claim",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        self.assertEqual(rec.supersedes, ())
+
+    def test_supersedes_value_with_no_record_id_supersedes_none(self):
+        text = _sim_record("20260901-000000-1234567").replace(
+            "- **Supersedes**: (none -- first record for this claim)",
+            "- **Supersedes**: the previous run",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            rec = self._parse(tmp, text, "20260901-000000-1234567")
+        self.assertEqual(rec.supersedes, ())
         with tempfile.TemporaryDirectory() as tmp:
             repo_root, path = self._write(tmp, SIM_RECORD_FIXTURE)
             rec = aggregate.parse_sim_record(path, repo_root=repo_root)
@@ -429,6 +489,38 @@ class MalformedDeclarationFallbackTests(unittest.TestCase):
 
 
 class SupersessionTests(unittest.TestCase):
+    """Supersession is keyed on `(kind, block, record_id)` -- the experiment
+    scopes the id (issue #687). Record ids are `<YYYYMMDD>-<HHMMSS>-<commit7>`
+    minted per campaign at one-second resolution, so two experiments can carry
+    the same id; a `**Supersedes**` line is read the way
+    `sim/harness/records_guard.py` reads it."""
+
+    @staticmethod
+    def _write_sim(repo_root: Path, slug: str, record_id: str, text: str) -> None:
+        records_dir = repo_root / "sim" / slug / "records"
+        records_dir.mkdir(parents=True, exist_ok=True)
+        (records_dir / f"{record_id}.md").write_text(text)
+
+    @staticmethod
+    def _write_layout(
+        repo_root: Path, block: str, record_id: str, *, latest: str | None = None
+    ) -> None:
+        reports_dir = repo_root / "layout" / block / "reports"
+        d = reports_dir / record_id
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "record.md").write_text(
+            LAYOUT_RECORD_FIXTURE.replace("20260814-020940-aa2de71", record_id)
+        )
+        if latest is not None:
+            (reports_dir / "LATEST").write_text(f"{latest}\n")
+
+    @staticmethod
+    def _current_keys(data: aggregate.ReportData) -> set:
+        """Every record the report treats as current, once, as a key."""
+        return {r.key for recs in data.rows.values() for r in recs} | {
+            r.key for r in data.unmapped
+        }
+
     def test_sim_record_named_in_a_newer_records_supersedes_field_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo_root = Path(tmp)
@@ -441,8 +533,76 @@ class SupersessionTests(unittest.TestCase):
             records = aggregate.discover_evidence(repo_root)
             superseded = aggregate.compute_superseded_ids(repo_root, records)
 
-        self.assertIn("20260814-022011-dcd6160", superseded)
-        self.assertNotIn("20260901-000000-1234567", superseded)
+        self.assertIn(("sim", "pdk-smoke", "20260814-022011-dcd6160"), superseded)
+        self.assertNotIn(("sim", "pdk-smoke", "20260901-000000-1234567"), superseded)
+        self.assertEqual(len(superseded), 1)
+
+    def test_supersedes_line_with_trailing_prose_marks_its_target_superseded(self):
+        # Issue #687, symptom 1: the id followed by prose used to resolve to
+        # nothing, so the target stayed current in the rollup.
+        newer = _sim_record("20260901-000000-1234567").replace(
+            "- **Supersedes**: (none -- first record for this claim)",
+            _SIM_SUPERSEDES_PROSE,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_sim(
+                repo_root, "pdk-smoke", "20260814-022011-dcd6160", SIM_RECORD_FIXTURE
+            )
+            self._write_sim(repo_root, "pdk-smoke", "20260901-000000-1234567", newer)
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+            data = aggregate.build_report([], records, repo_root=repo_root)
+
+        self.assertEqual(superseded, {("sim", "pdk-smoke", "20260814-022011-dcd6160")})
+        self.assertEqual(
+            self._current_keys(data), {("sim", "pdk-smoke", "20260901-000000-1234567")}
+        )
+        self.assertEqual(data.superseded_count, 1)
+
+    def test_shared_record_id_is_superseded_only_within_its_own_experiment(self):
+        # Issue #687, symptom 2: the committed `divider` and
+        # `vco-supply-pushing` records share 20261130-070617-4154748. A later
+        # `divider` record superseding that id must leave the other
+        # experiment's record of the same id current.
+        shared = "20261130-070617-4154748"
+        newer = "20261201-000000-abcdef0"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            for slug in ("divider", "vco-supply-pushing"):
+                self._write_sim(repo_root, slug, shared, _sim_record(shared))
+            self._write_sim(repo_root, "divider", newer, _sim_supersedes(shared, newer))
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+            data = aggregate.build_report([], records, repo_root=repo_root)
+
+        self.assertEqual(superseded, {("sim", "divider", shared)})
+        self.assertEqual(
+            self._current_keys(data),
+            {("sim", "vco-supply-pushing", shared), ("sim", "divider", newer)},
+        )
+        self.assertEqual(data.superseded_count, 1)
+
+    def test_supersedes_naming_an_id_absent_from_its_own_experiment_is_a_no_op(self):
+        # records_guard refuses such a pointer at write time, within the
+        # lane's own records/. Were one committed anyway, it names nothing
+        # here -- and must not reach into another experiment that holds the id.
+        elsewhere = "20260814-022011-dcd6160"
+        newer = "20260901-000000-1234567"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_sim(repo_root, "vco", elsewhere, _sim_record(elsewhere))
+            self._write_sim(repo_root, "pdk-smoke", newer, _sim_supersedes(elsewhere, newer))
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+            data = aggregate.build_report([], records, repo_root=repo_root)
+
+        self.assertEqual(superseded, set())
+        self.assertEqual(
+            self._current_keys(data),
+            {("sim", "vco", elsewhere), ("sim", "pdk-smoke", newer)},
+        )
+        self.assertEqual(data.superseded_count, 0)
 
     def test_every_record_named_in_a_supersedes_list_is_excluded(self):
         """Issue #686: a re-qualification that absorbs several records of one
@@ -463,7 +623,11 @@ class SupersessionTests(unittest.TestCase):
             payload = json.loads(aggregate.render_json(data))
 
         self.assertEqual(
-            superseded, {"20260814-022011-dcd6160", "20260815-000000-cafef00"}
+            superseded,
+            {
+                ("sim", "pdk-smoke", "20260814-022011-dcd6160"),
+                ("sim", "pdk-smoke", "20260815-000000-cafef00"),
+            },
         )
         self.assertEqual(data.superseded_count, 2)
         self.assertIn("Current (non-superseded): 1", out)
@@ -486,7 +650,7 @@ class SupersessionTests(unittest.TestCase):
             records = aggregate.discover_evidence(repo_root)
             superseded = aggregate.compute_superseded_ids(repo_root, records)
 
-        self.assertEqual(superseded, {"20260814-022011-dcd6160"})
+        self.assertEqual(superseded, {("sim", "pdk-smoke", "20260814-022011-dcd6160")})
 
     def test_layout_record_not_named_by_latest_pointer_is_excluded(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -509,8 +673,9 @@ class SupersessionTests(unittest.TestCase):
             records = aggregate.discover_evidence(repo_root)
             superseded = aggregate.compute_superseded_ids(repo_root, records)
 
-        self.assertIn("20260814-020940-aa2de71", superseded)
-        self.assertNotIn("20260901-000000-abcdef0", superseded)
+        self.assertIn(("layout", "trivial-cell", "20260814-020940-aa2de71"), superseded)
+        self.assertNotIn(("layout", "trivial-cell", "20260901-000000-abcdef0"), superseded)
+        self.assertEqual(len(superseded), 1)
 
     def test_missing_latest_pointer_leaves_all_layout_records_current(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -525,6 +690,52 @@ class SupersessionTests(unittest.TestCase):
             superseded = aggregate.compute_superseded_ids(repo_root, records)
 
         self.assertEqual(superseded, set())
+
+    def test_latest_pointer_supersedes_only_within_its_own_block(self):
+        # A LATEST pointer in one block must not reach a record of the same id
+        # in another block, whether or not that block has a pointer of its own.
+        shared = "20260814-020940-aa2de71"
+        current = "20260901-000000-abcdef0"
+        for other_latest in (None, shared):
+            with self.subTest(other_block_latest=other_latest):
+                with tempfile.TemporaryDirectory() as tmp:
+                    repo_root = Path(tmp)
+                    self._write_layout(repo_root, "trivial-cell", shared)
+                    self._write_layout(repo_root, "trivial-cell", current, latest=current)
+                    self._write_layout(repo_root, "other-cell", shared, latest=other_latest)
+                    records = aggregate.discover_evidence(repo_root)
+                    superseded = aggregate.compute_superseded_ids(repo_root, records)
+                    data = aggregate.build_report([], records, repo_root=repo_root)
+
+                self.assertEqual(superseded, {("layout", "trivial-cell", shared)})
+                self.assertEqual(
+                    self._current_keys(data),
+                    {("layout", "trivial-cell", current), ("layout", "other-cell", shared)},
+                )
+                self.assertEqual(data.superseded_count, 1)
+
+    def test_sim_slug_and_layout_block_sharing_a_name_do_not_share_supersession(self):
+        # The block alone is not the experiment: the kind is part of the key.
+        shared = "20260814-022011-dcd6160"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_root = Path(tmp)
+            self._write_sim(repo_root, "trivial-cell", shared, _sim_record(shared))
+            self._write_sim(
+                repo_root, "trivial-cell", "20260901-000000-1234567", _sim_supersedes(shared)
+            )
+            self._write_layout(repo_root, "trivial-cell", shared, latest=shared)
+            records = aggregate.discover_evidence(repo_root)
+            superseded = aggregate.compute_superseded_ids(repo_root, records)
+            data = aggregate.build_report([], records, repo_root=repo_root)
+
+        self.assertEqual(superseded, {("sim", "trivial-cell", shared)})
+        self.assertEqual(
+            self._current_keys(data),
+            {
+                ("sim", "trivial-cell", "20260901-000000-1234567"),
+                ("layout", "trivial-cell", shared),
+            },
+        )
 
 
 class BuildReportTests(unittest.TestCase):
@@ -640,6 +851,26 @@ class RealRepoSmokeTest(unittest.TestCase):
         import json
 
         json.loads(aggregate.render_json(data))
+
+    def test_vco_record_superseded_through_a_prose_supersedes_line_is_not_current(self):
+        """Issue #687, symptom 1, over the real tree: the `sim/vco` chain is
+        `20260819-131741-fe0e6df` <- `20260904-163130-f3ae976` (whose
+        `**Supersedes**` line carries prose after the id) <-
+        `20261130-070036-4154748`. `records_guard` resolves that middle line;
+        the rollup used to resolve it to nothing and list its target as
+        current. Records are append-only, so the chain only ever grows."""
+        repo_root = MEASUREMENTS_DIR.parent
+        records = aggregate.discover_evidence(repo_root)
+        superseded = aggregate.compute_superseded_ids(repo_root, records)
+        by_key = {r.key: r for r in records}
+
+        target = ("sim", "vco", "20260819-131741-fe0e6df")
+        via = ("sim", "vco", "20260904-163130-f3ae976")
+        head = ("sim", "vco", "20261130-070036-4154748")
+        self.assertEqual(by_key[via].supersedes, ("20260819-131741-fe0e6df",))
+        self.assertIn(target, superseded)
+        self.assertIn(via, superseded)  # named by the head, a line later
+        self.assertNotIn(head, superseded)
 
 
 class FmaxRollupTests(unittest.TestCase):

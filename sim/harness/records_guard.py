@@ -413,6 +413,9 @@ def _parse_supersedes(line: str, path: Path) -> tuple[str, ...]:
 _SUPERSEDES_TOKEN_RE = re.compile(r"`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})`?(?=$|[\s,])")
 
 
+_RECORD_ID_ANYWHERE_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
+
+
 def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple[str, ...]:
     """The record ids a `**Supersedes**` value names, in the order written and
     without repeats; `()` for a first record.
@@ -423,7 +426,8 @@ def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple
     writes. Whitespace around a token and a trailing comma are tolerated. A
     backticked id may carry prose after its closing backtick (`vco`'s
     widening note); that prose ends the list, so a comma inside it is not a
-    separator. Any other token that is not a record id is refused rather
+    separator -- and it must follow the last id: a record id after prose is
+    refused, not dropped. Any other token that is not a record id is refused rather
     than dropped: dropped, it would leave a re-measured record current in
     the rollup -- the gap issue #686 closes. `where` names the line in that
     refusal."""
@@ -431,7 +435,8 @@ def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple
     if value is None or text.startswith("(none") or re.match(r"none\b", text):
         return ()
     ids: list[str] = []
-    for raw in text.split(","):
+    parts = text.split(",")
+    for n, raw in enumerate(parts):
         token = raw.strip()
         if not token:
             continue
@@ -441,7 +446,15 @@ def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple
         if found.group("id") not in ids:
             ids.append(found.group("id"))
         if token[found.end():]:
-            break  # prose after a backticked id: the list ends here
+            # Prose after an id ends the list -- unless a record id still
+            # follows in the line, which the break would silently drop.
+            tail = token[found.end():] + ",".join(parts[n + 1:])
+            if _RECORD_ID_ANYWHERE_RE.search(tail):
+                raise RecordsGuardError(
+                    f"{where}: {token!r} carries prose but more record ids "
+                    f"follow it; put prose only after the last id: {value!r}"
+                )
+            break
     if not ids:
         raise RecordsGuardError(
             f"{where}: not a record id or a comma-separated list of them: {value!r}"
