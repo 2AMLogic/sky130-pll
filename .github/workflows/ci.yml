@@ -13,8 +13,19 @@ name: CI
 #     of `signoff/item6_preconditions.py` -- which re-derives which of T1 item
 #     6's preconditions are outstanding and fails when the committed
 #     `signoff/item6-preconditions.md` no longer matches the repo) ->
-#     `checks` job below, every
-#     push/PR. Headless, no PDK needed -- true on every host, not just this
+#     `checks` job below on every push to `main`, every pull request and a
+#     manual dispatch. It does not run on the nightly schedule (issue #694: the
+#     schedule exists for `pdk-smoke`, and this job already runs on every
+#     merge). The job runs those commands in two tiers. The four tree-wide
+#     structural checks of `check:base` always run. The heavy steps (`npm run
+#     lint`, `npm run test`, `Install klt` and the signoff tier check below)
+#     are skipped only for a pull request whose every changed path is
+#     housekeeping (WORK_LOG.md, WORK_PLAN.md, work_log/, .loom/, .claude/,
+#     .agents/) -- the decision is scripts/ci-housekeeping-gate.sh's, covered by
+#     scripts/tests/test_ci_housekeeping_gate.sh. The skip is PR-only and fails
+#     closed: every push to `main`, the nightly and a dispatch run the full
+#     job, which stays the check of the merged tree (there is no merge queue).
+#     Headless, no PDK needed -- true on every host, not just this
 #     CI runner: `check:ci` is `check:base` alone, which never resolves or
 #     simulates against a PDK even on a host that has one installed. Its
 #     only `sim/` execution is `test:unit`'s PDK-free `sim/tests` unit
@@ -54,8 +65,10 @@ name: CI
 #   - `signoff/run-signoff.sh --check` (this block's T1 tier verdict, re-rendered
 #     from signoff/block-manifest.json and diffed against the committed
 #     signoff/tier-report.json -- see signoff/README.md) -> `checks` job below,
-#     every push/PR. Needs `klt` from PyPI but no PDK, no KLayout binary and no
-#     layout input, so it stays headless like the rest of that job.
+#     every push to `main` and every pull request, where it is one of the heavy
+#     steps (first bullet; so not the nightly schedule). Needs `klt` from PyPI
+#     but no PDK, no KLayout binary and no layout input, so it stays headless
+#     like the rest of that job.
 #   - Anything under `sim/<experiment>/records/` is evidence captured by a
 #     human/agent run of the harness, not a repeatable CI check -- re-running
 #     it here would mint a new append-only record on every push, which is not
@@ -71,23 +84,77 @@ on:
     - cron: "0 6 * * *"
   workflow_dispatch: {}
 
+# One run at a time per event and ref. A new push to a pull request cancels
+# that PR's superseded run (cancel-in-progress is true for pull_request events
+# only); a push to `main`, the nightly and a manual dispatch are never
+# cancelled. The event name is part of the group on purpose: GitHub replaces a
+# *pending* run in a group whenever a new one is queued there, whatever
+# cancel-in-progress says, so the nightly must not share `main`'s group with
+# push runs (issue #694).
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     name: Repo checks (headless, no PDK)
+    # Not on the nightly schedule (issue #694): the schedule is for `pdk-smoke`,
+    # and this job already runs on every push to `main`, the only test of the
+    # merged tree. pull_request, push and workflow_dispatch keep it.
+    if: github.event_name != 'schedule'
     # GitHub-hosted for every event (2AMLogic/2am#3182): this repo is public,
     # so hosted minutes are free, and the shared self-hosted runner is retired.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits deep, not the default one: the housekeeping gate below
+          # diffs the pull_request merge commit against its first parent, so
+          # the merge commit and both its parents must be present. The push
+          # and dispatch runs diff nothing; two commits cost them nothing.
+          fetch-depth: 2
+
+      - name: Housekeeping-only pull request? (decides whether the heavy steps run)
+        # Prints heavy=true|false (stderr carries the reason). Only a
+        # pull_request whose every changed path is housekeeping prints false;
+        # any other event, a diff that cannot be computed or an empty diff
+        # prints true. Every heavy step below tests `!= 'false'`, so a missing
+        # or malformed output runs them too: the gate fails closed.
+        id: housekeeping
+        run: bash scripts/ci-housekeeping-gate.sh >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: npm run check:ci
-        run: npm run check:ci
+      - name: Tree-wide structural checks (always run; seconds, no PDK)
+        # The second half of `check:base`, verbatim and in its order. These
+        # read the whole tracked tree, not the diff, and a housekeeping-only
+        # change can break them: check_artifact_manifests.py fails if any
+        # tracked blob -- a work_log/ file included -- is byte-identical to
+        # stored evidence, and the xschem check lists every tracked *.sch and
+        # *.sym. So they run on every event and are never gated (issue #694).
+        run: >-
+          ./.loom/scripts/check-xschem-embedded-quotes.sh &&
+          python3 signoff/readme-manifest-consistency.py &&
+          python3 signoff/design-snapshot-consistency.py &&
+          python3 scripts/check_artifact_manifests.py --tree HEAD
+
+      # The heavy steps: the first half of `check:base` (`npm run lint`,
+      # `npm run test`) and the signoff tier check. Together with the
+      # structural step above they are exactly `check:ci` (`check:base` alone,
+      # issue #693) plus the tier check; `check:ci` itself keeps its meaning
+      # for local use.
+      - name: npm run lint
+        if: steps.housekeeping.outputs.heavy != 'false'
+        run: npm run lint
+
+      - name: npm run test
+        if: steps.housekeeping.outputs.heavy != 'false'
+        run: npm run test
 
       - name: Install klt (klayout-tools) for the signoff tier check
+        if: steps.housekeeping.outputs.heavy != 'false'
         # Pinned, for the same reason sim/pdk.json pins the PDK below: an
         # unpinned klt would re-render signoff/tier-report.json differently the
         # day upstream changes the checklist or the report shape, failing a PR
@@ -104,6 +171,7 @@ jobs:
         run: pip install 'klayout-tools==0.8.0' && klt --version
 
       - name: signoff/run-signoff.sh --check (T1 tier verdict vs. the committed report)
+        if: steps.housekeeping.outputs.heavy != 'false'
         # signoff/tier-report.json is this block's T1 verdict of record --
         # machine-rendered by `klt signoff --manifest`, never hand-maintained
         # (see signoff/README.md). Re-rendering it here is what stops it
