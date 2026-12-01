@@ -41,11 +41,16 @@ class MeasureFakeKlt(FakeKlt):
     `environment.remote` echoes the profile the request asked for. `ceiling`
     (a `(max_job_seconds, max_job_seconds_source)` pair) makes the report
     carry a `job_ceiling` assessment the way the real client's does; without
-    it the report carries none."""
+    it the report carries none. `pool` is the worker-pool width the fleet
+    worker reports it ran the deck list on (`environment.max_workers`); `None`
+    leaves the field out, the shape of a report that does not say.
+    `diagnostic` is the fleet's `environment.remote.pool_diagnostic`."""
 
-    def __init__(self, spec, mode=None, ceiling=None):
+    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None):
         super().__init__(spec, mode)
         self.ceiling = ceiling
+        self.pool = pool
+        self.diagnostic = diagnostic
 
     def _dump(self, name):
         return "0 0\n1e-9 1\n"
@@ -56,7 +61,10 @@ class MeasureFakeKlt(FakeKlt):
             req_path = Path(cmd[2])
             profile = (json.loads(req_path.read_text()).get("batch") or {}).get("image_profile")
             report = json.loads(proc.stdout)
-            remote = (report.get("environment") or {}).get("remote")
+            env = report.get("environment") or {}
+            remote = env.get("remote")
+            if self.pool is not None:
+                env["max_workers"] = self.pool
             if remote is not None:
                 if profile is not None:
                     remote["image_profile"] = profile
@@ -64,6 +72,9 @@ class MeasureFakeKlt(FakeKlt):
                     seconds, source = self.ceiling
                     remote["job_ceiling"] = {
                         "max_job_seconds": seconds, "max_job_seconds_source": source}
+                if self.diagnostic is not None:
+                    remote["pool_diagnostic"] = self.diagnostic
+            if remote is not None or self.pool is not None:
                 proc.stdout = json.dumps(report)
         return proc
 
@@ -159,11 +170,11 @@ class CeilingTests(unittest.TestCase):
 
     LONG = "pll-lock-mc-negative-control"
 
-    def stage(self, man, jobs, ceiling=None):
+    def stage(self, man, jobs, ceiling=None, pool=None, diagnostic=None):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             spec = measure_mod.MeasureSpec.from_manifest(man)
-            klt = MeasureFakeKlt(spec, ceiling=ceiling)
+            klt = MeasureFakeKlt(spec, ceiling=ceiling, pool=pool, diagnostic=diagnostic)
             be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=jobs,
                                     manifest=man, log=lambda *_: None)
             be.klt, be.runner, be._environ = "klt", klt, {
@@ -174,12 +185,81 @@ class CeilingTests(unittest.TestCase):
         return req, be
 
     def test_jobs_is_the_fleet_worker_pool_width(self):
-        req, be = self.stage(manifest("pll-lock"), jobs=6)
+        req, be = self.stage(manifest("pll-lock"), jobs=6, pool=6)
         self.assertEqual(req["options"]["max_workers"], 6)
         self.assertEqual(be.max_workers, 6)
-        self.assertEqual(be.provenance()["job"]["max_workers"], 6)
-        self.assertEqual(be.provenance()["job"]["longest_deck_s"], 12.5)
-        self.assertIn("6 deck(s) at a time", K.execution_note(be.provenance()))
+        job = be.provenance()["job"]
+        self.assertEqual(job["max_workers"], 6)
+        self.assertEqual(job["observed_max_workers"], 6)
+        self.assertIsNone(job["pool_diagnostic"])
+        self.assertEqual(job["longest_deck_s"], 12.5)
+        note = K.execution_note(be.provenance())
+        self.assertIn("6 deck(s) at a time", note)
+        self.assertNotIn("requested", note)
+        self.assertNotIn("pool diagnostic", note)
+
+    MISMATCH = {"code": "batch_max_workers_mismatch",
+                "message": "options.max_workers asked for 8 workers but the fleet worker ran "
+                           "the deck list on a pool of 2 (environment.max_workers)"}
+
+    def test_reported_pool_width_reaches_the_provenance_and_the_note(self):
+        # #674: the fleet ran the job on 2 workers against a request for 8.
+        # The record must say what ran, not restate the request as fact.
+        req, be = self.stage(manifest("pll-lock"), jobs=8, pool=2)
+        self.assertEqual(req["options"]["max_workers"], 8)
+        job = be.provenance()["job"]
+        self.assertEqual((job["max_workers"], job["observed_max_workers"]), (8, 2))
+        note = K.execution_note(be.provenance())
+        self.assertIn("8 deck(s) requested at a time but the fleet ran 2 at a time", note)
+        self.assertNotIn("8 deck(s) at a time", note)
+
+    def test_absent_reported_pool_width_is_said_not_reported_never_the_request(self):
+        # A report with no `environment.max_workers` says nothing about what
+        # ran; the note must not fall back to the request as the fact.
+        _, be = self.stage(manifest("pll-lock"), jobs=8)
+        job = be.provenance()["job"]
+        self.assertEqual(job["max_workers"], 8)
+        self.assertIsNone(job["observed_max_workers"])
+        note = K.execution_note(be.provenance())
+        self.assertIn("8 deck(s) requested at a time; the pool width the fleet ran was "
+                      "not reported", note)
+        self.assertNotIn("8 deck(s) at a time", note)
+
+    def test_malformed_reported_pool_width_counts_as_not_reported(self):
+        for bad in ("2", 2.0, 0, -1, True):
+            with self.subTest(bad=bad):
+                _, be = self.stage(manifest("pll-lock"), jobs=8, pool=bad)
+                job = be.provenance()["job"]
+                self.assertEqual(job["max_workers"], 8)
+                self.assertIsNone(job["observed_max_workers"])
+                self.assertIn("the pool width the fleet ran was not reported",
+                              K.execution_note(be.provenance()))
+
+    def test_pool_diagnostic_reaches_the_provenance_and_the_note(self):
+        _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2, diagnostic=self.MISMATCH)
+        self.assertEqual(be.provenance()["job"]["pool_diagnostic"], self.MISMATCH)
+        note = K.execution_note(be.provenance())
+        self.assertIn("8 deck(s) requested at a time but the fleet ran 2 at a time", note)
+        self.assertIn("fleet pool diagnostic `batch_max_workers_mismatch`: " + self.MISMATCH["message"],
+                      note)
+
+    def test_pool_diagnostic_is_rendered_even_when_the_width_matches(self):
+        _, be = self.stage(manifest("pll-lock"), jobs=2, pool=2, diagnostic=self.MISMATCH)
+        note = K.execution_note(be.provenance())
+        self.assertIn("2 deck(s) at a time; fleet pool diagnostic `batch_max_workers_mismatch`",
+                      note)
+
+    def test_no_pool_diagnostic_renders_nothing_extra(self):
+        _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2)
+        self.assertIsNone(be.provenance()["job"]["pool_diagnostic"])
+        self.assertNotIn("pool diagnostic", K.execution_note(be.provenance()))
+
+    def test_malformed_pool_diagnostic_is_dropped(self):
+        for bad in ("mismatch", ["mismatch"], 3):
+            with self.subTest(bad=bad):
+                _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2, diagnostic=bad)
+                self.assertIsNone(be.provenance()["job"]["pool_diagnostic"])
+                self.assertNotIn("pool diagnostic", K.execution_note(be.provenance()))
 
     def test_default_profile_is_the_fleet_sim_ceiling(self):
         req, be = self.stage(manifest("pll-lock"), jobs=2)
@@ -290,6 +370,35 @@ class ExecutionNoteCeilingTests(unittest.TestCase):
             K.execution_note(prov("simlonger"))
         for profile in executor_mod.BATCH_IMAGE_PROFILES:
             K.execution_note(prov(profile))  # every known name resolves
+
+
+class ExecutionNotePoolDiagnosticTests(unittest.TestCase):
+    """The fleet's `pool_diagnostic` in the record's Execution bullet (issue
+    #674): rendered for whatever of `code`/`message` it carries, rendered not
+    at all when it carries neither."""
+
+    def test_code_and_message(self):
+        note = K.execution_note(prov(max_workers=8, observed_max_workers=2, pool_diagnostic={
+            "code": "batch_max_workers_mismatch", "message": "asked for 8, ran 2"}))
+        self.assertIn("fleet pool diagnostic `batch_max_workers_mismatch`: asked for 8, ran 2", note)
+
+    def test_code_only(self):
+        note = K.execution_note(prov(max_workers=8, observed_max_workers=2,
+                                     pool_diagnostic={"code": "x", "message": None}))
+        self.assertIn("fleet pool diagnostic `x`", note)
+        self.assertNotIn("fleet pool diagnostic `x`:", note)
+
+    def test_message_only(self):
+        note = K.execution_note(prov(max_workers=8, observed_max_workers=2,
+                                     pool_diagnostic={"code": None, "message": "ran 2"}))
+        self.assertIn("fleet pool diagnostic: ran 2", note)
+
+    def test_neither_renders_nothing(self):
+        for diag in (None, {}, {"code": None, "message": None}):
+            with self.subTest(diag=diag):
+                note = K.execution_note(prov(max_workers=8, observed_max_workers=2,
+                                             pool_diagnostic=diag))
+                self.assertNotIn("pool diagnostic", note)
 
 
 LOCAL_PDK = str(PDK.pdk_root)

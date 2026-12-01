@@ -272,6 +272,11 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             "ceiling_s": ceiling_s,
             "ceiling_source": ceiling_source,
             "max_workers": self.max_workers,
+            # The pool width the fleet reports the deck list ran on
+            # (`environment.max_workers`), `None` when the report does not
+            # say: the request's width is not evidence of what ran (issue #674).
+            "observed_max_workers": _pool_width(env.get("max_workers")),
+            "pool_diagnostic": _pool_diagnostic(remote.get("pool_diagnostic")),
             "longest_deck_s": max(durations) if durations else None,
             "runner_klt_version": remote.get("runner_klt_version"),
             "client_klt_version": remote.get("client_klt_version") or version,
@@ -426,15 +431,56 @@ def _ceiling_number(value):
     return value
 
 
+def _pool_width(value):
+    """The worker-pool width the fleet reports the deck list ran on
+    (`environment.max_workers`), or `None` when the report does not carry a
+    positive integer there. The request's own width is never substituted: a
+    record states what ran, and only the fleet's report says."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
+def _pool_diagnostic(value):
+    """The fleet's `environment.remote.pool_diagnostic` (`code` and `message`),
+    `None` when the report carries none."""
+    if not isinstance(value, dict):
+        return None
+    return {"code": value.get("code"), "message": value.get("message")}
+
+
 def _seconds(value) -> str:
     f = float(value)
     return str(int(f)) if f.is_integer() else f"{f:g}"
 
 
+def _pool_note(job: dict) -> str:
+    """The concurrency clause: the pool width the fleet reports the job ran
+    on, against the one requested. A report that does not say is stated as
+    not reported -- never the request restated as the fact (issue #674) --
+    and the fleet's own `pool_diagnostic`, when it carried one, is quoted."""
+    requested = job.get("max_workers")
+    observed = job.get("observed_max_workers")
+    if observed is None:
+        note = (f"{requested} deck(s) requested at a time; the pool width the fleet ran "
+                "was not reported")
+    elif observed == requested:
+        note = f"{observed} deck(s) at a time"
+    else:
+        note = (f"{requested} deck(s) requested at a time but the fleet ran {observed} "
+                "at a time")
+    diag = job.get("pool_diagnostic") or {}
+    code, message = diag.get("code"), diag.get("message")
+    if code or message:
+        label = f"fleet pool diagnostic `{code}`" if code else "fleet pool diagnostic"
+        note += f"; {label}" + (f": {message}" if message else "")
+    return note
+
+
 def execution_note(prov: dict) -> str:
     job = prov.get("job") or {}
     profile = job.get("image_profile") or "sim"
-    pool = job.get("max_workers")
+    concurrency = _pool_note(job)
     longest = job.get("longest_deck_s")
     reported = _ceiling_number(job.get("ceiling_s"))
     if reported is not None:
@@ -454,7 +500,7 @@ def execution_note(prov: dict) -> str:
         f"contract), {job.get('unit_count', '?')} deck(s) in one job, job_id: "
         f"`{job.get('job_id')}`, instance_type: `{job.get('instance_type')}`, "
         f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` ({ceiling}), "
-        f"{pool} deck(s) at a time, "
+        f"{concurrency}, "
         + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
         + f"ngspice {job.get('engine_version')}, "
         f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
