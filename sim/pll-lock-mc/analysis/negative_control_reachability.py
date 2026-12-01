@@ -16,10 +16,11 @@ changes with it:
   * over the superseded record `20260924-222341-a9375a5` (no measurable draw
     met row 9: empirical yield 0 %, interval [0, 0.7076]) the answer was **no**
     -- the rule needs a control below a nominal that is already at the floor;
-  * over the current record `20260925-224917-3a2dd6e` (5 of 5 draws meet row 9:
-    empirical yield 100 %, interval [0.478176, 1]) it is **yes**: an
-    all-failing control of at least `min_control(5, 5)` = 6 draws separates
-    from it, which is the size `sim/pll-lock-mc-negative-control` draws.
+  * over `sim/pll-lock-mc` record `20260925-224917-3a2dd6e`, which supersedes
+    it (5 of 5 draws meet row 9: empirical yield 100 %, interval
+    [0.478176, 1]) it is **yes**: an all-failing control of at least
+    `min_control(5, 5)` = 6 draws separates from it, which is the size
+    `sim/pll-lock-mc-negative-control` draws.
 
 ## The rule
 

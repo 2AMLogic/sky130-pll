@@ -11,9 +11,9 @@ v {xschem version=3.4.7 file_version=1.2
 * sim/pll-lock-mc/records/20260924-222341-a9375a5.md's measured 1.584% /
 * 1.851% / 3.073% RMS figures against ratified row 9's 1.0% bound can be read
 * against a measured floor instead of an unquantified one, and (issue #636)
-* so that the current record 20260925-224917-3a2dd6e's 0.554-0.717% figures
-* can be read against a floor measured at THEIR OWN 20 ps grid rather than at
-* the 200 ps one.
+* so that sim/pll-lock-mc record 20260925-224917-3a2dd6e's 0.554-0.717%
+* figures can be read against a floor measured at THEIR OWN 20 ps grid
+* rather than at the 200 ps one.
 *
 * Why there is no sky130 device here at all: a control has to isolate the
 * thing under test. The thing under test is the harness's own
@@ -49,8 +49,8 @@ v {xschem version=3.4.7 file_version=1.2
 *
 * Committed state: variant A1s20 -- the 20 ps grid family (issue #636):
 * PER = 3.9952 ns (the 250.3 MHz post-lock output frequency trials 1, 4 and 5
-* of the current Monte Carlo record measure), TR = TF = 2 ps (one tenth of
-* the 20 ps dump grid, i.e. an edge the grid cannot resolve), under
+* of the sim/pll-lock-mc Monte Carlo record measure), TR = TF = 2 ps (one
+* tenth of the 20 ps dump grid, i.e. an edge the grid cannot resolve), under
 * `tran 20p 50u 0 200p` and `.options reltol=1e-4` -- the analysis cards of
 * sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md itself.
 *
