@@ -191,12 +191,12 @@ measurements (issue #202):
    DESIGN.md` measures `divider_intN` clean through 800 MHz and dead at
    950 MHz. Because this ring's tuning slope is so steep, the `VCTRL`
    interval between the 250 MHz lock point and the 800 MHz cliff is as
-   narrow as **0.201 V** (`ff`/−40 °C/1.98 V; 0.222 V on the predecessor's
-   six-point sweep) — about 5.9 µs of cold-start
-   ramp for the loop to capture in before its feedback path dies
-   irrecoverably. A gentler tuning slope widens that window directly. The
-   per-corner table is in `design/top/DESIGN.md`'s "What a cold-start
-   settling-time fix would actually have to target (#98)" section.
+   narrow as **0.201 V** at `ff`/−40 °C/1.98 V in the ten-`VCTRL` record,
+   `sim/vco/records/20261130-070036-4154748.md` (0.222 V on its six-point
+   predecessor). At that corner the loop has about 5.9 µs of cold-start
+   ramp to capture before it loses feedback. A gentler tuning slope widens
+   that window directly. See the per-corner table in `design/top/DESIGN.md`,
+   "What a cold-start settling-time fix would actually have to target (#98)".
 3. **Row 9's control-node ripple budget (added under issue #202).** Period
    jitter converts a `VCTRL` disturbance into a fractional-frequency one
    through this block's local tuning slope, so row 9's 1.0 % bound is also a
