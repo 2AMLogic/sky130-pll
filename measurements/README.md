@@ -161,7 +161,14 @@ already defines it, rather than inventing a third convention:
 
 - **`sim/` records**: a record is superseded if some other record in the
   same experiment names it in that other record's own `**Supersedes**`
-  field (`sim/README.md`'s "Status / supersession language").
+  field (`sim/README.md`'s "Status / supersession language"). The field is
+  read the way the sim tree's own guard reads it
+  (`sim/harness/records_guard.py`): the first record id on the line, wherever
+  it sits -- a bare id, or a backticked id followed by prose. The id is then
+  matched within the superseding record's own `sim/<slug>/records/` only.
+  Record ids are `<date>-<time>-<commit7>` minted per campaign at one-second
+  resolution, so two experiments can carry the same id, and only the
+  experiment makes it unique.
 - **`layout/` records**: a record is superseded if it is not the one named
   by its block's `reports/LATEST` pointer file (`layout/README.md`'s
   directory-layout convention). A block with no `LATEST` file is treated as
