@@ -11,8 +11,10 @@
 #      the always-run manifest check still fails on it;
 #   3. the workflow: every heavy step of `checks` carries the gate, the
 #      structural step does not, `checks` is off the nightly schedule,
-#      concurrency cancels only pull_request runs, and there is no
-#      trigger-level paths filter.
+#      concurrency cancels only pull_request runs, its comment records that a
+#      pending `main` push run superseded by a newer push is an accepted
+#      no-verdict `cancelled` (#715), and there is no trigger-level paths
+#      filter.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gate="$here/../ci-housekeeping-gate.sh"
@@ -256,6 +258,21 @@ grep -E '^  cancel-in-progress: ' "$workflow" > "$T/cancel"
 [ "$(wc -l < "$T/cancel")" -eq 1 ] \
   && [ "$(cat "$T/cancel")" = "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" ]
 expect "ci.yml: cancel-in-progress is true only for pull_request events" $?
+
+# The cost of `main` sharing one group is recorded on the block itself
+# (issue #715): GitHub replaces a *pending* run when a newer one is queued in
+# the group, so a burst of merges leaves intermediate `main` commits with a
+# `cancelled` (job-less, no verdict) run. The comment must say that this is
+# accepted, cite ci-principles rule 2 for the trade-off and rule 6 for
+# `cancelled` never reading as a pass, and tell the job-less case apart from
+# a run cancelled after it started.
+grep -qF 'a pending `main` push run is not protected' "$workflow" \
+  && grep -qF 'accepted here (issue #715)' "$workflow" \
+  && grep -qF 'ci-principles.md' "$workflow" \
+  && grep -qF 'rule 2 endorses' "$workflow" \
+  && grep -qF 'read as a pass (rule 6)' "$workflow" \
+  && grep -qF 'cancelled after it started (it has jobs)' "$workflow"
+expect "ci.yml: the concurrency comment accepts superseded pending main push runs (ci-principles rules 2 and 6)" $?
 
 # No trigger-level paths filter: a skipped job would never report the required
 # check, which stalls the merge.
