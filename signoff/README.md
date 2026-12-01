@@ -24,6 +24,7 @@ reason this directory exists before the evidence does rather than after.
 | `evidence/characterization-report.json` | The `"kind": "generic"` envelope item 8 cites over `measurements/report.md`, with that report's SHA-256 pinned. Hand-edited, like the manifest; its `summary` states what the citation does **not** assert (see "Item 8" below). |
 | `tier-report.json` | `klt signoff --manifest … --format json` output. **Generated — do not edit.** Re-render with `bash signoff/run-signoff.sh`. |
 | `run-signoff.sh` | Renders the report (`bash signoff/run-signoff.sh`) or verifies the committed one (`--check`, which is what CI runs), after three guards `klt signoff` does not apply itself (see "Three guards this repo adds"). |
+| `manifest_guards.py` | The body of those three guards, which `run-signoff.sh` invokes before `klt signoff --manifest`; the header comment of `run-signoff.sh` says what each checks and why. A stdlib-only module (not a heredoc) so `npm run test:compile` byte-compiles it, `signoff/tests/` drives it in-process, and `readme-manifest-consistency.py` shares its manifest-evidence and generic-envelope path parsing. Needs no `klt`. |
 | `readme-manifest-consistency.py` | Checks this README and `docs/t1-gap.md` against the manifest and the rendered report: item 3's record IDs, every "N of M T1 rows met" phrase, the block kind, that item 8's envelope summary names every row its report records as FAIL or without evidence, and that this README restates no full 64-hex `sha256:` pin literal — the manifest and the cited envelopes are the authoritative holders of pin values, and hand-restated copies have gone stale on re-pin (see "Item 3"/"Item 8"). Needs no `klt`; runs in `npm run check:ci`. |
 | `item6_preconditions.py` | Re-derives, from the repo's own artifacts, which of T1 item 6's preconditions are still outstanding — the facts case **4b** below used to carry only in prose. Needs no `klt`, no PDK and no network; `--check` runs in `npm run check:ci`. |
 | `item6-preconditions.md` | That derivation. **Generated — do not edit.** Re-render with `python3 signoff/item6_preconditions.py --write`. Row 3 also states whether the control's `detected` verdict is *reachable* over the cited campaign at all, and rows 3 and 5 both name what it would cost to satisfy them together — see `sim/pll-lock-mc/analysis/negative-control/reachability.md`, which measures and derives both. |
@@ -637,7 +638,8 @@ production data, none of which this repo has a mechanism to check.
 
 ## Three guards this repo adds
 
-`run-signoff.sh` runs three checks before rendering. The first two exist
+`run-signoff.sh` runs three checks before rendering (their body is
+`manifest_guards.py`). The first two exist
 because the grader's freshness model leaves two doors open that matter for an
 append-only evidence repo; the third because, even at `klt` 0.7.0, the grader renders a `klt yield`
 citation with no declared negative control (or a malformed `sample_size`) `met`. All three are demonstrated below.
@@ -676,7 +678,10 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    re-hashes it from the repo root. (`source` is informational only; `klt`
    never reads it, and neither does the guard.) Every way that could go
    unchecked fails instead of warning. These cases all fail: no
-   `provenance.input.path`, an absolute or `..` path, a missing file, or an
+   `provenance.input.path`, a path that is not a canonical repo-relative file
+   path (absolute, `..`, backslash, or a `.`-prefixed, empty or trailing
+   segment -- `.` itself included, which names the repo root, not a file), a
+   missing file, or an
    envelope whose own `provenance.input.content_hash` disagrees with the
    manifest's pin (negative control 9 below). For item 8 this part of the
    guard became redundant with the grader once the pin moved past
@@ -715,8 +720,8 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    `sample_size: null`. Nothing else about the report is judged: a *failing*
    campaign is still citable, and should be. The guard's retirement condition
    is now narrower too: it retires when the grader renders an undeclared control
-   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and a
-   stub in `signoff/tests/test_yield_citation_guard.py`.
+   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and,
+   in-process, in `signoff/tests/test_yield_citation_guard.py`.
 
 ## Negative controls
 
@@ -732,8 +737,7 @@ demonstrated by `signoff/tests/test_item6_preconditions.py` on every CI run
 rather than once by hand, because unlike the others it needs no `klt`), and
 the ninth when item 8 was cited (issue #224 — against the real committed
 `measurements/report.md`, then restored; its guard-side cases also run on
-every CI run in `signoff/tests/test_generic_envelope_guard.py` against a stub
-`klt`):
+every CI run in `signoff/tests/test_generic_envelope_guard.py`, in-process):
 
 | Injected fault | Result |
 | --- | --- |

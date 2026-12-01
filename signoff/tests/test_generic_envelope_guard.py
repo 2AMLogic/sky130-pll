@@ -1,27 +1,23 @@
 #!/usr/bin/env python3
 """
-Unit tests for run-signoff.sh guard 1's `"kind": "generic"` branch (T1 item 8,
-issue #224).
+Unit tests for guard 1's `"kind": "generic"` branch (T1 item 8, issue #224),
+the body of which is `signoff/manifest_guards.py`.
 
 `klt signoff` never re-hashes a generic envelope's input, so guard 1 is the
 only thing that ties item 8's citation to the live bytes of the report it
-names. These tests run the real `run-signoff.sh` against a scratch repository
-with a stub `klt` on PATH, so they need no `klt` install and run in
-`npm run test`. The stub answers `--version` with the pinned version and
-`signoff` by echoing the committed `tier-report.json`, so `--check` passes
-exactly when every guard passes, and a guard failure is the only way to get
-a non-zero exit.
+names. These tests drive `manifest_guards.main` in-process against a scratch
+repository, so they need no `klt` install, no shell and no subprocess, and
+run in `npm run test`. The scratch manifest cites item 8 alone, so a guard
+failure is the only way to get a non-zero return.
 
-The last test checks the real repository: the committed envelope, the
+The last tests check the real repository: the committed envelope, the
 manifest's pin and the live `measurements/report.md` must all agree.
 """
 
+import contextlib
+import io
 import json
-import os
 import pathlib
-import shutil
-import stat
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,15 +27,9 @@ REPO_ROOT = SIGNOFF_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.test_support import sha256_tag  # noqa: E402
+from scripts.test_support import load_module, sha256_tag  # noqa: E402
 
-STUB_KLT = """#!/usr/bin/env bash
-case "${1-}" in
-  --version) echo "klt 0.8.0" ;;
-  signoff) cat signoff/tier-report.json; exit 3 ;;
-  *) echo "stub klt: unexpected arguments: $*" >&2; exit 64 ;;
-esac
-"""
+guards = load_module("manifest_guards", SIGNOFF_DIR / "manifest_guards.py")
 
 
 class GenericEnvelopeGuardTests(unittest.TestCase):
@@ -48,12 +38,6 @@ class GenericEnvelopeGuardTests(unittest.TestCase):
         self.root = pathlib.Path(self.temp_dir.name)
         (self.root / "signoff" / "evidence").mkdir(parents=True)
         (self.root / "measurements").mkdir()
-        (self.root / "bin").mkdir()
-        shutil.copy2(SIGNOFF_DIR / "run-signoff.sh", self.root / "signoff" / "run-signoff.sh")
-        (self.root / "signoff" / "tier-report.json").write_text('{"stub": true}\n')
-        stub = self.root / "bin" / "klt"
-        stub.write_text(STUB_KLT)
-        stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
 
         self.report = self.root / "measurements" / "report.md"
         self.report.write_text("# PLL characterization report\n\n| Row | ... |\n")
@@ -93,20 +77,15 @@ class GenericEnvelopeGuardTests(unittest.TestCase):
         (self.root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest))
 
     def _check(self):
-        env = dict(os.environ)
-        env["PATH"] = f"{self.root / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-        result = subprocess.run(
-            ["bash", str(self.root / "signoff" / "run-signoff.sh"), "--check"],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        return result.returncode, result.stderr
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = guards.main(["--repo-root", str(self.root)])
+        return code, stderr.getvalue()
 
     def test_matching_pin_passes(self):
         code, stderr = self._check()
         self.assertEqual(code, 0, stderr)
-        self.assertIn("is current", stderr)
+        self.assertEqual(stderr, "")
 
     def test_one_byte_appended_fails(self):
         with self.report.open("ab") as handle:
@@ -168,6 +147,16 @@ class GenericEnvelopeGuardTests(unittest.TestCase):
         code, stderr = self._check()
         self.assertEqual(code, 1, stderr)
         self.assertIn("not a repo-relative path", stderr)
+
+    def test_dot_path_is_refused_as_non_canonical(self):
+        # `.` names the repo root, not a file. `pathlib` folds it away, so
+        # the older parser accepted it and then reported ". is missing".
+        self.envelope["provenance"]["input"]["path"] = "."
+        self._write()
+        code, stderr = self._check()
+        self.assertEqual(code, 1, stderr)
+        self.assertIn("names provenance.input.path '.', which is not a repo-relative path", stderr)
+        self.assertNotIn("is missing", stderr)
 
     def test_envelope_claim_disagreeing_with_pin_fails(self):
         self.envelope["provenance"]["input"]["content_hash"] = "sha256:" + "0" * 64
