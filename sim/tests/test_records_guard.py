@@ -721,8 +721,10 @@ class RealRecordsReplayTestCase(unittest.TestCase):
         return [r.collision_key for r in self._records(slug)]
 
     def test_divider_n64_records_are_pairwise_distinct(self):
+        # 7 per-row c6d73a3 subset records + 5 f6eeac7 re-qualification row
+        # records (#297), each superseding one of the first set.
         keys = self._family("divider-n64")
-        self.assertEqual(len(keys), 7)
+        self.assertEqual(len(keys), 12)
         self.assertEqual(len(set(keys)), len(keys))
 
     def test_jitter_calibration_records_are_pairwise_distinct(self):
@@ -734,9 +736,12 @@ class RealRecordsReplayTestCase(unittest.TestCase):
         """The #503 review's first collision: three same-claim records
         differing in neither matrix block nor netlist digest -- only in the
         injected `.options` card and `tran` card -- must key apart via the
-        analysis identity recovered from their own rendered text."""
+        analysis identity recovered from their own rendered text. Doubled by
+        the f6eeac7 re-qualification (#297): each variant's new record
+        carries the same claim and analysis identity as the one it
+        supersedes and keys apart on its own netlist digest."""
         keys = self._family("integrator-floor")
-        self.assertEqual(len(keys), 3)
+        self.assertEqual(len(keys), 6)
         self.assertEqual(len(set(keys)), len(keys))
 
     def test_vco_2x_duty_grid_rounds_are_pairwise_distinct(self):

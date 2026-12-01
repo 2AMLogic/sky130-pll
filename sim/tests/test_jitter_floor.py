@@ -321,6 +321,13 @@ class CommittedEvidenceTests(unittest.TestCase):
         self.assertIn("dumped on a **20 ps** grid", text)
         self.assertIn("3 at 20 ps, 5 at 200 ps", text)
         self.assertIn("variant `G`) -- the integrator's own share of the floor, **0.005%**", text)
+        # ... read from variant G's current record, the f6eeac7 re-qualification
+        # (#297) whose figure is identical to the c6d73a3 record it supersedes.
+        self.assertIn(
+            "- Integrator: `sim/integrator-floor/records/20261130-234634-f29e232.md` (variant `G`)",
+            text,
+        )
+        self.assertNotIn("20260925-203420-d8b1ab7", text)
         self.assertIn("0.216% (8.6 ps, A1s20)", text)
         self.assertIn("All 5 locked draws are inside ratified row 9's 1.0 % bound", text)
         self.assertNotIn("the recorded miss is the circuit's", text)
@@ -341,7 +348,16 @@ class CommittedEvidenceTests(unittest.TestCase):
         self.assertIn("dumped on a **200 ps** grid", text)
         self.assertIn("| A1 | `20260925-022153-30889a3`", text)
         self.assertNotIn("A1s20", text.split("## The regime")[0])
-        self.assertIn("(variant `D`) -- the integrator's own share of the floor, **1.543%**", text)
+        # The integrator variant is selected at the record's own settings and
+        # read from its *current* record: variant D was re-qualified under
+        # open_pdks f6eeac7 (#297, record 20261130-223732-d48efad, 1.413%),
+        # which supersedes the 1.543% record this restatement used to read.
+        self.assertIn(
+            "- Integrator: `sim/integrator-floor/records/20261130-223732-d48efad.md` (variant `D`)",
+            text,
+        )
+        self.assertIn("(variant `D`) -- the integrator's own share of the floor, **1.413%**", text)
+        self.assertNotIn("20260925-201301-d8b1ab7", text)
         # The bracket and settlement sections are written from this record's own
         # numbers (trial 5, J family, a bracket with no non-separable end), never
         # from another record's trial-2 shape.
@@ -911,12 +927,20 @@ class IntegratorSelectionTests(unittest.TestCase):
             (experiment / "corners" / record_id / "tt_125c_1.80v.spice").write_text(netlist)
         return experiment
 
-    def _record(self, experiment: Path, record_id: str, variant: str, pct: float) -> None:
+    def _record(
+        self, experiment: Path, record_id: str, variant: str, pct: float, *, supersedes=None
+    ) -> None:
         text = FLOOR_RECORD_TEMPLATE.format(
             record_id=record_id,
             variant_line=f"THIS RECORD'S VARIANT: {variant} -- synthetic.",
             pct=pct,
         )
+        if supersedes is not None:
+            text = text.replace(
+                f"- **Record ID**: {record_id}\n",
+                f"- **Record ID**: {record_id}\n- **Supersedes**: {supersedes}\n",
+                1,
+            )
         (experiment / "records").mkdir(parents=True, exist_ok=True)
         (experiment / "records" / f"{record_id}.md").write_text(text)
 
@@ -939,6 +963,73 @@ class IntegratorSelectionTests(unittest.TestCase):
             self.assertEqual((d["variant"], d["floor_frac"]), ("D", 1.543e-2))
             t = jitter_floor.select_integrator_record(experiment, 200e-12, 1e-4)
             self.assertEqual(t["variant"], "T")
+
+    def test_a_superseded_record_at_the_settings_is_set_aside(self):
+        # A variant re-qualified at the same settings (#297) leaves the record
+        # it supersedes beside it; standing is derived from `Supersedes`, so
+        # the current one is selected and the superseded one is never read --
+        # in either direction of file order.
+        for older, newer in (
+            ("20260101-000000-abcdef0", "20260101-000009-abcdef0"),
+            ("20260101-000009-abcdef0", "20260101-000000-abcdef0"),
+        ):
+            with self.subTest(newer=newer), tempfile.TemporaryDirectory() as tmp:
+                experiment = self._experiment(
+                    tmp,
+                    [
+                        (older, "1e-4", "tran 20p 10u 0 200p"),
+                        (newer, "1e-4", "tran 20p 10u 0 200p"),
+                    ],
+                )
+                self._record(experiment, older, "G", 0.005)
+                self._record(experiment, newer, "G", 0.006, supersedes=older)
+                g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+                self.assertEqual(g["record_id"], newer)
+                self.assertEqual(g["floor_frac"], 0.006e-2)
+
+    def test_setting_one_aside_does_not_hide_a_second_current_one(self):
+        # Three records at the settings, one of them superseded: two current
+        # ones remain, and the refusal still counts those -- the set-aside
+        # never turns a genuinely ambiguous pair into a selection.
+        with tempfile.TemporaryDirectory() as tmp:
+            experiment = self._experiment(
+                tmp,
+                [
+                    ("20260101-000000-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
+                    ("20260101-000001-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
+                    ("20260101-000002-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
+                ],
+            )
+            self._record(experiment, "20260101-000000-abcdef0", "G", 0.005)
+            self._record(experiment, "20260101-000001-abcdef0", "G2", 0.006)
+            self._record(
+                experiment, "20260101-000002-abcdef0", "G3", 0.007, supersedes="20260101-000000-abcdef0"
+            )
+            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertIn("holds 2 record(s)", str(ctx.exception))
+            self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
+            self.assertIn("exactly one current record", str(ctx.exception))
+
+    def test_a_superseded_record_is_still_set_aside_when_the_count_is_wrong(self):
+        # The none-at-these-settings refusal counts current records too, and
+        # names how many superseded ones it set aside.
+        with tempfile.TemporaryDirectory() as tmp:
+            experiment = self._experiment(
+                tmp,
+                [
+                    ("20260101-000000-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
+                    ("20260101-000001-abcdef0", None, "tran 200p 10u"),
+                ],
+            )
+            self._record(experiment, "20260101-000000-abcdef0", "G", 0.005)
+            self._record(
+                experiment, "20260101-000001-abcdef0", "D", 1.543, supersedes="20260101-000000-abcdef0"
+            )
+            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+            self.assertIn("holds 0 record(s) at a 20 ps dump grid", str(ctx.exception))
+            self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
 
     def test_no_variant_at_the_settings_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
