@@ -11,6 +11,22 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #733**: refactor: share superseded_ids in analysis_common for both floor analyses
+- **PR #725**: test: assert lockdet-timing index manifests carry sim/pdk.json's open_pdks pin
+- **PR #723**: docs: record accepted superseding of pending main push CI runs
+- **PR #722**: test: assert no gated CI check reads a housekeeping path
+- **PR #717**: sim: regenerate lockdet-timing index manifests under the f6eeac7 pin
+- **PR #714**: refactor: dedupe lockdet-timing generator helpers into harness/locktiming
+- **Issue #727** (closed): Share superseded_ids in sim/analysis_common.py; remove duplicate loop from jitter_floor.py and bracket_floor.py
+- **Issue #726** (closed): lockdet-timing pin guard passes vacuously if a live index loses its pdk_pin key
+- **Issue #721** (closed): CI: record the pull_request concurrency cancel on the first PR that receives a second push (#699 follow-up)
+- **Issue #719** (closed): No automated guard that the lockdet-timing generators are a no-op (index pdk_pin can go stale again)
+- **Issue #716** (closed): CI: guard the housekeeping gate's soundness invariant (no gated heavy check may read a housekeeping path)
+- **Issue #715** (closed): CI: a merge burst can leave an intermediate main commit with no CI verdict (concurrency group added in #700)
+- **Issue #713** (closed): lockdet-timing index manifests carry a stale pdk_pin after the f6eeac7 re-pin
+- **Issue #710** (closed): Dedupe shared helpers between gen_watchdog.py and gen_phase_windows.py
+- **Issue #699** (closed): CI: measure one housekeeping-only PR's checks duration with the #694 gate live
+- **Issue #694** (closed): CI small items: lint 889 JSON files in one process, PR concurrency, housekeeping-only skips, nightly re-runs checks
 - **PR #700**: ci: lint JSON in one process, cancel superseded PR runs, skip heavy checks on housekeeping-only PRs, drop the nightly checks run
 - **PR #712**: docs: drop stale check:ci claim from _corners_dir docstring
 - **Issue #709** (closed): sim/harness/cli.py:106 docstring names `check:ci` as a --no-write invoker, which it is not
