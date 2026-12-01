@@ -63,6 +63,7 @@ if str(_SIM_DIR) not in sys.path:
     sys.path.insert(0, str(_SIM_DIR))
 
 from analysis_common import (  # noqa: E402
+    ANALYSIS_IDENTITY_RE,
     AnalysisError,
     REPO_ROOT,
     emit_document,
@@ -72,6 +73,7 @@ from analysis_common import (  # noqa: E402
     parse_floor_records,
     repo_rel as _repo_rel,
     spice_literal,
+    stated_cards,
     supersedes_value,
     tran_card,
 )
@@ -95,12 +97,6 @@ OUTPUT = Path(__file__).resolve().parent / "bracket.md"
 _TRANSITION_DETAIL_RE = re.compile(
     r"transition time: rise (?P<rise>[\d.]+) ps \(n=(?P<n_rise>\d+)\), "
     r"fall (?P<fall>[\d.]+) ps \(n=(?P<n_fall>\d+)\)"
-)
-#: A record's own statement of the `tran` card it ran (every record minted
-#: after the identity line existed carries it; the driver renders the step
-#: the deck used, so nothing has to be read back from a stored netlist).
-_ANALYSIS_IDENTITY_TRAN_RE = re.compile(
-    r"^\s*- \*\*Analysis identity\*\*:\s*tran\s+(?P<step>\S+)\s+(?P<stop>\S+)", re.M
 )
 
 
@@ -137,12 +133,14 @@ def current_record(records: list) -> Path:
 def _own_step_s(text: str, path: Path, experiment: Path, record_id: str):
     """`(step_s, netlist_path_or_None)`: this record's own dump-grid step.
 
-    Read from the record's own `Analysis identity` line when it carries one;
-    otherwise from its committed per-point netlist (records minted before the
-    identity line existed, whose bytes predate DR-012's artifact store)."""
-    m = _ANALYSIS_IDENTITY_TRAN_RE.search(text)
-    if m is not None:
-        return spice_literal(m.group("step")), None
+    Read from the record's own `Analysis identity` line when it carries one
+    (the harness-rendered, `; `-joined card list, read through
+    `analysis_common.stated_cards`); otherwise from its committed per-point
+    netlist (records minted before the identity line existed, whose bytes
+    predate DR-012's artifact store)."""
+    if ANALYSIS_IDENTITY_RE.search(text) is not None:
+        step_s, _ = tran_card(stated_cards(text, experiment, record_id), path)
+        return step_s, None
     netlist_path = point_netlist(experiment, record_id)
     step_s, _ = tran_card(netlist_path.read_text(), netlist_path)
     return step_s, netlist_path
