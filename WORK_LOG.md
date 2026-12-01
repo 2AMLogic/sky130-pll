@@ -10,6 +10,18 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #665**: test(sim): pin the AC record text of report_ac's three renderers
+- **PR #664**: sim(lf-c2-jitter-sensitivity): mint the three f6eeac7 arm records on the batch fleet and record the larger C2 sensitivity
+- **PR #661**: refactor: split sim/harness/report.py into three domain renderers
+- **PR #660**: sim(harness): carry ac and bare-.tran manifests on the decks[] batch route and prove both on the fleet
+- **PR #659**: sim(harness): report a Timestep-too-small abort as the FAIL cause, not the exit-time complaint
+- **PR #657**: refactor: extract signoff guard heredoc into manifest_guards.py
+- **PR #655**: sim(pfd-cp-resolution): mint the f6eeac7 record on the batch fleet and re-pin the item-8 rollup to it
+- **Issue #662** (closed): sim/harness: report_ac.py's three renderers have no committed test
+- **Issue #656** (closed): Split sim/harness/report.py (1,277 lines) into transient, AC, and charge-pump renderer modules
+- **Issue #654** (closed): sim(harness): a failed unit's verdict quotes ngspice's exit-time 'incomplete or empty netlist' instead of the 'Timestep too small' abort that caused it
+- **Issue #653** (closed): sim(harness): --executor batch refuses ac manifests and bare-.tran plumbing manifests; carry both on the decks[] route
+- **Issue #652** (closed): Extract signoff/run-signoff.sh's 215-line Python guard heredoc and deduplicate signoff checks and tests
 - **PR #651**: sim(divider): start the lock population at the RESETB release in all six divider manifests
 - **PR #650**: sim: re-qualify divider-n63/n64 and integrator-floor under open_pdks f6eeac7 on the batch fleet
 - **Issue #649** (closed): sim(harness): the lock detector accepted a pre-reset glitch edge as the lock instant (divider-n64 sf/27 C/1.98 V)
