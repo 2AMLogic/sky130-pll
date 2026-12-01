@@ -866,9 +866,14 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   (`runner.COMPLETION_MARKER`) in the collected stdout+stderr. The harness never
   echoes that marker and no file's existence is ever completion evidence, so a
   run that exits 0 without finishing fails as `did not print 'Total analysis
-  time' (run did not finish)`. Whether the fleet accepts an output-less deck
-  is a fact to read from a smoke record, not to assume: see "Fleet status"
-  below. Plumbing manifests are **not** auto-routed: pass `--executor batch`
+  time' (run did not finish)`. That the fleet accepts an output-less deck is
+  **measured, not assumed** -- route (a) of issue #653 shipped because the
+  smoke selected it: `sim/pll-smoke/records/20261201-022811-5fe81cc.md` (job
+  `klt-sim-14759c167d3f`, `c7i.4xlarge` spot, ngspice 47, unit 9.6 s, PASS).
+  The request went out with `"outputs": []`, the fleet ran it
+  (`exit_code` 0, `missing_outputs` `[]`), and the returned log carried the
+  native banner, which is what `runner.judge` read (see `sim/pll-smoke/README.md`).
+  Plumbing manifests are **not** auto-routed: pass `--executor batch`
   explicitly. There is no "refuse before submit" outcome and no local fallback
   for them.
 - **Fleet status of the `ac` route (2026-12-01)**: proven end to end.
