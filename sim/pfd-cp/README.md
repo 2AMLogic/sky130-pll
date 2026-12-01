@@ -51,7 +51,7 @@ therefore has a dedicated route, `--executor batch` (`sim/harness/cp_klt.py`): o
 dumps reduced by the unchanged `cpmeasure` reducer. On a host that exports
 `KLT_SIM_BACKEND=batch` it is chosen automatically for this manifest. A refused or failed submit is reported and
 the run exits nonzero; it never falls back to a local run of the grid. See
-`sim/harness/README.md`, "Batch-fleet route for `cp`".
+`sim/harness/README.md`, "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)".
 
 **Status as of 2026-11-30: the route is proven end to end on the fleet, and a
 whole point does not fit it.** The earlier blockers are gone. The fleet

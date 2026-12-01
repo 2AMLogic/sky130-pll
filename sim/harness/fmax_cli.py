@@ -272,7 +272,7 @@ def cmd(args) -> int:
     requested = (args.executor or manifest.get("executor") or "").strip()
     if requested == fmax_klt.BATCH_EXECUTOR:
         # The Fmax driver owns its own batch route (fmax_klt); resolve_name only
-        # knows the cp/measure batch adapters and would refuse this manifest.
+        # admits the PVT runner's manifests and would refuse this one.
         name = requested
     else:
         try:

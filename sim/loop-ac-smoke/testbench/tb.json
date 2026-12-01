@@ -1,0 +1,58 @@
+{
+  "schema": "sky130-pll.harness.tb/1",
+  "claim": "One-point batch-route smoke for the loop-ac campaign (issue #653): runs the nominal point (tt, 27 degC) of the unchanged linearized open-loop AC testbench (design/loop-filter/loop_filter.sch's R/C network driven by an ideal AC current source, with the ideal 1/s VCO integrator) through the `klt sim` decks[] fleet route as one deck, to prove the route end to end for an `ac` manifest: the fleet runs the caller-composed deck (the harness-injected `alter`/`ac`/`wrdata` sweep set over the four swept loop-gain points), returns the four declared dumps, and the unchanged runner.judge and acmeasure reducer read them exactly as a local run's would be. It is a route check, not a loop-dynamics claim: the loop-ac records own the row 6 / row 7 design-input citations, and nothing here ratifies those DRAFT rows.",
+  "spec_rows": [],
+  "spec_rows_note": "measures no spec row: this is the batch-route smoke of the loop-ac campaign's harness (issue #653), one nominal point of the four swept loop-gain points, not the loop-dynamics design-input record (the sim/loop-ac records own the row 6 / row 7 citations). The per-point f_c / phase-margin numbers it prints are real nominal-point values read off the returned dumps, cited against nothing.",
+  "schematic": "../../loop-ac/testbench/tb_loop_ac.sch",
+  "corner_pattern": "(\\.lib\\s+\\S*sky130\\.lib\\.spice\\s+)(\\w+)",
+  "supply_pattern": null,
+  "process_corners": ["tt"],
+  "temps_c": [27],
+  "supply_nominal": 1.8,
+  "supply_tolerance": 0,
+  "ac": {
+    "node": "phi",
+    "source": "I1",
+    "f_start": "100",
+    "f_stop": "100meg",
+    "points_per_decade": 40,
+    "timeout_s": 600,
+    "f_ref_hz": 8000000.0,
+    "phase_margin_floor_deg": 45,
+    "f_c_ceiling_frac_of_f_ref": 0.1,
+    "gate_on_bounds": false,
+    "require_crossover": true,
+    "loop_gain": [
+      {
+        "label": "lf-sizing-point-v2",
+        "icp_a": 1e-05,
+        "kvco_hz_per_v": 1101000000.0,
+        "n_divide": 20,
+        "basis": "design/loop-filter/DESIGN.md's re-derived 'Design-point inputs' table after issue #92 -- the exact assumptions its R1/C1/C2/R3/C3 sizing derivation is now solved for: the charge-pump current design/pfd-cp/DESIGN.md actually landed (Icp = 10 uA, replacing the 5 uA placeholder) and a Kvco design point of 1101 MHz/V, the geometric mean of the 692-1751 MHz/V spread sim/vco/records/20260904-163130-f3ae976.md measured across its 45-point PVT grid. The geometric mean is the point that centres the +/-1.59x loop-gain excursion symmetrically in log-frequency, which is where a fixed filter's worst-case phase margin over the spread is maximised. This label deliberately differs from the superseded record's `lf-sizing-point` (5 uA / 460 MHz/V) because it denotes a different design point, not the same one re-measured."
+      },
+      {
+        "label": "cp-landed-icp",
+        "icp_a": 1e-05,
+        "kvco_hz_per_v": 460000000.0,
+        "n_divide": 20,
+        "basis": "retained verbatim from the superseded record 20260904-184005-51dae17 so the re-sized filter can be read against the old one at an identical loop gain (A = 230), isolating the effect of the re-sizing from the effect of the design-point change. NOTE: 460 MHz/V is BELOW the 692 MHz/V floor sim/vco actually measured, so this point lies outside the loop-gain range design/loop-filter/DESIGN.md now sizes for; its row-6/row-7 annotations are a continuity artefact, not a design verdict."
+      },
+      {
+        "label": "measured-kvco-min",
+        "icp_a": 1e-05,
+        "kvco_hz_per_v": 692000000.0,
+        "n_divide": 20,
+        "basis": "the landed Icp with the LOWEST mean VCO tuning slope in sim/vco/records/20260904-163130-f3ae976.md's full 45-point PVT grid (692 MHz/V at ss/125 C/1.62 V). That record's slope column is an endpoint-to-endpoint mean over VCTRL 0.8-1.6 V, not a local small-signal Kvco -- read its own caveat before citing this row."
+      },
+      {
+        "label": "measured-kvco-max",
+        "icp_a": 1e-05,
+        "kvco_hz_per_v": 1751000000.0,
+        "n_divide": 20,
+        "basis": "the landed Icp with the HIGHEST mean VCO tuning slope in the same record (1751 MHz/V at ff/-40 C/1.98 V). Same endpoint-to-endpoint caveat as the row above."
+      }
+    ]
+  },
+  "methodology_note": "this testbench's DUT and method are sim/loop-ac's, unchanged: the schematic is ../loop-ac/testbench/tb_loop_ac.sch (shared, not copied) -- the passive third-order R/C network driven by an ideal AC current source at its CP node with an ideal 1/s VCO phase integrator on VCTRL -- and the `ac` block is that manifest's, verbatim. Only the grid is cut: one point (tt, 27 degC) of the 21-point process-corner x temperature grid. The harness composes the whole deck itself (`acmeasure.build_ac_control_block`: one `alter` of the source's acmag + one `ac dec 40 100 100meg` + one `wrdata` per swept loop-gain point, inside a single ngspice invocation, ending in the block's own completion marker), and the batch route ships that patched deck byte-for-byte as one `klt sim` decks[] entry whose declared `outputs` are the four `acmeasure.waveform_names` dumps (`<corner_id>-ac000..003.raw`). The returned dumps are copied back beside the unit and reduced by the unchanged acmeasure reducer; the returned stdout is judged by the unchanged runner.judge against the ac block's completion marker. The supply axis is deliberately not exercised (the DUT is passive and has no supply terminal: `supply_pattern` is null), as in the parent campaign. `ac` manifests auto-route to the batch executor on a KLT_SIM_BACKEND=batch host; the smoke passes `--executor batch` explicitly anyway.",
+  "analysis": "AC small-signal sweep, 40 points/decade from 100 Hz to 100 MHz, repeated once per swept loop-gain design point inside a single ngspice invocation for one PVT point (the injected source's acmag carries A = Icp*Kvco/N); reduced to unity-gain crossover, phase margin and gain margin by sim/harness/acmeasure.py from the dumps the fleet returns"
+}

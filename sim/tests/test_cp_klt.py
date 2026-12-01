@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PDK-free tests for the `klt sim` decks[] batch route of the `cp` campaign (issue #290).
+"""PDK-free tests for the `klt sim` decks[] batch route of the `cp` campaign (issue #290),
+the `ac` campaign `sim/loop-ac` and the bare-`.tran` plumbing campaign `sim/pll` (issue #653).
 
 A fake `klt` runner reads the generated deck-list request and "simulates" it
 by writing the unit trees and report a real `klt sim --backend batch` would
@@ -23,11 +24,14 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
+from harness import acmeasure as ac_mod  # noqa: E402
 from harness import cp_klt as K  # noqa: E402
 from harness import cpmeasure as cp_mod  # noqa: E402
 from harness import executor as executor_mod  # noqa: E402
 from harness import runner  # noqa: E402
+from harness.corners import PvtPoint  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
+from test_acmeasure import sample_response  # noqa: E402
 from test_cpmeasure import MANIFEST, make_spec, synth_dump  # noqa: E402
 
 LOCAL_ROOT = "/fake/pdk-root"
@@ -37,6 +41,25 @@ ENV = {"KLT_SIM_BACKEND": "batch"}
 
 def netlist():
     return f"* tb\n.lib {LOCAL_ROOT}/sky130A/libs.tech/combined/sky130.lib.spice tt\n.end\n"
+
+
+def bare_netlist():
+    """A plumbing testbench as `sim/pll`'s netlists: the schematic carries
+    its own `.tran` card (and the `.print` that makes it run in batch mode);
+    the harness injects nothing."""
+    return (f"* tb\nV1 VDD GND 1.8\n"
+            f".lib {LOCAL_ROOT}/sky130A/libs.tech/combined/sky130.lib.spice tt\n"
+            ".tran 50p 200n\n.print tran v(CLK)\n.end\n")
+
+
+def campaign_manifest(slug: str) -> dict:
+    return json.loads((SIM_DIR / slug / "testbench" / "tb.json").read_text())
+
+
+def fake_environ(root: Path) -> dict:
+    spiceinit = root / "spiceinit"
+    spiceinit.write_text("set ngbehavior=hsa\n")
+    return {"KLT_BATCH_PROVISION_SCRIPT": str(spiceinit), **ENV}
 
 
 class FakeKlt:
@@ -66,7 +89,7 @@ class FakeKlt:
         for d in req["decks"]:
             udir = outdir / d["id"]
             udir.mkdir(parents=True, exist_ok=True)
-            (udir / "stdout.bin").write_bytes(f"{cp_mod.COMPLETION_MARKER}\n".encode())
+            (udir / "stdout.bin").write_bytes(self._stdout(d).encode())
             (udir / "stderr.bin").write_bytes(b"")
             missing = []
             for i, name in enumerate(d["outputs"]):
@@ -95,6 +118,9 @@ class FakeKlt:
                                   "remote": {"job_id": "job-1", "instance_type": "c7i.large",
                                              "lifecycle": "spot"}}}
         return SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")
+
+    def _stdout(self, deck) -> str:
+        return f"{cp_mod.COMPLETION_MARKER}\n"
 
     def _dump(self, name):
         if name.endswith("cp_op.raw"):
@@ -269,6 +295,154 @@ class FailurePathTests(unittest.TestCase):
             (unit,) = make_units(Path(d), spec)
             with self.assertRaises(K.CpBatchError):
                 be.execute(unit)
+
+
+class AcFakeKlt(FakeKlt):
+    """FakeKlt for `ac` decks: each declared dump is a synthetic frequency
+    response for its swept loop-gain point (`test_acmeasure.sample_response`)."""
+
+    def _dump(self, name):
+        i = int(name.split("-ac")[1][:3])
+        freqs, reals, imags = sample_response(self.spec.loop_gain[i].scalar)
+        return "".join(f"{f!r} {r!r} {im!r}\n" for f, r, im in zip(freqs, reals, imags))
+
+
+class BareFakeKlt(FakeKlt):
+    """FakeKlt for a bare plumbing deck: nothing is declared, and the returned
+    stdout carries ngspice's own completion banner -- or does not
+    (`marker=False`), as a run that exited 0 without finishing would leave it."""
+
+    def __init__(self, mode=None, marker=True):
+        super().__init__(None, mode)
+        self.marker = marker
+
+    def _dump(self, name):
+        raise AssertionError(f"a bare deck declares no output, got {name!r}")
+
+    def _stdout(self, deck):
+        return "Total analysis time (seconds) = 0.5\n" if self.marker else ""
+
+
+def prepared(manifest: dict, netlist_text: str, root: Path, points):
+    """The units `run_corners.py` would stage, through the real `prepare_point`."""
+    return [runner.prepare_point(manifest, netlist_text, PvtPoint(*p), root) for p in points]
+
+
+class AcDeckTests(unittest.TestCase):
+    """Issue #653: an `ac` manifest rides the deck-list route. Its patched
+    deck (the harness-composed `alter`/`ac`/`wrdata` sweep set) ships as one
+    entry per PVT point with every dump declared through
+    `acmeasure.waveform_names`, and the returned dumps are judged and reduced
+    exactly as a local run's would be."""
+
+    def setUp(self):
+        self.manifest = campaign_manifest("loop-ac")
+        self.spec = ac_mod.AcSpec.from_manifest(self.manifest)
+
+    def backend(self, root, klt):
+        return K.CpBatchBackend(pdk=PDK, spiceinit=root / "spiceinit", ac_spec=self.spec,
+                                klt="klt", runner=klt, log=lambda *_: None,
+                                sleep=lambda _s: None, environ=fake_environ(root))
+
+    def test_one_deck_per_point_declaring_every_ac_dump(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = AcFakeKlt(self.spec)
+            units = prepared(self.manifest, netlist(), root, (("tt", 27, 1.8), ("ss", 125, 1.8)))
+            self.backend(root, klt).stage(units)
+            (req, decks), = klt.requests
+            for entry, unit in zip(req["decks"], units):
+                want = ac_mod.waveform_names(self.spec, f"{unit.corner_id}-")
+                self.assertEqual(entry["id"], unit.corner_id)
+                self.assertEqual(entry["outputs"], want)
+                self.assertEqual(entry["timeout_s"], self.spec.timeout_s)
+                # the shipped deck is the patched netlist itself (PDK root
+                # rerooted), control block and all: nothing else is injected
+                self.assertEqual(decks[unit.corner_id], K.reroot_pdk(unit.netlist_text, LOCAL_ROOT))
+                for name in want:
+                    self.assertEqual(decks[unit.corner_id].count(f"wrdata {name} "), 1)
+                    self.assertTrue((root / name).is_file(), name)  # back beside the unit
+            for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
+                self.assertNotIn(field, req)
+
+    def test_returned_dumps_judge_and_reduce_like_a_local_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = AcFakeKlt(self.spec)
+            (unit,) = prepared(self.manifest, netlist(), root, (("tt", 27, 1.8),))
+            be = self.backend(root, klt)
+            be.stage([unit])
+            outcome = be.execute(unit)
+            passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+            self.assertTrue(passed, reason)
+            measurements, ok, why = runner._reduce_ac_measurements(self.spec, root, f"{unit.corner_id}-")
+        self.assertTrue(ok, why)
+        self.assertEqual(len(measurements), len(self.spec.loop_gain))
+        self.assertTrue(all(m.crossed for m in measurements))
+
+
+class BareDeckTests(unittest.TestCase):
+    """Issue #653: a plumbing manifest (no analysis block; its schematic
+    carries the `.tran` card) rides the deck-list route with no injected
+    control block and no declared output. Completion is ngspice's own banner
+    in the returned log, read by the shared judge -- never a harness-echoed
+    marker or the existence of a file."""
+
+    def setUp(self):
+        self.manifest = campaign_manifest("pll")
+
+    def stage(self, root, klt, **kw):
+        (unit,) = prepared(self.manifest, bare_netlist(), root, (("tt", 27, 1.8),))
+        be = K.CpBatchBackend(pdk=PDK, spiceinit=root / "spiceinit", plumbing=True, klt="klt",
+                              runner=klt, log=lambda *_: None, sleep=lambda _s: None,
+                              environ=fake_environ(root), **kw)
+        be.stage([unit])
+        return unit, be
+
+    def test_the_bare_deck_ships_unchanged_with_no_declared_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = BareFakeKlt()
+            unit, be = self.stage(root, klt)
+            (req, decks), = klt.requests
+            (entry,) = req["decks"]
+            self.assertEqual(entry["outputs"], [])
+            self.assertEqual((entry["timeout_s"], unit.completion_marker), (300, runner.COMPLETION_MARKER))
+            # byte-for-byte the patched netlist (PDK root rerooted): the
+            # schematic's own `.tran` runs, and no `.control` is injected
+            self.assertEqual(decks[unit.corner_id], K.reroot_pdk(unit.netlist_text, LOCAL_ROOT))
+            self.assertIn(".tran 50p 200n\n.print tran v(CLK)\n", decks[unit.corner_id])
+            self.assertNotIn(".control", decks[unit.corner_id])
+            self.assertEqual(be.provenance()["job"]["job_id"], "job-1")
+
+    def test_the_native_banner_in_the_returned_log_passes_the_shared_judge(self):
+        with tempfile.TemporaryDirectory() as d:
+            unit, be = self.stage(Path(d), BareFakeKlt())
+            outcome = be.execute(unit)
+            self.assertEqual(outcome.returncode, 0)
+            self.assertIn("Total analysis time", outcome.log_text)
+            passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+        self.assertTrue(passed, reason)
+
+    def test_zero_exit_without_the_native_banner_fails_the_shared_judge(self):
+        with tempfile.TemporaryDirectory() as d:
+            unit, be = self.stage(Path(d), BareFakeKlt(marker=False))
+            outcome = be.execute(unit)
+            self.assertEqual(outcome.returncode, 0)
+            passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+        self.assertFalse(passed)
+        self.assertIn("did not print 'Total analysis time' (run did not finish)", reason)
+
+    def test_a_failed_submit_raises_and_never_runs_locally(self):
+        for mode in ("submit_failure", "capacity", "unsupported", "job_error"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                klt = BareFakeKlt(mode=mode)
+                with self.assertRaises(K.CpBatchError):
+                    self.stage(Path(d), klt, capacity_retries=1)
+                self.assertFalse(any("ngspice" in str(c[0]) for c in klt.calls))
+                for c in klt.calls:
+                    if len(c) > 1 and c[1] == "sim":
+                        self.assertEqual(c[c.index("--backend") + 1], "batch")
 
 
 class SelectionTests(unittest.TestCase):

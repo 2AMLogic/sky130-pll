@@ -1,9 +1,16 @@
-"""`klt sim` `decks[]` batch route for the `cp` campaign (issue #290) and the
-transient `measure` campaigns, e.g. `pll-lock` / `loop-ripple` (issue #365).
+"""`klt sim` `decks[]` batch route for the `cp` campaign (issue #290), the
+transient `measure` campaigns, e.g. `pll-lock` / `loop-ripple` (issue #365),
+the `ac` campaign `loop-ac` and the bare-`.tran` plumbing campaigns, e.g.
+`pll` (issue #653).
 
 A transient `measure` manifest takes the same route: its patched deck (the
 manifest-owned `tran` window plus `wrdata` dumps) ships as one `decks[]` entry
-and the `<corner_id>-pointNNN.raw` dumps come back beside the unit.
+and the `<corner_id>-pointNNN.raw` dumps come back beside the unit. So does an
+`ac` manifest (the harness-composed `alter`/`ac`/`wrdata` sweep set, dumps
+`<corner_id>-acNNN.raw`). A plumbing manifest ships its patched netlist as is:
+its schematic carries the analysis card, the deck declares no output, and the
+unit is judged on the returned simulator log alone -- ngspice's own
+`Total analysis time` banner, read by the unchanged `runner.judge`.
 
 The `cp` analysis owns its own `.control` block (`cpmeasure.build_cp_control_block`):
 an operating point plus one transient per VCTRL x phase-offset coordinate, each
@@ -100,12 +107,18 @@ def reroot_pdk(netlist_text: str, local_pdk_root: str) -> str:
 def unit_outputs(spec, corner_id: str) -> list:
     """The dump files a unit's control block promises, as declared outputs.
 
-    `spec` is a `cp` block (`cpmeasure.CpSpec`) or a transient `measure` block
-    (`measure.MeasureSpec`, issue #365); both name their dumps
-    `<corner_id>-<name>` through their own `waveform_names`."""
+    `spec` is a `cp` block (`cpmeasure.CpSpec`), a transient `measure` block
+    (`measure.MeasureSpec`, issue #365) or an `ac` block (`acmeasure.AcSpec`,
+    issue #653); each names its dumps `<corner_id>-<name>` through its own
+    `waveform_names`. `None` is a bare plumbing deck, which promises no dump."""
+    if spec is None:
+        return []
+    from . import acmeasure as ac_mod
     from . import cpmeasure as cp_mod
     from . import measure as measure_mod
 
+    if isinstance(spec, ac_mod.AcSpec):
+        return ac_mod.waveform_names(spec, f"{corner_id}-")
     names = cp_mod.waveform_names if isinstance(spec, cp_mod.CpSpec) else measure_mod.waveform_names
     return names(spec, f"{corner_id}-")
 
@@ -149,22 +162,31 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
 
 
 class CpBatchBackend(executor_mod.ExecutionBackend):
-    """Runs the whole unit set (`cp` or transient `measure`) through one `klt sim`
-    deck-list request."""
+    """Runs the whole unit set (`cp`, transient `measure`, `ac` or a bare
+    plumbing deck) through one `klt sim` deck-list request."""
 
     name = BATCH_EXECUTOR
 
-    def __init__(self, *, pdk, spiceinit: Path, cp_spec=None, measure_spec=None, klt: str | None = None,
+    def __init__(self, *, pdk, spiceinit: Path, cp_spec=None, measure_spec=None, ac_spec=None,
+                 plumbing: bool = False, klt: str | None = None,
                  runner=None, log=print, capacity_retries: int = 30,
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
                  max_workers: int = 2, environ: dict | None = None,
                  image_profile: str | None = None):
         self._pdk = pdk
         self._spiceinit = Path(spiceinit)
-        # Exactly one analysis spec names the dumps a unit promises.
-        self._spec = cp_spec if cp_spec is not None else measure_spec
-        if self._spec is None:
-            raise CpBatchError("the batch route needs a `cp` or transient `measure` block")
+        # Exactly one analysis spec names the dumps a unit promises; a bare
+        # plumbing deck promises none, which `plumbing=True` says explicitly
+        # so that "no spec" without it stays a wiring bug.
+        self.spec = cp_spec if cp_spec is not None else (
+            measure_spec if measure_spec is not None else ac_spec)
+        #: True for a bare deck: no control block is injected and no output
+        #: is declared; the unit is judged on the returned simulator log.
+        self.plumbing = self.spec is None and plumbing
+        if self.spec is None and not plumbing:
+            raise CpBatchError(
+                "the batch route needs a `cp`, transient `measure` or `ac` block, "
+                "or plumbing=True for a bare deck")
         self._environ = os.environ if environ is None else environ
         self.klt = resolve_klt(klt, environ=self._environ)
         self.runner = runner or subprocess.run  # injectable for tests
@@ -218,13 +240,13 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         timeout_s = max(u.timeout_s for u in units)
         req = build_request(
             units, pdk_variant=self._pdk.variant,
-            outputs_for=lambda u: unit_outputs(self._spec, u.corner_id),
+            outputs_for=lambda u: unit_outputs(self.spec, u.corner_id),
             timeout_s=timeout_s, max_workers=self.max_workers,
             image_profile=self.image_profile,
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
         version = self.klt_version()
-        self._log(f"run_corners.py: submitting {len(units)} cp deck(s) to the batch fleet "
+        self._log(f"run_corners.py: submitting {len(units)} deck(s) to the batch fleet "
                   f"(klt {version or 'version unknown'})")
         report = self._submit(bdir, timeout_s * len(units) + 3600)
         self._ingest(report, units, bdir)
@@ -329,7 +351,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             unit.log_path.write_text(log_text)
             unit.spice_path.write_text((bdir / f"{unit.corner_id}.spice").read_text())
             missing = set(entry.get("missing_outputs") or [])
-            for name in unit_outputs(self._spec, unit.corner_id):
+            for name in unit_outputs(self.spec, unit.corner_id):
                 src = udir / name
                 if name not in missing and src.is_file():
                     shutil.copy2(src, unit.work_dir / name)
