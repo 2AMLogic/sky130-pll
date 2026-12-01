@@ -91,6 +91,33 @@ def _point_result(point, reason="ok", passed=True):
 CP_LOG = "ngspice-46\n" + cp_mod.COMPLETION_MARKER + "\n"
 CP_OP_TEXT = "0 0.62 1.1 2.5e-5\n"
 
+# ngspice's exit-time complaint, verbatim (its only `Error:` line is the first).
+EMPTY_NETLIST_COMPLAINT = (
+    "Error: incomplete or empty netlist\n"
+    '       or no ".plot", ".print", or ".fourier" lines in batch mode;\n'
+    "no simulations run!\n"
+)
+# A multi-analysis `.control` run whose last two `tran`s gave up, shaped after
+# the committed log of sim/pfd-cp-resolution/corners/20261011-011743-f9ceac9:
+# stdout (rows, the marker) first, stderr (the aborts, the exit complaint)
+# appended -- how the local executor collects a log.
+ABORTING_LOG = (
+    "Doing analysis at TEMP = 27.000000 and TNOM = 27.000000\n"
+    "No. of Data Rows : 640761\n"
+    "No. of Data Rows : 640572\n"
+    "No. of Data Rows : 640383\n"
+    + cp_mod.COMPLETION_MARKER + "\n"
+    + (
+        'doAnalyses: TRAN:  Timestep too small; time = 2.09995e-06, '
+        'timestep = 3.125e-24: trouble with node "xx1.rstpre"\n'
+        "\n\ntran simulation(s) aborted\n"
+        'doAnalyses: TRAN:  Timestep too small; time = 2.05005e-06, '
+        'timestep = 3.125e-24: trouble with node "xx1.rstpre"\n'
+        "\n\ntran simulation(s) aborted\n"
+    )
+    + EMPTY_NETLIST_COMPLAINT
+)
+
 
 def _cp_block() -> dict:
     """The test_cpmeasure `cp` block on a 3-point VCTRL grid (kept small)."""
@@ -1088,6 +1115,52 @@ class CpDispatchTests(unittest.TestCase):
             res = self._run(Path(tmp), log="Total analysis time = 1\n")  # wrong marker
             self.assertFalse(res.passed)
             self.assertIn(cp_mod.COMPLETION_MARKER, res.reason)
+
+    def test_timestep_too_small_aborts_are_the_cause_not_the_exit_time_complaint(self):
+        import tempfile
+
+        # rc 0 and the marker present: the `Error:` line alone still fails the
+        # unit (the pass criterion is untouched), but the aborts are the cause.
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self._run(Path(tmp), log=ABORTING_LOG, rc=0)
+            self.assertFalse(res.passed)
+            self.assertEqual(res.measurements, ())
+            reason = res.reason
+        self.assertTrue(reason.startswith("ngspice aborted 2 analyses: "), reason)
+        # every abort instant, with its node, is named ...
+        for instant in ("time = 2.09995e-06", "time = 2.05005e-06"):
+            self.assertIn(
+                instant + ', timestep = 3.125e-24: trouble with node "xx1.rstpre"', reason
+            )
+        self.assertNotIn("simulation(s) aborted", reason)
+        # ... ahead of the exit-time complaint, which is kept only as context.
+        self.assertTrue(
+            reason.endswith(" (ngspice reported: Error: incomplete or empty netlist)"), reason
+        )
+        self.assertLess(
+            reason.index("Timestep too small"), reason.index("incomplete or empty netlist")
+        )
+
+        # An abort with no detail line of its own is still named as the cause.
+        bare = (
+            "No. of Data Rows : 12\ntran simulation(s) aborted\n" + EMPTY_NETLIST_COMPLAINT
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self._run(Path(tmp), log=bare, rc=0)
+            self.assertFalse(res.passed)
+            self.assertEqual(
+                res.reason,
+                "ngspice aborted 1 analysis (ngspice reported: Error: incomplete or empty netlist)",
+            )
+
+    def test_incomplete_or_empty_netlist_with_no_analysis_keeps_todays_reason(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self._run(Path(tmp), log=EMPTY_NETLIST_COMPLAINT, rc=1)
+            self.assertFalse(res.passed)
+            self.assertEqual(res.measurements, ())
+            self.assertEqual(res.reason, "ngspice reported: Error: incomplete or empty netlist")
 
     def test_unavailable_plateau_is_reported_but_is_not_an_execution_failure(self):
         import tempfile
