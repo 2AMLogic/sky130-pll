@@ -74,13 +74,9 @@ from analysis_common import (  # noqa: E402
     repo_rel as _repo_rel,
     spice_literal,
     stated_cards,
-    supersedes_value,
+    superseded_ids,
     tran_card,
 )
-# The one harness import an analysis script makes: `records_guard` is
-# stdlib-only, and `supersedes_ids` is what defines the `**Supersedes**`
-# field's syntax, so reading it from anything else drifts (issue #696).
-from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 TRANSITION_EXPERIMENT = REPO_ROOT / "sim" / "vco-clk-transition"
 FLOOR_EXPERIMENT = REPO_ROOT / "sim" / "jitter-floor"
@@ -110,16 +106,7 @@ def current_record(records: list) -> Path:
     field's syntax (issue #696) -- is set aside, and exactly one must remain.
     A token that is not a record id is refused, never dropped: dropped, the
     record it would have named stays current."""
-    superseded = set()
-    for path in records:
-        try:
-            superseded.update(
-                supersedes_ids(
-                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
-                )
-            )
-        except RecordsGuardError as exc:
-            raise AnalysisError(str(exc)) from exc
+    superseded = superseded_ids(records)
     current = [p for p in records if p.stem not in superseded]
     if len(current) != 1:
         raise AnalysisError(

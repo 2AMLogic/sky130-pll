@@ -113,6 +113,35 @@ def supersedes_value(text: str) -> str | None:
     return None if m is None else m.group("value").strip()
 
 
+def superseded_ids(records: list[Path]) -> set[str]:
+    """Every record id some record in `records` names on its `Supersedes`
+    line -- every id of a list (issue #686), read by the parser that defines
+    the field's syntax (`records_guard.supersedes_ids`, issue #696).
+
+    Standing is derived, never stored (sim/README.md, "Status / supersession
+    language"): a re-qualified variant leaves the record it superseded beside
+    it, at the same settings, so these ids are what tells the two apart. A
+    token that is not a record id is refused, never dropped: dropped, the
+    record it would have named stays current.
+
+    `records_guard` is the one harness module an analysis script reads, and
+    it is imported here, inside the function: most callers of this module
+    never inspect `Supersedes`, and they do not load the harness for it."""
+    from harness.records_guard import RecordsGuardError, supersedes_ids
+
+    superseded = set()
+    for path in records:
+        try:
+            superseded.update(
+                supersedes_ids(
+                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
+                )
+            )
+        except RecordsGuardError as exc:
+            raise AnalysisError(str(exc)) from exc
+    return superseded
+
+
 def table_rows(
     text: str, header: list[str], path: Path | None = None
 ) -> list[list[str]]:
