@@ -35,7 +35,9 @@ run_gate() {
   if [ -n "$event" ]; then
     bash "$gate" --event "$event" "$@" > "$T/out" 2> "$T/err"; rc=$?
   else
-    bash "$gate" "$@" > "$T/out" 2> "$T/err"; rc=$?
+    # No --event: assert the gate's factory default, so clear the ambient
+    # GITHUB_EVENT_NAME that Actions exports (the gate defaults to it).
+    env -u GITHUB_EVENT_NAME bash "$gate" "$@" > "$T/out" 2> "$T/err"; rc=$?
   fi
   verdict="$(tail -n 1 "$T/out")"
 }
