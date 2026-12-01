@@ -930,10 +930,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "where each unit's ngspice process runs: `local` (default -- this "
-            "host, today's behaviour, stdlib-only) or `batch` (`cp` and transient "
-            "`measure` manifests: one `klt sim` decks[] request per run on the "
-            "Spot batch fleet, never a local fallback; chosen automatically for a "
-            "`cp` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
+            "host, today's behaviour, stdlib-only) or `batch` (`cp`, transient "
+            "`measure`, `ac` and bare-analysis plumbing manifests: one `klt sim` "
+            "decks[] request per run on the Spot batch fleet, never a local "
+            "fallback; chosen automatically for a `cp` or `ac` manifest when "
+            "KLT_SIM_BACKEND=batch). A manifest may opt in "
             "permanently with an `\"executor\"` key, which this flag overrides. "
             "`remote` was retired (issue #425); see sim/harness/README.md"
         ),

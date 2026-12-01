@@ -248,8 +248,8 @@ python3 sim/run_corners.py pll-lock --jobs 8 --resume 20260911-071500-730c24b
 
 - **`--executor {local,batch}`** (default `local`, i.e. today's behaviour)
   selects *where* each point's `ngspice -b` process runs: on this host, or
-  on the Spot batch fleet through `klt sim` (`cp` and transient `measure`
-  manifests). `remote` (the SSH-fleet executor of #146) was retired in #425.
+  on the Spot batch fleet through `klt sim` (`cp`, transient `measure`, `ac`
+  and bare-analysis plumbing manifests). `remote` (the SSH-fleet executor of #146) was retired in #425.
   Like
   the two flags above it is execution-model only — the netlist, the
   per-point criterion, the measurement reducer and the record schema are the

@@ -137,9 +137,14 @@ class SelectionTests(unittest.TestCase):
     def test_measure_manifest_does_not_auto_route(self):
         self.assertEqual(executor_mod.resolve_name(None, manifest("pll-lock"), ENV), "local")
 
-    def test_non_cp_non_transient_manifest_still_refused(self):
-        with self.assertRaisesRegex(executor_mod.ExecutorRefused, "transient `measure`"):
-            executor_mod.resolve_name("batch", {"ac": {"x": 1}}, ENV)
+    def test_a_manifest_with_no_analysis_block_is_still_refused(self):
+        # `ac` and bare plumbing manifests joined the route in #653. What
+        # stays refused is a manifest with no analysis block that is not a
+        # PVT-runner manifest (`schematic`): the Fmax driver owns its route.
+        for manifest in ({}, {"search": {}, "moduli": [], "criterion": {}}):
+            with self.subTest(manifest=manifest):
+                with self.assertRaises(executor_mod.ExecutorRefused):
+                    executor_mod.resolve_name("batch", manifest, ENV)
 
     def test_build_batch_returns_the_backend_for_a_measure_manifest(self):
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8,

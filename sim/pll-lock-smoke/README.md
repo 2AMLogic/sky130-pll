@@ -67,7 +67,7 @@ python3 sim/run_corners.py pll-lock-smoke --executor batch
 ```
 
 `measure` manifests are **not** auto-routed on a `KLT_SIM_BACKEND=batch` host
-(only `cp` manifests are), so `--executor batch` is passed explicitly. A
+(only `cp` and, since #653, `ac` manifests are), so `--executor batch` is passed explicitly. A
 refused or failed submit exits nonzero and writes no record; nothing is ever
 run locally to stand in for the fleet. `--executor local` runs the same deck
 on the host (one point; a debug aid and the cross-check below, not the smoke).

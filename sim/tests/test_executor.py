@@ -313,6 +313,59 @@ class StoreFilesDelegationTests(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
+# batch route selection (issue #653): `ac` and bare plumbing manifests
+# --------------------------------------------------------------------------- #
+
+
+def campaign_manifest(slug: str) -> dict:
+    return json.loads((SIM_DIR / slug / "testbench" / "tb.json").read_text())
+
+
+class BatchRouteSelectionTests(unittest.TestCase):
+    """Beside `cp` and transient `measure`, the deck-list route carries an
+    `ac` manifest (auto-routed on a batch host like `cp` -- its decks are
+    cheap, the property `measure` lacks) and a bare-analysis plumbing
+    manifest (explicit only: "no analysis block" is not a positive
+    identification of a deck the route knows how to carry)."""
+
+    BATCH_HOST = {"KLT_SIM_BACKEND": "batch"}
+
+    def test_ac_manifest_is_admitted_and_auto_routes_on_a_batch_host(self):
+        ac = campaign_manifest("loop-ac")
+        self.assertEqual(executor_mod.resolve_name("batch", ac, self.BATCH_HOST), "batch")
+        self.assertEqual(executor_mod.resolve_name(None, ac, self.BATCH_HOST), "batch")
+        self.assertEqual(executor_mod.resolve_name(None, ac, {}), "local")
+        self.assertEqual(executor_mod.resolve_name("local", ac, self.BATCH_HOST), "local")
+
+    def test_bare_plumbing_manifest_is_admitted_only_when_asked_for(self):
+        bare = campaign_manifest("pll")
+        self.assertEqual(executor_mod.resolve_name("batch", bare, self.BATCH_HOST), "batch")
+        self.assertEqual(executor_mod.resolve_name(None, bare, self.BATCH_HOST), "local")
+
+    def test_no_analysis_block_without_a_schematic_is_still_refused(self):
+        for manifest in ({}, {"executor": "batch"}):
+            with self.subTest(manifest=manifest):
+                with self.assertRaises(executor_mod.ExecutorRefused):
+                    executor_mod.resolve_name("batch", manifest, self.BATCH_HOST)
+
+    def test_build_carries_the_ac_spec_and_flags_a_bare_deck(self):
+        from harness import acmeasure as ac_mod
+        from harness import cp_klt
+
+        be = executor_mod.build("batch", pdk=make_resolved_pdk(), spiceinit=Path("x"),
+                                jobs=2, manifest=campaign_manifest("loop-ac"))
+        self.assertIsInstance(be, cp_klt.CpBatchBackend)
+        self.assertEqual(be.spec, ac_mod.AcSpec.from_manifest(campaign_manifest("loop-ac")))
+        self.assertFalse(be.plumbing)
+
+        be = executor_mod.build("batch", pdk=make_resolved_pdk(), spiceinit=Path("x"),
+                                jobs=2, manifest=campaign_manifest("pll"))
+        self.assertIsInstance(be, cp_klt.CpBatchBackend)
+        self.assertIsNone(be.spec)
+        self.assertTrue(be.plumbing)
+
+
+# --------------------------------------------------------------------------- #
 # remote: success
 # --------------------------------------------------------------------------- #
 
