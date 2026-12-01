@@ -1418,6 +1418,11 @@ class AggregationPolicyTests(unittest.TestCase):
 
 
 class ManifestParsingTests(unittest.TestCase):
+    def parse(self, **extra):
+        return measure.MeasureSpec.from_manifest(
+            {"measure": {"node": "clk", "tran_step": "1p", "tran_stop": "1n", **extra}}
+        )
+
     def test_absent_measure_block_yields_none(self):
         self.assertIsNone(measure.MeasureSpec.from_manifest({}))
 
@@ -1463,10 +1468,7 @@ class ManifestParsingTests(unittest.TestCase):
         self.assertIsNone(spec.lock)
 
     def test_a_manifest_with_no_jitter_block_parses_to_no_jitter_spec(self):
-        spec = measure.MeasureSpec.from_manifest(
-            {"measure": {"node": "clk", "tran_step": "1p", "tran_stop": "1n"}}
-        )
-        self.assertIsNone(spec.jitter)
+        self.assertIsNone(self.parse().jitter)
 
     def test_parses_a_row_9_jitter_block(self):
         spec = measure.MeasureSpec.from_manifest(
@@ -1496,16 +1498,7 @@ class ManifestParsingTests(unittest.TestCase):
         self.assertTrue(spec.jitter.gate_on_bound)
 
     def test_an_empty_jitter_block_reports_without_a_bound(self):
-        spec = measure.MeasureSpec.from_manifest(
-            {
-                "measure": {
-                    "node": "clk",
-                    "tran_step": "1p",
-                    "tran_stop": "1n",
-                    "jitter": {},
-                }
-            }
-        )
+        spec = self.parse(jitter={})
         self.assertIsNotNone(spec.jitter)
         self.assertIsNone(spec.jitter.max_frac)
         self.assertEqual(spec.jitter.min_cycles, 20)
@@ -1515,29 +1508,11 @@ class ManifestParsingTests(unittest.TestCase):
         # means 100 % of the output period -- a bound nothing could fail,
         # which would silently turn a gated campaign into a no-op.
         with self.assertRaises(measure.MeasureError):
-            measure.MeasureSpec.from_manifest(
-                {
-                    "measure": {
-                        "node": "clk",
-                        "tran_step": "1p",
-                        "tran_stop": "1n",
-                        "jitter": {"max_frac": 1.0},
-                    }
-                }
-            )
+            self.parse(jitter={"max_frac": 1.0})
 
     def test_a_jitter_population_smaller_than_two_cycles_is_rejected(self):
         with self.assertRaises(measure.MeasureError):
-            measure.MeasureSpec.from_manifest(
-                {
-                    "measure": {
-                        "node": "clk",
-                        "tran_step": "1p",
-                        "tran_stop": "1n",
-                        "jitter": {"min_cycles": 1},
-                    }
-                }
-            )
+            self.parse(jitter={"min_cycles": 1})
 
     def test_a_gated_bound_whose_population_outruns_the_lock_criterion_is_rejected(self):
         # `lock_time` only reports a lock when at least `min_hold_cycles`
@@ -1548,21 +1523,14 @@ class ManifestParsingTests(unittest.TestCase):
         # arithmetically incapable of avoiding. That is an artefact verdict
         # recorded as a design miss, so the manifest is refused instead.
         with self.assertRaises(measure.MeasureError) as caught:
-            measure.MeasureSpec.from_manifest(
-                {
-                    "measure": {
-                        "node": "clk",
-                        "tran_step": "1p",
-                        "tran_stop": "1n",
-                        "lock": {
-                            "target_hz": 250e6,
-                            "tolerance_frac": 0.02,
-                            "window_cycles": 20,
-                            "min_hold_cycles": 20,
-                        },
-                        "jitter": {"max_frac": 0.01, "min_cycles": 50},
-                    }
-                }
+            self.parse(
+                lock={
+                    "target_hz": 250e6,
+                    "tolerance_frac": 0.02,
+                    "window_cycles": 20,
+                    "min_hold_cycles": 20,
+                },
+                jitter={"max_frac": 0.01, "min_cycles": 50},
             )
         # The message must name both knobs -- the trap is the relationship
         # between them, not either value on its own.
@@ -1577,21 +1545,14 @@ class ManifestParsingTests(unittest.TestCase):
         # (`min_cycles == min_hold_cycles == 20`): every locked point holds
         # exactly enough cycles, so mode 2 is unreachable and every FAIL the
         # fold produces is a real miss. Must stay legal.
-        spec = measure.MeasureSpec.from_manifest(
-            {
-                "measure": {
-                    "node": "clk",
-                    "tran_step": "1p",
-                    "tran_stop": "1n",
-                    "lock": {
-                        "target_hz": 250e6,
-                        "tolerance_frac": 0.02,
-                        "window_cycles": 20,
-                        "min_hold_cycles": 20,
-                    },
-                    "jitter": {"max_frac": 0.01, "min_cycles": 20},
-                }
-            }
+        spec = self.parse(
+            lock={
+                "target_hz": 250e6,
+                "tolerance_frac": 0.02,
+                "window_cycles": 20,
+                "min_hold_cycles": 20,
+            },
+            jitter={"max_frac": 0.01, "min_cycles": 20},
         )
         self.assertEqual(spec.jitter.min_cycles, 20)
         self.assertEqual(spec.lock.min_hold_cycles, 20)
@@ -1602,16 +1563,11 @@ class ManifestParsingTests(unittest.TestCase):
         # else may ask for a better-conditioned statistic than its own lock
         # criterion guarantees -- the shortfall is then reported as "not
         # measured" against that point, never folded into a FAIL.
-        base = {
-            "node": "clk",
-            "tran_step": "1p",
-            "tran_stop": "1n",
-            "lock": {
-                "target_hz": 250e6,
-                "tolerance_frac": 0.02,
-                "window_cycles": 20,
-                "min_hold_cycles": 20,
-            },
+        lock = {
+            "target_hz": 250e6,
+            "tolerance_frac": 0.02,
+            "window_cycles": 20,
+            "min_hold_cycles": 20,
         }
         legal = (
             # Gating explicitly disabled: the number is reported, not gated.
@@ -1621,23 +1577,14 @@ class ManifestParsingTests(unittest.TestCase):
         )
         for block in legal:
             with self.subTest(jitter=block):
-                spec = measure.MeasureSpec.from_manifest({"measure": dict(base, jitter=block)})
+                spec = self.parse(lock=lock, jitter=block)
                 self.assertEqual(spec.jitter.min_cycles, 50)
 
     def test_a_jitter_block_without_a_lock_block_is_unaffected_by_the_coupling(self):
         # `sim/jitter-floor`'s shape: a jitter block and no lock criterion at
         # all, so the population starts at `settle_from` and nothing bounds it
         # below. The new check must not start rejecting it.
-        spec = measure.MeasureSpec.from_manifest(
-            {
-                "measure": {
-                    "node": "clk",
-                    "tran_step": "1p",
-                    "tran_stop": "1n",
-                    "jitter": {"max_frac": 0.01, "min_cycles": 500},
-                }
-            }
-        )
+        spec = self.parse(jitter={"max_frac": 0.01, "min_cycles": 500})
         self.assertIsNone(spec.lock)
         self.assertEqual(spec.jitter.min_cycles, 500)
 
@@ -1683,37 +1630,18 @@ class ManifestParsingTests(unittest.TestCase):
 
     def test_a_lock_block_without_a_target_is_rejected(self):
         with self.assertRaises(measure.MeasureError):
-            measure.MeasureSpec.from_manifest(
-                {"measure": {"node": "clk", "tran_step": "1p", "tran_stop": "1n", "lock": {}}}
-            )
+            self.parse(lock={})
 
     def test_a_manifest_with_no_transition_block_parses_to_no_transition_spec(self):
-        spec = measure.MeasureSpec.from_manifest(
-            {"measure": {"node": "clk", "tran_step": "1p", "tran_stop": "1n"}}
-        )
-        self.assertIsNone(spec.transition)
+        self.assertIsNone(self.parse().transition)
 
     def test_a_bare_true_transition_block_uses_the_10_90_default(self):
-        spec = measure.MeasureSpec.from_manifest(
-            {
-                "measure": {
-                    "node": "clk", "tran_step": "1p", "tran_stop": "1n",
-                    "transition": True,
-                }
-            }
-        )
+        spec = self.parse(transition=True)
         self.assertAlmostEqual(spec.transition.frac_lo, 0.1)
         self.assertAlmostEqual(spec.transition.frac_hi, 0.9)
 
     def test_a_transition_block_may_state_its_own_fractions(self):
-        spec = measure.MeasureSpec.from_manifest(
-            {
-                "measure": {
-                    "node": "clk", "tran_step": "1p", "tran_stop": "1n",
-                    "transition": {"frac_lo": 0.2, "frac_hi": 0.8},
-                }
-            }
-        )
+        spec = self.parse(transition={"frac_lo": 0.2, "frac_hi": 0.8})
         self.assertAlmostEqual(spec.transition.frac_lo, 0.2)
         self.assertAlmostEqual(spec.transition.frac_hi, 0.8)
 
@@ -1727,25 +1655,11 @@ class ManifestParsingTests(unittest.TestCase):
         for block in bad:
             with self.subTest(block=block):
                 with self.assertRaises(measure.MeasureError):
-                    measure.MeasureSpec.from_manifest(
-                        {
-                            "measure": {
-                                "node": "clk", "tran_step": "1p", "tran_stop": "1n",
-                                "transition": block,
-                            }
-                        }
-                    )
+                    self.parse(transition=block)
 
     def test_a_non_object_non_bool_transition_block_is_rejected(self):
         with self.assertRaises(measure.MeasureError):
-            measure.MeasureSpec.from_manifest(
-                {
-                    "measure": {
-                        "node": "clk", "tran_step": "1p", "tran_stop": "1n",
-                        "transition": "10-90",
-                    }
-                }
-            )
+            self.parse(transition="10-90")
 
 
 class ControlBlockTests(unittest.TestCase):
