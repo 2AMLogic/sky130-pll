@@ -871,6 +871,15 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   below. Plumbing manifests are **not** auto-routed: pass `--executor batch`
   explicitly. There is no "refuse before submit" outcome and no local fallback
   for them.
+- **Fleet status of the `ac` route (2026-12-01)**: proven end to end.
+  `sim/loop-ac-smoke/records/20261201-022246-ef7ae8d.md` (job
+  `klt-sim-d02e92cd68d4`, `c7i.4xlarge` spot, ngspice 47, longest deck 3.9 s,
+  PASS): the fleet ran the harness-composed AC sweep set byte-for-byte, returned
+  the four declared dumps, and the unchanged judge and reducer read the nominal
+  point to the same crossover and phase margin a local run of the same deck
+  gives (`sim/loop-ac/records/20260904-204534-3fcd920.md`, tt/27 degC:
+  452.3 kHz / 56.0 deg, 219.4 kHz / 49.0 deg, 303.9 kHz / 53.7 deg,
+  678.6 kHz / 53.8 deg).
 - **Tests**: `sim/tests/test_cp_klt.py` (`cp`, `ac` and bare decks: mocked
   `klt`, stdlib only), `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
