@@ -17,10 +17,15 @@ Backends
   path every record in `sim/` was minted by, and it is stdlib-only.
 - The ``batch`` backend (``--executor batch``, `sim/harness/cp_klt.py`, issue
   #290) submits the unit set to the Spot batch fleet as one `klt sim`
-  ``decks[]`` request. It takes the charge-pump (`cp`) analysis and transient
-  ``measure`` manifests (issue #365). Only `cp` is auto-routed to it on a host
-  that exports ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only
-  when asked for (issue #366). The backend **never falls back to local**: a
+  ``decks[]`` request. It takes the charge-pump (`cp`) analysis, transient
+  ``measure`` manifests (issue #365), ``ac`` manifests and bare-analysis
+  plumbing manifests (issue #653). Only `cp` and `ac` are auto-routed to it
+  on a host that exports ``KLT_SIM_BACKEND=batch``: both are cheap decks, so
+  the dispatch-host rule (a grid never runs locally there) applies to them
+  without launching a job the whole-job ceiling will kill. A `measure`
+  manifest uses it only when asked for (issue #366), and so does a plumbing
+  manifest -- "no analysis block" is not a positive identification of a deck
+  the route knows how to carry. The backend **never falls back to local**: a
   refused or failed submit raises. ``--jobs`` is the fleet job's worker-pool
   width, and a manifest's ``"batch_image_profile"`` key (``sim``/``simlong``)
   selects the fleet profile, i.e. the whole-job ceiling the job is killed at.
@@ -167,21 +172,19 @@ class ExecutorRefused(ValueError):
 
 def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = None) -> str:
     """`--executor` wins; otherwise the manifest's own `executor` key; else a
-    `cp` manifest on a host that exports `KLT_SIM_BACKEND=batch` routes to
-    `batch` (the dispatch-host rule: a grid never runs locally there); else
-    `local`. An unknown name is rejected by the caller.
+    `cp` or `ac` manifest on a host that exports `KLT_SIM_BACKEND=batch`
+    routes to `batch` (the dispatch-host rule: a grid never runs locally
+    there); else `local`. An unknown name is rejected by the caller.
 
     Raises :class:`ExecutorRefused` for `remote` (retired, issue #425) and for
-    `batch` on a manifest that has
-    neither a `cp` nor a transient `measure` block (the batch route only knows
-    how to submit those analyses). Only `cp` auto-routes to `batch`; a `measure`
-    manifest uses it when asked for.
+    `batch` on a manifest the deck-list route does not admit
+    (:func:`batch_admits`). Only `cp` and `ac` auto-route to `batch`; a
+    `measure` or a bare plumbing manifest uses it when asked for.
     """
     from . import cp_klt  # lazy: cp_klt imports this module
 
     explicit = cli_value or manifest.get("executor")
     on_batch_host = cp_klt.batch_requested(environ)
-    is_cp = bool(manifest.get("cp"))
     if explicit:
         name = explicit.strip()
         if name == "remote":
@@ -189,15 +192,41 @@ def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = N
                 "--executor remote was retired (issue #425); use --executor batch "
                 "(klt sim --backend batch) or --executor local"
             )
-        if name == "batch" and not (is_cp or manifest.get("measure")):
+        if name == "batch" and not batch_admits(manifest):
             raise ExecutorRefused(
-                "--executor batch is implemented for `cp` and transient `measure` "
-                "manifests only (it submits each patched deck as a klt sim decks[] request)"
+                "--executor batch is implemented for `cp`, transient `measure`, "
+                "`ac` and bare-analysis plumbing manifests only (it submits each "
+                "patched deck as a klt sim decks[] request)"
             )
         return name
-    if is_cp and on_batch_host:
+    if (manifest.get("cp") or manifest.get("ac")) and on_batch_host:
         return "batch"
     return DEFAULT_EXECUTOR
+
+
+#: The manifest blocks that name their own waveform dumps and so travel the
+#: deck-list route with those dumps declared as the unit's outputs.
+ANALYSIS_BLOCKS = ("cp", "measure", "ac")
+
+
+def is_plumbing(manifest: dict) -> bool:
+    """True for a manifest with none of :data:`ANALYSIS_BLOCKS`: its schematic
+    carries its own analysis card (e.g. `sim/pll`'s `.tran`) and the harness
+    injects nothing, so its unit promises no dump."""
+    return not any(manifest.get(block) for block in ANALYSIS_BLOCKS)
+
+
+def batch_admits(manifest: dict) -> bool:
+    """Whether the deck-list route (`cp_klt.CpBatchBackend`) carries this manifest.
+
+    It carries a manifest with an analysis block, or a bare **plumbing**
+    manifest -- but only one the PVT runner can run, i.e. with a
+    `schematic`. A manifest with no analysis block and no `schematic` (`{}`,
+    or the Fmax driver's: `search`/`moduli`, each modulus naming its own
+    schematic) is not admitted: the Fmax driver owns its own batch route and
+    resolves `batch` itself (issue #417).
+    """
+    return not is_plumbing(manifest) or "schematic" in manifest
 
 
 def build(
@@ -208,6 +237,7 @@ def build(
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
         from . import cp_klt  # lazy: cp_klt imports this module
+        from . import acmeasure as ac_mod
         from . import cpmeasure as cp_mod
         from . import measure as measure_mod
 
@@ -216,6 +246,10 @@ def build(
             spiceinit=spiceinit,
             cp_spec=cp_mod.CpSpec.from_manifest(manifest),
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),
+            ac_spec=ac_mod.AcSpec.from_manifest(manifest),
+            # A bare deck promises no dump; the backend says so explicitly
+            # rather than reading "no spec" as a wiring bug.
+            plumbing=is_plumbing(manifest),
             log=log,
             # `--jobs` is the worker-pool width on every backend: the fleet
             # job runs this many decks at once (bounded by the instance's
