@@ -11,6 +11,24 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-01
 
+- **PR #698**: test: share one minimal-manifest helper in measurement parser tests
+- **PR #697**: refactor(sim): dedupe stdlib imports and pass-through run_point stub
+- **PR #691**: sim: let a record's Supersedes line name every record it replaces
+- **PR #689**: fix(measurements): scope supersession to the experiment and read Supersedes like records_guard
+- **PR #688**: docs(measurements, sim): state the one-record Supersedes rule the rollup follows and record the #210 audit legs' re-pin disposition
+- **PR #685**: docs(design): move the divider-family citations to their f6eeac7 records
+- **PR #684**: docs(design): clarify cold-start capture windows from the ten-voltage VCO sweep
+- **PR #683**: docs(design): move the vco and vco-supply-pushing citations to their f6eeac7 records
+- **PR #682**: sim: unpin "the current record" from schematic and analysis prose, widen the guard beyond tb.json
+- **PR #678**: docs(design): move the loop-ac, pll and pfd-cp-resolution citations to their f6eeac7 records
+- **Issue #695** (closed): Remove 54 repeated local stdlib imports and duplicate pass-through stubs in sim/tests/test_execution.py
+- **Issue #692** (closed): Remove repeated clock and timing fields from measurement parser tests
+- **Issue #690** (closed): measurements: aggregate.py cannot read the backticked-with-prose Supersedes form, so a superseded vco record stays current in report.md
+- **Issue #687** (closed): measurements: the rollup's supersession resolver disagrees with the sim tree's own guard (keyed by bare id; defeated by trailing prose)
+- **Issue #686** (closed): sim: a record's Supersedes line names one record, so a re-qualification that absorbs several records of one campaign leaves the absorbed ones current in the rollup
+- **Issue #681** (closed): design: the cold-start capture window reads 0.201 V on the ten-point vco record (0.222 V on the six-point predecessor); DR-005 still cites the six-point figure
+- **Issue #679** (closed): sim: two non-manifest files still pin "the current record <id>", outside #673's tb.json guard
+- **Issue #677** (closed): Batch record says the pool width was "not reported" when the report carries environment.remote.concurrency
 - **PR #675**: sim(pll, jitter-floor): unpin "the current record" from tb.json prose and guard against it
 - **PR #676**: fix(sim): batch record states the pool width the fleet reported, not the request
 - **PR #672**: sim(loop-ac, pll): mint the f6eeac7 records on the batch fleet and record loop-ac's identical figures and pll's standing FAIL
