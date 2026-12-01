@@ -23,10 +23,15 @@ simulations that never ran:
 
 from __future__ import annotations
 
+import contextlib
+import copy
+import io
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -84,6 +89,11 @@ def _point_result(point, reason="ok", passed=True):
     return runner.PointResult(point=point, passed=passed, reason=reason)
 
 
+def _ok_run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
+    """A `run_point` seam stub that passes every point through untouched."""
+    return _point_result(point)
+
+
 # --------------------------------------------------------------------------
 # Charge-pump (`cp`) fixtures -- shared with test_executor.py / test_harness.py
 # --------------------------------------------------------------------------
@@ -121,8 +131,6 @@ ABORTING_LOG = (
 
 def _cp_block() -> dict:
     """The test_cpmeasure `cp` block on a 3-point VCTRL grid (kept small)."""
-    import copy
-
     block = copy.deepcopy(cpt.MANIFEST["cp"])
     block["vctrl_fractions"] = [0.3, 0.5, 0.7]
     return block
@@ -231,9 +239,6 @@ class _Harness:
 
     def run(self, argv, run_point, netlist: str = NETLIST):
         """Invoke the real CLI with a stubbed simulator. Returns (rc, stdout)."""
-        import contextlib
-        import io
-
         # The genuine writer, captured before the patch list below installs
         # this harness's fake: a snapshot taken at any other time binds
         # whatever `store_files` attribute is live then, and under an active
@@ -279,8 +284,6 @@ class ParallelExecutionTests(unittest.TestCase):
         return run_point
 
     def test_parallel_rows_are_in_manifest_order_not_completion_order(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             seen = []
@@ -300,8 +303,6 @@ class ParallelExecutionTests(unittest.TestCase):
                 self.assertIn(f"ok ({corner_id})", row)
 
     def test_parallel_and_serial_records_agree_row_for_row(self):
-        import tempfile
-
         def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
             # Deterministic per-point verdict, so any divergence between the
             # two runs is the execution model's fault, not the stub's.
@@ -322,8 +323,6 @@ class ParallelExecutionTests(unittest.TestCase):
             )
 
     def test_jobs_below_one_is_rejected(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             rc, out = h.run(["--jobs", "0"], self._scrambling_run_point([]))
@@ -331,28 +330,18 @@ class ParallelExecutionTests(unittest.TestCase):
             self.assertIn("--jobs must be at least 1", out)
 
     def test_serial_default_writes_no_execution_note(self):
-        import tempfile
-
-        def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
-            return _point_result(point)
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
-            rc, _out = h.run([], run_point)
+            rc, _out = h.run([], _ok_run_point)
             self.assertEqual(rc, 0)
             # An uninterrupted serial run is what every existing record was
             # produced by; its shape must not change.
             self.assertNotIn("**Execution**", h.record_path.read_text())
 
     def test_parallel_run_records_its_concurrency_in_the_record(self):
-        import tempfile
-
-        def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
-            return _point_result(point)
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
-            rc, _out = h.run(["-j", "2"], run_point)
+            rc, _out = h.run(["-j", "2"], _ok_run_point)
             self.assertEqual(rc, 0)
             text = h.record_path.read_text()
             self.assertIn("**Execution**", text)
@@ -439,8 +428,6 @@ class CheckpointResumeTests(unittest.TestCase):
         return seen, run_point
 
     def test_resume_runs_exactly_the_missing_points(self):
-        import tempfile
-
         all_ids = [p.corner_id for p in corners.build_matrix(MANIFEST, make_resolved_pdk().process_corners)]
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
@@ -477,8 +464,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertIn("2 segment(s)", h.record_path.read_text())
 
     def test_resume_after_a_manifest_change_fails_loudly(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             with self.assertRaises(KeyboardInterrupt):
@@ -496,8 +481,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertFalse(h.record_path.exists())
 
     def test_resume_after_a_netlist_change_fails_loudly(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             with self.assertRaises(KeyboardInterrupt):
@@ -513,8 +496,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertFalse(h.record_path.exists())
 
     def test_resume_with_a_different_point_list_fails_loudly(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             with self.assertRaises(KeyboardInterrupt):
@@ -538,8 +519,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertFalse(h.record_path.exists())
 
     def test_a_corrupted_checkpoint_aborts_instead_of_resuming(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             with self.assertRaises(KeyboardInterrupt):
@@ -558,8 +537,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertFalse(h.record_path.exists())
 
     def test_resume_without_a_checkpoint_fails_loudly(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             seen, run_point = self._recorder()
@@ -569,8 +546,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertEqual(seen, [])
 
     def test_resume_is_rejected_with_no_write(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             seen, run_point = self._recorder()
@@ -580,8 +555,6 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertEqual(seen, [])
 
     def test_a_fresh_run_refuses_to_clobber_an_existing_checkpoint(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
             with self.assertRaises(KeyboardInterrupt):
@@ -596,14 +569,9 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertEqual(seen, [])
 
     def test_an_existing_record_is_never_overwritten(self):
-        import tempfile
-
-        def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
-            return _point_result(point)
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
-            rc, _out = h.run([], run_point)
+            rc, _out = h.run([], _ok_run_point)
             self.assertEqual(rc, 0)
             original = h.record_path.read_text()
 
@@ -615,14 +583,9 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertEqual(h.record_path.read_text(), original)
 
     def test_resuming_an_already_completed_record_fails_loudly(self):
-        import tempfile
-
-        def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
-            return _point_result(point)
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
-            self.assertEqual(h.run([], run_point)[0], 0)
+            self.assertEqual(h.run([], _ok_run_point)[0], 0)
             seen, run_point_2 = self._recorder()
             rc, out = h.run(["--resume", RECORD_ID], run_point_2)
             self.assertEqual(rc, 1)
@@ -630,20 +593,13 @@ class CheckpointResumeTests(unittest.TestCase):
             self.assertEqual(seen, [])
 
     def test_no_write_run_leaves_no_checkpoint(self):
-        import tempfile
-
-        def run_point(pdk, spiceinit, manifest, netlist_text, point, work_dir):
-            return _point_result(point)
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp))
-            rc, _out = h.run(["--no-write"], run_point)
+            rc, _out = h.run(["--no-write"], _ok_run_point)
             self.assertEqual(rc, 0)
             self.assertFalse((h.exp_dir / "corners").exists())
 
     def test_resume_of_a_parallel_run_still_completes_every_point(self):
-        import tempfile
-
         all_ids = [p.corner_id for p in corners.build_matrix(MANIFEST, make_resolved_pdk().process_corners)]
         lock = threading.Lock()
         first_seen = []
@@ -691,8 +647,6 @@ class CheckpointFileTests(unittest.TestCase):
         return Path(tmp) / checkpoint_mod.CHECKPOINT_NAME
 
     def test_round_trips_a_measurement_bearing_result(self):
-        import tempfile
-
         measurement = measure_mod.Measurement(
             label="vctrl=0.900",
             oscillating=True,
@@ -719,8 +673,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertIsInstance(loaded[self.POINT.corner_id].measurements, tuple)
 
     def test_round_trips_an_ac_result_with_a_nested_gain_point(self):
-        import tempfile
-
         gain = ac_mod.LoopGainPoint(
             label="nominal", icp_a=1e-5, kvco_hz_per_v=3e8, n_divide=25.0, basis="sim/vco record"
         )
@@ -751,8 +703,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertEqual(loaded[self.POINT.corner_id].measurements[0].gain_point, gain)
 
     def test_round_trips_a_monte_carlo_trial_result(self):
-        import tempfile
-
         trial = mc_mod.McTrial(
             trial=1, seed=1, corner="tt", temp_c=27.0, supply_v=1.8, mismatch=True, process=False
         )
@@ -766,8 +716,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertEqual(loaded[trial.corner_id], result)
 
     def test_every_save_leaves_a_complete_parseable_file(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             fp = dict(self.FINGERPRINT, units=[f"tt_{t}c_1.80v" for t in range(5)])
@@ -786,8 +734,6 @@ class CheckpointFileTests(unittest.TestCase):
             )
 
     def test_refuses_a_stale_schema_version(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -799,8 +745,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertIn("schema version", str(ctx.exception))
 
     def test_refuses_a_result_filed_under_the_wrong_unit(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             ckpt = checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -813,8 +757,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertIn("files a result for", str(ctx.exception))
 
     def test_refuses_a_duplicated_unit(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             ckpt = checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -827,8 +769,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertIn("twice", str(ctx.exception))
 
     def test_refuses_a_result_dataclass_that_has_drifted(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             ckpt = checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -841,8 +781,6 @@ class CheckpointFileTests(unittest.TestCase):
             self.assertIn("harness changed", str(ctx.exception))
 
     def test_refuses_a_checkpoint_from_another_record(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -852,8 +790,6 @@ class CheckpointFileTests(unittest.TestCase):
                 )
 
     def test_refuses_a_result_for_a_unit_this_run_did_not_request(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             ckpt = checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -890,8 +826,6 @@ class CheckpointFileTests(unittest.TestCase):
         self.assertNotEqual(base["manifest_sha256"], edited["manifest_sha256"])
 
     def test_record_refuses_a_mismatched_unit_id(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             path = self._tmp_path(tmp)
             ckpt = checkpoint_mod.start(path, record_id=RECORD_ID, slug="fake", fp=self.FINGERPRINT)
@@ -905,8 +839,6 @@ class StaleArtifactTests(unittest.TestCase):
     an older simulation's measurements to a point that just timed out."""
 
     def test_purge_only_touches_the_named_units_files(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for name in (
@@ -927,9 +859,6 @@ class StaleArtifactTests(unittest.TestCase):
             )
 
     def test_a_rerun_clears_the_previous_attempts_dump_before_running(self):
-        import subprocess
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "spiceinit-src").write_text("* stub spiceinit\n")
@@ -965,8 +894,6 @@ class CpDispatchTests(unittest.TestCase):
         )
 
     def test_prepare_point_injects_the_cp_control_block_with_the_unit_prefix(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             unit = runner.prepare_point(CP_MANIFEST, NETLIST, self.POINT, Path(tmp))
         spec = cp_spec()
@@ -980,17 +907,12 @@ class CpDispatchTests(unittest.TestCase):
         self.assertTrue(unit.netlist_text.index(".endc") < unit.netlist_text.rindex(".end"))
 
     def test_prepare_point_is_pure(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             a = runner.prepare_point(CP_MANIFEST, NETLIST, self.POINT, Path(tmp))
             b = runner.prepare_point(CP_MANIFEST, NETLIST, self.POINT, Path(tmp))
         self.assertEqual(a, b)
 
     def test_conflicting_analysis_blocks_are_rejected_before_any_run(self):
-        import copy
-        import tempfile
-
         for other, block in (
             ("measure", {"node": "x", "tran_step": "1n", "tran_stop": "1u"}),
             ("ac", {"node": "x"}),
@@ -1008,8 +930,6 @@ class CpDispatchTests(unittest.TestCase):
                     )
 
     def test_a_cp_manifest_is_not_silently_run_as_a_monte_carlo_plumbing_check(self):
-        import tempfile
-
         trial = mc_mod.McTrial(
             trial=1, seed=1, corner="tt", temp_c=27.0, supply_v=1.8,
             mismatch=True, process=False,
@@ -1023,8 +943,6 @@ class CpDispatchTests(unittest.TestCase):
                 )
 
     def test_complete_run_reduces_every_dump_through_the_seam(self):
-        import tempfile
-
         spec = cp_spec()
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -1044,8 +962,6 @@ class CpDispatchTests(unittest.TestCase):
             self.assertEqual(len(sweep.resolution), 3)
 
     def test_missing_dump_fails_the_unit_and_keeps_coordinates(self):
-        import tempfile
-
         spec = cp_spec()
         prefix = f"{self.POINT.corner_id}-"
         gone = cp_mod.sweep_dump_name(1, 3, prefix)
@@ -1061,8 +977,6 @@ class CpDispatchTests(unittest.TestCase):
         self.assertTrue(sweep.point(1, 2).available)
 
     def test_missing_op_or_diagnostic_dump_also_fails_the_unit(self):
-        import tempfile
-
         spec = cp_spec()
         prefix = f"{self.POINT.corner_id}-"
         vi, pj = spec.diagnostic_coordinates()[0]
@@ -1076,8 +990,6 @@ class CpDispatchTests(unittest.TestCase):
                 self.assertIn(gone, res.reason)
 
     def test_unparseable_dump_fails_with_its_reason(self):
-        import tempfile
-
         spec = cp_spec()
         prefix = f"{self.POINT.corner_id}-"
         victim = cp_mod.sweep_dump_name(0, 0, prefix)
@@ -1099,8 +1011,6 @@ class CpDispatchTests(unittest.TestCase):
         self.assertEqual(spec.vctrl_fractions[0], res.measurements[0].point(0, 0).coord.vctrl_fraction)
 
     def test_timeout_and_ngspice_errors_keep_the_shared_judge(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             res = self._run(Path(tmp), timed_out=True, rc=-1, log="")
             self.assertFalse(res.passed)
@@ -1117,8 +1027,6 @@ class CpDispatchTests(unittest.TestCase):
             self.assertIn(cp_mod.COMPLETION_MARKER, res.reason)
 
     def test_timestep_too_small_aborts_are_the_cause_not_the_exit_time_complaint(self):
-        import tempfile
-
         # rc 0 and the marker present: the `Error:` line alone still fails the
         # unit (the pass criterion is untouched), but the aborts are the cause.
         with tempfile.TemporaryDirectory() as tmp:
@@ -1154,8 +1062,6 @@ class CpDispatchTests(unittest.TestCase):
             )
 
     def test_incomplete_or_empty_netlist_with_no_analysis_keeps_todays_reason(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             res = self._run(Path(tmp), log=EMPTY_NETLIST_COMPLAINT, rc=1)
             self.assertFalse(res.passed)
@@ -1163,8 +1069,6 @@ class CpDispatchTests(unittest.TestCase):
             self.assertEqual(res.reason, "ngspice reported: Error: incomplete or empty netlist")
 
     def test_unavailable_plateau_is_reported_but_is_not_an_execution_failure(self):
-        import tempfile
-
         # A flat zero current never produces a valid plateau/compliance window,
         # yet the dumps are complete: execution passes, availability says no.
         with tempfile.TemporaryDirectory() as tmp:
@@ -1174,9 +1078,6 @@ class CpDispatchTests(unittest.TestCase):
             self.assertFalse(sweep.compliance.both.available)
 
     def test_stale_dumps_of_an_interrupted_attempt_cannot_satisfy_a_rerun(self):
-        import subprocess
-        import tempfile
-
         spec = cp_spec()
         prefix = f"{self.POINT.corner_id}-"
         gone = cp_mod.sweep_dump_name(2, 4, prefix)
@@ -1238,8 +1139,6 @@ class CpResumeTests(unittest.TestCase):
         return run_point
 
     def test_resumed_results_equal_uninterrupted_results(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp_a, tempfile.TemporaryDirectory() as tmp_b:
             clean = {}
             ha = _Harness(Path(tmp_a), manifest=CP_MANIFEST)
@@ -1273,9 +1172,6 @@ class CpResumeTests(unittest.TestCase):
             self.assertFalse(hb.checkpoint_path.exists())
 
     def test_cli_rejects_conflicting_blocks_before_any_unit_runs(self):
-        import copy
-        import tempfile
-
         m = copy.deepcopy(CP_MANIFEST)
         m["ac"] = {"node": "x"}
         called = []
@@ -1291,8 +1187,6 @@ class CpResumeTests(unittest.TestCase):
         self.assertEqual(called, [])
 
     def test_cli_rejects_cp_in_monte_carlo_mode(self):
-        import tempfile
-
         with tempfile.TemporaryDirectory() as tmp:
             h = _Harness(Path(tmp), manifest=CP_MANIFEST)
             rc, out = h.run(["--mc"], lambda *a, **k: None)
@@ -1304,8 +1198,6 @@ class CpCheckpointRoundTripTests(unittest.TestCase):
     POINT = corners.PvtPoint(corner="tt", temp_c=27.0, supply_v=1.8)
 
     def test_unavailable_entries_reasons_and_resolution_deltas_survive(self):
-        import tempfile
-
         spec = cp_spec()
         prefix = f"{self.POINT.corner_id}-"
         gone = cp_mod.sweep_dump_name(0, 1, prefix)
