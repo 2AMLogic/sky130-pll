@@ -2,7 +2,7 @@
 # Tests for scripts/ci-housekeeping-gate.sh and the wiring of its decision in
 # .github/workflows/ci.yml (#694).
 #
-# Three layers, each cheap and PDK-free:
+# Four layers, each cheap and PDK-free:
 #   1. the decision on fixture path lists (--paths-from): which path sets are
 #      housekeeping-only, under which event, and the fail-closed edges;
 #   2. the decision on a real git diff in a throwaway repo, including the
@@ -14,7 +14,11 @@
 #      concurrency cancels only pull_request runs, its comment records that a
 #      pending `main` push run superseded by a newer push is an accepted
 #      no-verdict `cancelled` (#715), and there is no trigger-level paths
-#      filter.
+#      filter;
+#   4. the soundness invariant (#716): no gated heavy step reads a
+#      housekeeping path -- the signoff inventory names none, and no test
+#      file refers to one beyond a pinned allowlist of throwaway-fixture
+#      literals.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gate="$here/../ci-housekeeping-gate.sh"
@@ -284,5 +288,126 @@ grep -qF '"check:ci": "npm run check:base"' "$root/package.json"
 expect "package.json: check:ci is unchanged" $?
 grep -qF 'scripts/tests/test_ci_housekeeping_gate.sh' "$root/package.json"
 expect "package.json: the gate test is part of test:shell" $?
+
+# =============================================================================
+# 4. the soundness invariant (#716): no gated heavy step reads a housekeeping
+#    path
+# =============================================================================
+# The gate skips the heavy steps for a housekeeping-only pull request (layer
+# 1). That is sound only while no heavy step can fail because of a file in the
+# set -- the invariant stated in the gate's header. The lint drivers' half of
+# it is checked by test_lint_drivers.sh ("vendored trees' syntax errors are
+# not reported"); the two couplings the header merely asserts are checked here.
+
+# 4a. signoff/run-signoff.sh --check reads signoff/block-manifest.json and
+#     every signoff/inventory/*.json, and hands each inventoried path to klt
+#     signoff: no string value in those files may be a housekeeping path.
+#     Every string value is put to the gate itself -- one --paths-from list
+#     per value, prose and argv elements included -- so the classification is
+#     the gate's, not a second copy of it.
+inventory=( "$root"/signoff/inventory/*.json "$root/signoff/block-manifest.json" )
+present=0
+for f in "${inventory[@]}"; do [ -f "$f" ] || present=1; done
+expect "inventory: the inventory files and the block manifest are present" "$present"
+
+# json_strings FILES: every string value in the JSON documents, NUL-separated.
+json_strings() {
+  python3 - "$@" <<'PY'
+import json
+import sys
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+
+
+for path in sys.argv[1:]:
+    with open(path, "rb") as handle:
+        for string in strings(json.load(handle)):
+            sys.stdout.buffer.write(string.encode() + b"\0")
+PY
+}
+json_strings "${inventory[@]}" > "$T/strings"
+expect "inventory: every inventory file and the block manifest parses" $?
+[ -s "$T/strings" ]
+expect "inventory: they carry at least one string value" $?
+: > "$T/housekeeping"
+while IFS= read -r -d '' string; do
+  [ "$(printf '%s\0' "$string" | bash "$gate" --event pull_request --paths-from - 2>/dev/null)" = heavy=false ] \
+    && printf '%s\n' "$string" >> "$T/housekeeping"
+done < "$T/strings"
+[ -s "$T/strings" ] && [ ! -s "$T/housekeeping" ]
+expect "inventory: no string value in the inventory or the block manifest is a housekeeping path" $?
+[ ! -s "$T/housekeeping" ] || { echo "    the gate skips on these:"; sed 's/^/      /' "$T/housekeeping"; }
+
+# 4b. The content pattern for 4c. A regex over file contents cannot call the
+#     gate's case statement, so the set is spelled out here and tied back to
+#     the gate: the pattern must see every fixture path the gate skips on --
+#     house[@], one sample per housekeeping alternative (layer 1). A new
+#     alternative in the gate comes with a new sample there, and fails here
+#     until the pattern sees it too. It matches the bare tokens, so a path
+#     assembled at runtime (a stem plus a suffix, a path joined from parts)
+#     is seen as well; the boundary classes keep work_logx and WORK_LOGGER
+#     out. POSIX ERE, not the GNU \b extension.
+hk_re='(^|[^A-Za-z0-9_])(work_log|WORK_LOG|WORK_PLAN)([^A-Za-z0-9_]|$)|\.(loom|claude|agents)([^A-Za-z0-9_]|$)'
+cond=0
+for p in "${house[@]}"; do
+  grep -qE "$hk_re" <<< "$p" || { cond=1; echo "    the pattern misses '$p'"; }
+done
+expect "pattern: sees every housekeeping fixture path the gate skips on" "$cond"
+
+# 4c. npm run test reads no committed housekeeping path: no file under a
+#     test:unit root, or in a directory test:shell runs a script from, has a
+#     line naming one beyond the allowlist below. Both lists come from
+#     package.json, so a root added there is scanned with no edit here. The
+#     allowlist is exact in both directions -- a file is listed with the
+#     number of its matching lines, and a new matching line in a listed file,
+#     a matching line anywhere else, or a stale entry all fail. Every listed
+#     line is a literal for a throwaway repository (built under mktemp, or a
+#     fake /tmp/repo) or an assertion that such a path is absent from a lint
+#     listing; none reads a committed file. This file scans itself, so a line
+#     added here or removed here that names the set means a new number.
+pkg="$root/package.json"
+mapfile -t unit_roots < <(grep -oE -- '--start-directory [^ ]+' "$pkg" | awk '{print $2}')
+shell_tests="$(grep -oE '"test:shell": *"[^"]*"' "$pkg" | sed -E 's/^"test:shell": *"//; s/"$//')"
+mapfile -t shell_dirs < <(grep -oE 'bash [^ &|;]+\.sh' <<< "$shell_tests" | sed -E 's#^bash ##; s#/[^/]*$##' | sort -u)
+mapfile -t scan_roots < <(printf '%s\n' "${unit_roots[@]}" "${shell_dirs[@]}" | sort -u)
+cond=0
+[ "${#unit_roots[@]}" -gt 0 ] && [ "${#shell_dirs[@]}" -gt 0 ] || cond=1
+for d in "${scan_roots[@]}"; do [ -d "$root/$d" ] || cond=1; done
+expect "tests: every test:unit root and test:shell directory is found in package.json and exists" "$cond"
+[ "$cond" -eq 0 ] || echo "    roots: ${scan_roots[*]:-none}"
+
+: > "$T/hits"
+while IFS= read -r -d '' f; do
+  c="$(grep -cE "$hk_re" "$root/$f")"
+  [ "$c" -eq 0 ] || printf '%s %s\n' "$f" "$c" >> "$T/hits"
+done < <(git -C "$root" ls-files -z -- "${scan_roots[@]}")
+
+cat > "$T/allow" <<'X'
+# file  matching lines
+scripts/tests/test_ci_housekeeping_gate.sh 21
+scripts/tests/test_lint_drivers.sh 14
+sim/tests/test_staging.py 4
+X
+grep -v '^#' "$T/allow" > "$T/allow.pinned"
+diff -u "$T/allow.pinned" "$T/hits" > "$T/diff"
+expect "tests: no file under the test roots names a housekeeping path beyond the pinned allowlist" $?
+if [ -s "$T/diff" ]; then
+  cat "$T/diff"
+  # Only the files whose line moved: the allowlisted files that did not
+  # change are not what the failure is about.
+  grep -E '^[-+][^-+]' "$T/diff" | sed -E 's/^[-+]//' | awk '{print $1}' | sort -u > "$T/drifted"
+  while IFS= read -r f; do
+    grep -nE "$hk_re" "$root/$f" | sed "s|^|$f:|"
+  done < "$T/drifted"
+fi
 
 echo "1..$n"; [ "$fails" -eq 0 ]
