@@ -909,7 +909,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--supply-tol", type=float, help="supply tolerance override (0 = nominal-only point)")
     p.add_argument("--subset-reason", help="required with any override, recorded in the evidence record")
     p.add_argument("--allow-pdk-mismatch", action="store_true", help="run even if the resolved PDK commit != sim/pdk.json's pin")
-    p.add_argument("--supersedes", help="record-id this run's record supersedes")
+    p.add_argument(
+        "--supersedes",
+        help=(
+            "record-id this run's record supersedes, or a comma-separated list "
+            "when it re-measures several records of the campaign (each must "
+            "exist in the experiment's records/)"
+        ),
+    )
     p.add_argument(
         "-j",
         "--jobs",

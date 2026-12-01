@@ -230,7 +230,7 @@ class EvidenceRecord:
     detail: str
     spec_rows: list[int]
     path: Path  # repo-root-relative
-    supersedes: str | None = None
+    supersedes: tuple[str, ...] = ()  # every id on its **Supersedes** line
     spec_rows_source: str = SOURCE_RECORD
     spec_rows_note: str = ""
 
@@ -298,22 +298,27 @@ def parse_spec_rows(spec_path: Path) -> list[SpecRow]:
     return rows
 
 
-def _parse_supersedes(value: str) -> str | None:
-    """The record id a `**Supersedes**` field names, read the way the sim
-    tree's own guard reads it (`sim/harness/records_guard._parse_supersedes`).
+def _parse_supersedes(value: str) -> tuple[str, ...]:
+    """The record ids a `**Supersedes**` field names, in order and without
+    repeats, read the way the sim tree's own guard reads it
+    (`sim/harness/records_guard._parse_supersedes`).
 
-    The field's attested forms (that module's doc) are a bare id, a backticked
-    id followed by prose, or one of the two "first record" wordings -- so the
-    id is *searched* for on the line. Requiring the whole field to be exactly
-    one id resolved the trailing-prose form to nothing and left its target
-    listed as current (issue #687). Where the guard refuses an unparseable
-    value at write time, a committed record is only read: a value naming no
-    id supersedes nothing.
+    The field is one id, a comma-separated list of them (issue #686 -- a
+    re-qualification that re-measures several records names them all), a
+    backticked id followed by prose, or one of the two "first record"
+    wordings. Each comma-separated token is *searched* for its id, so the
+    prose form still resolves (issue #687). Where the guard refuses an
+    unparseable value at write time, a committed record is only read: a
+    value naming no id supersedes nothing.
     """
     if value.startswith("(none") or re.match(r"none\b", value):
-        return None
-    found = RECORD_ID_RE.search(value)
-    return found.group(0) if found else None
+        return ()
+    ids: list[str] = []
+    for token in value.split(","):
+        found = RECORD_ID_RE.search(token)
+        if found and found.group(0) not in ids:
+            ids.append(found.group(0))
+    return tuple(ids)
 
 
 _SIM_FIELD_RE = {
@@ -413,7 +418,7 @@ def parse_layout_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
         detail=detail,
         spec_rows=citation.rows,
         path=path.relative_to(repo_root),
-        supersedes=None,
+        supersedes=(),
         spec_rows_source=citation.source,
         spec_rows_note=citation.note,
     )
@@ -446,8 +451,10 @@ def compute_superseded_ids(
 
     Mirrors each tree's own status/supersession convention rather than
     inventing a new one: sim/README.md's "Status / supersession language"
-    (`Supersedes` field on the newer record) and layout/README.md's
-    `reports/LATEST` pointer.
+    (`Supersedes` field on the newer record -- every id of a list, issue
+    #686) and layout/README.md's
+    `reports/LATEST` pointer. A record naming itself supersedes nothing by
+    that token: the rollup never omits a record over its own malformed line.
 
     Both are scoped to the experiment, as each tree defines them: a sim
     record's `Supersedes` target is resolved among that record's own
@@ -459,8 +466,9 @@ def compute_superseded_ids(
     """
     named: set[tuple[str, str, str]] = set()
     for r in records:
-        if r.supersedes:
-            named.add((r.kind, r.block, r.supersedes))
+        named.update(
+            (r.kind, r.block, s) for s in r.supersedes if s != r.record_id
+        )
     latest_by_block = _layout_latest_ids(repo_root, records)
 
     superseded: set[tuple[str, str, str]] = set()

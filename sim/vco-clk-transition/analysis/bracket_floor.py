@@ -72,8 +72,13 @@ from analysis_common import (  # noqa: E402
     parse_floor_records,
     repo_rel as _repo_rel,
     spice_literal,
+    supersedes_value,
     tran_card,
 )
+# The one harness import an analysis script makes: `records_guard` is
+# stdlib-only, and `supersedes_ids` is what defines the `**Supersedes**`
+# field's syntax, so reading it from anything else drifts (issue #696).
+from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 TRANSITION_EXPERIMENT = REPO_ROOT / "sim" / "vco-clk-transition"
 FLOOR_EXPERIMENT = REPO_ROOT / "sim" / "jitter-floor"
@@ -97,11 +102,6 @@ _TRANSITION_DETAIL_RE = re.compile(
 _ANALYSIS_IDENTITY_TRAN_RE = re.compile(
     r"^\s*- \*\*Analysis identity\*\*:\s*tran\s+(?P<step>\S+)\s+(?P<stop>\S+)", re.M
 )
-#: Whom a record supersedes; standing is derived from these, never stored
-#: (sim/README.md, "Status / supersession language").
-_SUPERSEDES_RE = re.compile(
-    r"^\s*- \*\*Supersedes\*\*:\s*`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})", re.M
-)
 
 
 def current_record(records: list) -> Path:
@@ -109,11 +109,21 @@ def current_record(records: list) -> Path:
 
     A directory legitimately holds a superseded record beside the one that
     replaced it (the append-only rule keeps both), so "the" record is derived:
-    every id named on some record's `Supersedes` line is set aside, and
-    exactly one must remain."""
+    every id named on some record's `Supersedes` line -- every id of a list
+    (issue #686), read by `records_guard.supersedes_ids`, which defines the
+    field's syntax (issue #696) -- is set aside, and exactly one must remain.
+    A token that is not a record id is refused, never dropped: dropped, the
+    record it would have named stays current."""
     superseded = set()
     for path in records:
-        superseded.update(m.group("id") for m in _SUPERSEDES_RE.finditer(path.read_text()))
+        try:
+            superseded.update(
+                supersedes_ids(
+                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
+                )
+            )
+        except RecordsGuardError as exc:
+            raise AnalysisError(str(exc)) from exc
     current = [p for p in records if p.stem not in superseded]
     if len(current) != 1:
         raise AnalysisError(

@@ -502,7 +502,9 @@ report.py`) with these mandatory fields:
 - **Result** — per-point pass/fail table plus an overall verdict.
 - **Links** — testbench, netlist snapshot, raw per-point logs.
 - **Timestamp / author** — UTC creation time and who (human or agent) ran it.
-- **Supersedes** (optional) — the prior `<record-id>` this record supersedes.
+- **Supersedes** (optional) — the prior `<record-id>` this record supersedes,
+  or a comma-separated list of them when it supersedes several (see "Status /
+  supersession language" below).
 
 ### Status / supersession language
 
@@ -511,14 +513,54 @@ derived rather than stored: `Status` is not itself a record field. The
 superseding record carries **Supersedes**; the superseded record is never
 edited to add a back-reference — read forward to find what superseded it.
 
+**One record may supersede several** (issue #686). A campaign that
+accumulated its coverage across several records — `divider-n64`'s
+per-process-corner rows, for instance — and was then re-measured by one
+record has every one of them absorbed, so `**Supersedes**` holds a
+comma-separated list of record ids: `--supersedes A, B` on
+`run_corners.py` / `run_fmax.py`, rendered by `report.py` as
+`- **Supersedes**: A, B` (a single id stays bare, as every earlier record
+has it). The single-id rules apply per id:
+
+- `records_guard` refuses the write if **any** named id is not a record in
+  that `records/` dir, and a token that is not a record id is refused
+  outright — a silently dropped id would leave a re-measured record current
+  in the rollup, which is the gap this closes. Whitespace around an id and a
+  trailing comma are tolerated; a repeated id counts once.
+- `measurements/aggregate.py` reads every id and marks each named record
+  superseded. A one-id record behaves exactly as before the list existed.
+- A committed record whose `**Supersedes**` names itself is refused as the
+  malformed chain it is (the smallest cycle); the aggregator, for its part,
+  never lets a record supersede itself.
+- The list is the one line. A backticked id may carry prose after its
+  closing backtick (`vco`'s widening note); that prose ends the list, so a
+  comma inside it is not a separator.
+
+**Documented residual (issue #686).** Three divider-family records minted
+under `c6d73a3` were re-measured point-for-point by the `f6eeac7`
+re-qualification (#297) yet stay **current**: the superseding records were
+minted while a `**Supersedes**` line could hold one id, and a record is never
+edited to add one.
+
+| Record | Points | Re-measured by |
+|---|---|---|
+| `sim/divider-n5/records/20260911-100824-7d2f839.md` | 3 (ss/125 °C × 3 supplies) | `20261130-081339-4154748` (names `…095824-7d2f839`) |
+| `sim/divider-n64/records/20260911-101305-7d2f839.md` | 1 (tt/27 °C/1.80 V) | `20261130-223503-420f4c3` (names `…074438-073b241`) |
+| `sim/divider-n64/records/20260911-160518-3b65794.md` | 6 (ss row, −40/27 °C) | `20261130-223511-420f4c3` (names `…104400-7d2f839`) |
+
+The `f6eeac7` records are the authoritative re-measurement — the campaign
+rows above say so, and the cell-by-cell comparison is issue #686's table.
+The rollup counts the three as current until records naming them are minted,
+which is a re-run, never a retroactive edit.
+
 ## Append-only rule
 
 `records/*.md`, `netlist-snapshots/*.spice`, `corners/<record-id>/*` and
 `manifests/artifacts/*.manifest.json` are written once and never edited or
 deleted after creation, even to fix a typo. (For a run minted after DR-012
 the last of these replaces the two middle ones; see "Retention policy".)
-A correction is a new record naming the one it supersedes. Only `testbench/`
-and this README are mutable.
+A correction is a new record naming the record or records it supersedes.
+Only `testbench/` and this README are mutable.
 
 This is why a record minted before the **Spec row(s)** field existed was not
 retro-fitted with one when issue #152 introduced it: back-filling the

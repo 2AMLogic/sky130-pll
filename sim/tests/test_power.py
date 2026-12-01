@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import json
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,10 @@ sys.path.insert(0, str(POWER_DIR))
 mint_mod = load_module("power_mint", POWER_DIR / "mint.py")
 shard_mod = load_module("power_shard", POWER_DIR / "shard.py")
 build_mod = load_module("power_build", POWER_DIR / "build.py")
+# `sim/` is on sys.path once mint.py has loaded; the shared **Supersedes**
+# readers the minted record is read back with (issue #696).
+import analysis_common  # noqa: E402
+from harness.records_guard import supersedes_ids  # noqa: E402
 
 VDD = 1.8
 DT = 0.05e-9
@@ -500,6 +505,88 @@ class MintProvenanceTests(unittest.TestCase):
             rc = self._run_main(["--dry-run", "--record-id", "unittest-record"])
         self.assertEqual(rc, 0)
         mri.assert_not_called()
+
+
+class MintSupersedesTests(unittest.TestCase):
+    """`mint.main`'s `--supersedes` is validated against `records/<id>.md`
+    before anything is written and rendered in the form the shared readers
+    read back (issue #696). The CLI runs against a temporary copy of
+    `sim/power/` so both its predecessors and its outputs are the test's own."""
+
+    RECORD_ID = "20990101-000000-abcdef0"
+    A = "20990101-000001-abcdef0"
+    B = "20990101-000002-abcdef0"
+    ABSENT = "20990101-000003-abcdef0"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.here = Path(tmp.name)
+        shutil.copytree(POWER_DIR / "testbench", self.here / "testbench")
+        (self.here / "records").mkdir()
+        for rid in (self.A, self.B):
+            (self.here / "records" / f"{rid}.md").write_text(
+                f"# Record {rid}\n\n- **Record ID**: {rid}\n"
+            )
+        self.reports_dir = self.here / "reports-in"
+        self.reports_dir.mkdir()
+        for b in mint_mod.BLOCKS:
+            (self.reports_dir / f"{b}.report.json").write_text(json.dumps({"corners": []}))
+        patcher = mock.patch.object(mint_mod, "HERE", self.here)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _mint(self, *argv):
+        """Run the CLI with every block report in place; the printed record."""
+        out = StringIO()
+        with mock.patch.object(mint_mod.report_mod, "git_info",
+                               return_value={"sha": "0" * 40, "dirty": False}), \
+             contextlib.redirect_stdout(out):
+            mint_mod.main([*argv, "--record-id", self.RECORD_ID,
+                           "--reports-dir", str(self.reports_dir)])
+        return out.getvalue()
+
+    def _supersedes_ids(self, text: str) -> tuple[str, ...]:
+        """The ids the shared readers find on the minted record's line."""
+        return supersedes_ids(analysis_common.supersedes_value(text))
+
+    def assert_nothing_written(self):
+        self.assertFalse((self.here / "records" / f"{self.RECORD_ID}.md").exists())
+        self.assertFalse((self.here / "reports" / self.RECORD_ID).exists())
+        self.assertFalse((self.here / "netlist-snapshots" / self.RECORD_ID).exists())
+
+    def test_no_flag_renders_no_supersedes_line(self):
+        text = self._mint("--dry-run")
+        self.assertIsNone(analysis_common.supersedes_value(text))
+        self.assertEqual(self._supersedes_ids(text), ())
+
+    def test_one_existing_id_renders_bare(self):
+        text = self._mint("--dry-run", "--supersedes", self.A)
+        self.assertIn(f"- **Supersedes**: {self.A}\n", text)
+        self.assertEqual(self._supersedes_ids(text), (self.A,))
+
+    def test_a_quoted_repeated_list_renders_each_id_once_in_order(self):
+        text = self._mint("--dry-run", "--supersedes", f"`{self.B}`, {self.A}, {self.B}`,")
+        self.assertIn(f"- **Supersedes**: {self.B}, {self.A}\n", text)
+        self.assertEqual(self._supersedes_ids(text), (self.B, self.A))
+
+    def test_an_absent_second_id_is_refused_before_writing(self):
+        for value in (f"{self.A}, {self.ABSENT}", self.ABSENT):
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit) as ctx:
+                    self._mint("--supersedes", value)
+                self.assertIn("--supersedes", str(ctx.exception))
+                self.assertIn(str(self.here / "records" / f"{self.ABSENT}.md"), str(ctx.exception))
+                self.assert_nothing_written()
+
+    def test_a_malformed_second_token_is_refused_before_writing(self):
+        for value in (f"{self.A}, bad-token", f"{self.A}, {self.B}abc"):
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit) as ctx:
+                    self._mint("--supersedes", value)
+                self.assertIn("--supersedes", str(ctx.exception))
+                self.assertIn("is not a record id", str(ctx.exception))
+                self.assert_nothing_written()
 
 
 class ToBodyTests(unittest.TestCase):

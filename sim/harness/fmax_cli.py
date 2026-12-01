@@ -453,7 +453,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--temps")
     p.add_argument("--supply-tol", type=float)
     p.add_argument("--subset-reason")
-    p.add_argument("--supersedes", help="record-id this run's record supersedes")
+    p.add_argument("--supersedes", help="record-id this run's record supersedes, or a "
+                    "comma-separated list when it re-measures several records of the "
+                    "campaign (each must exist in the experiment's records/)")
     p.add_argument("--executor", choices=executor_mod.EXECUTORS,
                    help="default: the manifest's, else local. `batch` submits through "
                         "`klt sim --backend batch` (S3 job contract)")
