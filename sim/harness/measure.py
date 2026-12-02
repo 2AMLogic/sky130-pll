@@ -7,10 +7,10 @@ plumbing check, not a design measurement -- it cannot say what frequency the
 DUT ran at, whether a loop locked, or how asymmetric the output clock was.
 This module is the missing measurement layer.
 
-Two halves, deliberately separated so the arithmetic is testable without a
-simulator (`sim/tests/test_measure.py` drives the reduction below from
-synthetic traces; `sim/tests/test_measure_spec.py` the manifest schema and
-the stimulus):
+The stimulus and reduction can be tested independently without a simulator.
+`sim/tests/test_measure_spec.py` covers the manifest schema and stimulus,
+`sim/tests/test_measure_waveform.py` checks the waveform primitives, and
+`sim/tests/test_measure.py` drives trace-level reduction and grading.
 
 1. **Stimulus** -- `build_control_block` composes the ngspice `.control`
    section the runner injects into each patched netlist: initial conditions,
@@ -189,7 +189,7 @@ re-derive this:
    independent, uniformly-spread grid phases. Against row 9's 40 ps budget:
    200 ps buys a worst case of 100 ps (2.5x the whole budget), 20 ps buys
    10 ps (a quarter of it -- 6.4 ps at `sim/pll-lock-mc`'s own measured
-   period), 10 ps buys 5 ps. `sim/tests/test_measure.py`'s
+   period), 10 ps buys 5 ps. `sim/tests/test_measure_waveform.py`'s
    `DumpGridResolutionFloorTests` pins those two figures.
 3. **Cost it honestly.** `tran_step` also caps ngspice's internal timestep, so
    a 10x finer grid is roughly a 10x wall-clock cost on a campaign whose

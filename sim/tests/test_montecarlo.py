@@ -258,7 +258,7 @@ def _square_wave_dump(period_s: float, n_cycles: int, dt_s: float, vdd: float) -
     every rising edge lands at exactly the same step offset each cycle with
     no floating-point drift -- a deterministic wiring check, not a re-test of
     `measure.py`'s own arithmetic (already exhaustively covered by
-    `sim/tests/test_measure.py`'s `PeriodJitterTests`).
+    `sim/tests/test_measure_waveform.py`'s `PeriodJitterTests`).
     """
     period_steps = round(period_s / dt_s)
     half_steps = period_steps // 2

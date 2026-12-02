@@ -1,17 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for the spec/stimulus half of the measurement layer: the
-manifest schema and the ngspice cards it emits -- the `.control` stimulus
-and the `.options` card (`sim/harness/measure_spec.py`, issue #640). The
-measurement layer is reached only through the public `harness.measure`
-façade, which re-exports those names.
+"""Test SPICE time literals, the manifest schema and the ngspice cards it emits.
 
-Split out of `test_measure.py` (issue #748), which keeps the trace-reduction
-tests, so a contributor changing a manifest option has one focused suite
-covering how the `measure` block parses, the ngspice cards it emits, and how
-the option appears in the record.
-
-No PDK, no ngspice and no xschem required: every test below builds its
-manifest or `MeasureSpec` by hand and reads the emitted ngspice text back.
+The tests exercise `sim/harness/measure_spec.py` through the public
+`harness.measure` façade. They parse literals and manifests and check the
+generated `.control` stimulus and `.options` card without running ngspice.
 
     python3 -m unittest discover -s sim/tests -p 'test_measure_spec.py'
 """
@@ -26,6 +18,25 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 
 from harness import measure  # noqa: E402
+
+
+class TimeSuffixTests(unittest.TestCase):
+    def test_spice_suffixes(self):
+        self.assertAlmostEqual(measure.parse_spice_time("50p"), 50e-12)
+        self.assertAlmostEqual(measure.parse_spice_time("200n"), 200e-9)
+        self.assertAlmostEqual(measure.parse_spice_time("40u"), 40e-6)
+        self.assertAlmostEqual(measure.parse_spice_time("1.5m"), 1.5e-3)
+        self.assertAlmostEqual(measure.parse_spice_time("2ns"), 2e-9)
+        self.assertAlmostEqual(measure.parse_spice_time("3"), 3.0)
+
+    def test_meg_is_not_milli(self):
+        # SPICE's classic footgun: "m" is milli, "meg" is 1e6.
+        self.assertAlmostEqual(measure.parse_spice_time("1meg"), 1e6)
+        self.assertAlmostEqual(measure.parse_spice_time("1m"), 1e-3)
+
+    def test_rejects_garbage(self):
+        with self.assertRaises(measure.MeasureError):
+            measure.parse_spice_time("later")
 
 
 class ManifestParsingTests(unittest.TestCase):
