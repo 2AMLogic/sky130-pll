@@ -54,6 +54,20 @@ if str(_HERE) not in sys.path:
 from manifest_guards import generic_input_path, iter_cited_evidence  # noqa: E402
 
 
+def _report(header, lines, remediation):
+    """Print one failed check to stderr: ``error: <header>``, each line of
+    ``lines`` indented under it, then a blank line and the remediation.
+
+    The sibling ``manifest_guards._report`` indents its remediation instead;
+    the blank line is the shape every multi-line error message of this
+    script has had, and the tests pin its text.
+    """
+    print(f"error: {header}", file=sys.stderr)
+    for line in lines:
+        print(f"  {line}", file=sys.stderr)
+    print(f"\n{remediation}", file=sys.stderr)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -84,81 +98,60 @@ def main(argv=None):
     try:
         errors = check_item3_records(manifest, readme_text)
     except ManifestShapeError as exc:
-        print(
-            "error: cannot extract a record ID from the manifest's item-3 "
+        _report(
+            "cannot extract a record ID from the manifest's item-3 "
             "evidence:",
-            file=sys.stderr,
-        )
-        print(f"  {exc}", file=sys.stderr)
-        print(
-            "\nUpdate the manifest's item 3 evidence file to a "
+            [str(exc)],
+            "Update the manifest's item 3 evidence file to a "
             "layout/<block>/reports/<record-id>/... path.",
-            file=sys.stderr,
         )
         return 1
 
     if errors:
-        print("error: README record IDs do not match the manifest:", file=sys.stderr)
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nUpdate README.md to cite the record the manifest's item 3 "
+        _report(
+            "README record IDs do not match the manifest:",
+            errors,
+            "Update README.md to cite the record the manifest's item 3 "
             "evidence names, or update the manifest. If the mismatching "
             "citation is a deliberate historical reference, put "
             f"{HISTORICAL_RECORD_MARKER} back on its citing line.",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_counts_and_kind(repo_root, manifest, readme_text)
     if errors:
-        print(
-            "error: prose disagrees with signoff/tier-report.json or the manifest:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nThe rendered report is the verdict of record; update the prose to "
+        _report(
+            "prose disagrees with signoff/tier-report.json or the manifest:",
+            errors,
+            "The rendered report is the verdict of record; update the prose to "
             "match it (re-render first with `bash signoff/run-signoff.sh` if the "
             "manifest changed).",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_item8_disclosure(repo_root, manifest)
     if errors:
-        print(
-            "error: the item-8 generic envelope does not disclose what its "
+        _report(
+            "the item-8 generic envelope does not disclose what its "
             "characterization report records:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nName every FAIL row in a sentence that says FAIL and every "
+            errors,
+            "Name every FAIL row in a sentence that says FAIL and every "
             "no-evidence row in a sentence that says \"no evidence\" -- the "
             "envelope's status: pass does not cover them (signoff/README.md).",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_no_pin_literals(readme_text)
     if errors:
-        print(
-            "error: signoff/README.md restates a full pin value as a literal:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nDo not restate pin values in prose: a restated copy cannot be "
+        _report(
+            "signoff/README.md restates a full pin value as a literal:",
+            errors,
+            "Do not restate pin values in prose: a restated copy cannot be "
             "checked against anything and has gone stale on every re-pin. "
             "Point at the authoritative field instead -- the manifest's "
             "per-item content_hash or the cited envelope's "
             "provenance.*.content_hash -- and state the invariant (guard 1 "
             "re-hashes the artifact from its live bytes on every run).",
-            file=sys.stderr,
         )
         return 1
 

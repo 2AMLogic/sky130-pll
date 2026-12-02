@@ -46,74 +46,77 @@ def run_check(repo_root):
     return code, stderr.getvalue()
 
 
-class TestReadmeManifestConsistency(unittest.TestCase):
-    """Test the readme-manifest-consistency.py check."""
+RECORD_ID = "20260924-041509-c53e7c4"
+
+
+class _SignoffRepoTestCase(unittest.TestCase):
+    """The scratch repo every test class here drives the check over: a
+    temporary tree holding a ``signoff/`` directory, a writer for the
+    ``block-manifest.json`` schema the check reads, and the in-process run."""
 
     def setUp(self):
-        """Create a temporary repo structure for testing."""
         self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
         self.repo_root = pathlib.Path(self.temp_dir.name)
         self.signoff_dir = self.repo_root / "signoff"
         self.signoff_dir.mkdir()
 
-    def tearDown(self):
-        """Clean up temporary files."""
-        self.temp_dir.cleanup()
+    def _write_manifest(
+        self, item3_file=None, cite_item8=False, kind="mixed-signal", block="sky130-pll"
+    ):
+        """Write ``signoff/block-manifest.json`` whose item 3 cites
+        ``item3_file`` (by default ``RECORD_ID``'s DRC report), adding the
+        item-8 generic envelope citation when ``cite_item8`` is true."""
+        if item3_file is None:
+            item3_file = f"layout/pll/reports/{RECORD_ID}/drc.json"
+        evidence = {
+            "3": {
+                "file": item3_file,
+                "content_hash": "sha256:deadbeef",
+            }
+        }
+        if cite_item8:
+            evidence["8.analog"] = {
+                "file": "signoff/evidence/characterization-report.json",
+                "content_hash": "sha256:deadbeef",
+            }
+        (self.signoff_dir / "block-manifest.json").write_text(
+            json.dumps({"block": block, "kind": kind, "evidence": evidence})
+        )
 
-    def _run_check(self):
-        """Run the check script and return exit code."""
+    def _run(self):
+        """Run the check over the scratch repo; return ``(exit code, stderr)``."""
         return run_check(self.repo_root)
+
+
+class TestReadmeManifestConsistency(_SignoffRepoTestCase):
+    """Test the readme-manifest-consistency.py check."""
 
     def test_check_passes_with_matching_record_id(self):
         """Test that check passes when README cites the manifest's record."""
-        record_id = "20260924-041509-c53e7c4"
-
-        # Create manifest with this record ID
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{record_id}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         # Create README that cites this record ID
         readme = f"""
 ## Item 3 Section
 
 Item 3 cites
-`layout/pll/reports/{record_id}/drc.json` — some description.
+`layout/pll/reports/{RECORD_ID}/drc.json` — some description.
 
 The record's spot-check
-`layout/pll/reports/{record_id}/route-spot-check/drc.json` also reports clean.
+`layout/pll/reports/{RECORD_ID}/route-spot-check/drc.json` also reports clean.
 """
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should pass
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(exit_code, 0, f"Check should pass but got: {stderr}")
 
     def test_check_fails_with_stale_record_id(self):
         """Test that check fails when README cites stale/different record ID."""
-        current_record = "20260924-041509-c53e7c4"
         stale_record = "20260923-084911-13ecfe9"
 
-        # Create manifest with current record ID
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{current_record}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         # Create README that cites stale record ID
         readme = f"""
@@ -128,28 +131,16 @@ The record's spot-check
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should fail
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertNotEqual(exit_code, 0, "Check should fail with stale record ID")
         self.assertIn(stale_record, stderr)
-        self.assertIn(current_record, stderr)
+        self.assertIn(RECORD_ID, stderr)
 
     def test_check_ignores_historical_references(self):
         """Test that historical references don't cause false positives."""
-        current_record = "20260924-041509-c53e7c4"
         historical_record = "20260906-195205-4a08c71"
 
-        # Create manifest with current record ID
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{current_record}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         # Create README that cites both current and historical record IDs,
         # the historical citation marked on its own line
@@ -157,7 +148,7 @@ The record's spot-check
 ## Item 3 Section
 
 Item 3 cites
-`layout/pll/reports/{current_record}/drc.json` — current record.
+`layout/pll/reports/{RECORD_ID}/drc.json` — current record.
 
 Historical context:
 An earlier, now-superseded record's own routed spot-check
@@ -167,39 +158,28 @@ cited by this block-manifest before issue #157's pin bump) shows the failure mod
         (self.signoff_dir / "README.md").write_text(readme)
 
         # Check should pass despite historical reference
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(exit_code, 0, f"Check should pass (ignoring historical refs) but got: {stderr}")
 
     def test_sibling_block_citation_passes(self):
         """A record cited from a sibling layout block is not compared against
         item 3's record: only the block item 3 cites is scoped in."""
-        current_record = "20260924-041509-c53e7c4"
         sibling_record = "20260924-041449-c53e7c4"
 
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{current_record}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         readme = f"""
 ## Item 3 Section
 
 Item 3 cites
-`layout/pll/reports/{current_record}/drc.json` — current record.
+`layout/pll/reports/{RECORD_ID}/drc.json` — current record.
 
 The trivial-cell flow's DRC envelope for its own record is
 `layout/trivial-cell/reports/{sibling_record}/drc.json`.
 """
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(
             exit_code, 0, f"Check should pass (sibling block out of scope) but got: {stderr}"
         )
@@ -207,20 +187,9 @@ The trivial-cell flow's DRC envelope for its own record is
     def test_reworded_historical_paragraph_with_marker_passes(self):
         """The prose around a marked historical citation can be reworded
         freely: the marker on the citing line, not the wording, exempts it."""
-        current_record = "20260924-041509-c53e7c4"
         historical_record = "20260906-195205-4a08c71"
 
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{current_record}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         # Same meaning as the historical paragraph, neither legacy prose
         # phrase left anywhere, marker still on the citing line
@@ -228,7 +197,7 @@ The trivial-cell flow's DRC envelope for its own record is
 ## Item 3 Section
 
 Item 3 cites
-`layout/pll/reports/{current_record}/drc.json` — current record.
+`layout/pll/reports/{RECORD_ID}/drc.json` — current record.
 
 Historical context:
 An earlier record's own routed spot-check
@@ -237,7 +206,7 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
 """
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(
             exit_code, 0, f"Check should pass (marker exempts reworded history) but got: {stderr}"
         )
@@ -245,29 +214,19 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
     def test_check_handles_missing_manifest(self):
         """Test that check fails gracefully with missing manifest."""
         # Create README without manifest
-        readme = "`layout/pll/reports/20260924-041509-c53e7c4/drc.json`"
+        readme = f"`layout/pll/reports/{RECORD_ID}/drc.json`"
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertNotEqual(exit_code, 0)
         self.assertIn("manifest", stderr.lower())
 
     def test_check_handles_missing_readme(self):
         """Test that check fails gracefully with missing README."""
         # Create manifest without README
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": "layout/pll/reports/20260924-041509-c53e7c4/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertNotEqual(exit_code, 0)
         self.assertIn("README", stderr)
 
@@ -276,25 +235,14 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         the citing-line fix: a reflowed marker is the one remaining
         false-positive path, and advising "update the README citation" there
         would corrupt a deliberate historical reference."""
-        current_record = "20260924-041509-c53e7c4"
         stale_record = "20260923-084911-13ecfe9"
 
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": f"layout/pll/reports/{current_record}/drc.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest()
 
         readme = f"Cites `layout/pll/reports/{stale_record}/drc.json`.\n"
         (self.signoff_dir / "README.md").write_text(readme)
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(exit_code, 1)
         self.assertIn("<!-- signoff-historical-record -->", stderr)
         self.assertIn("citing line", stderr)
@@ -305,23 +253,13 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         """An item-3 evidence path with no record ID in it is a manifest-shape
         fault: reported under its own header with a manifest-directed
         remediation, never under the README-mismatch one."""
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": "layout/pll/BOGUS.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest(item3_file="layout/pll/BOGUS.json")
 
         (self.signoff_dir / "README.md").write_text(
-            "Cites `layout/pll/reports/20260924-041509-c53e7c4/drc.json`.\n"
+            f"Cites `layout/pll/reports/{RECORD_ID}/drc.json`.\n"
         )
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(exit_code, 1)
         # Substantive line still names the offending path.
         self.assertIn("cannot extract record ID", stderr)
@@ -335,31 +273,19 @@ which this block-manifest cited prior to the pin bump) shows the failure mode.
         """A shape fault and a record mismatch can never share one header: the
         shape fault aborts check 1 with its own report before any README
         comparison happens, even when the README also cites a stale record."""
-        manifest = {
-            "block": "sky130-pll",
-            "kind": "mixed-signal",
-            "evidence": {
-                "3": {
-                    "file": "layout/pll/BOGUS.json",
-                    "content_hash": "sha256:deadbeef",
-                }
-            },
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(json.dumps(manifest))
+        self._write_manifest(item3_file="layout/pll/BOGUS.json")
 
         (self.signoff_dir / "README.md").write_text(
             "Cites `layout/pll/reports/20260906-195205-4a08c71/drc.json`.\n"
         )
 
-        exit_code, stderr = self._run_check()
+        exit_code, stderr = self._run()
         self.assertEqual(exit_code, 1)
         self.assertIn("layout/pll/BOGUS.json", stderr)
         self.assertNotIn("README record IDs do not match the manifest", stderr)
         self.assertNotIn("Update README.md", stderr)
         self.assertIn("Update the manifest", stderr)
 
-
-RECORD_ID = "20260924-041509-c53e7c4"
 
 # A miniature of measurements/aggregate.py's per-spec-row table: row 0 has no
 # evidence, row 2 passes, row 8 fails on every record, row 9 has a FAIL and a
@@ -390,45 +316,25 @@ COMPLETE_SUMMARY = (
 )
 
 
-class TestCountsKindAndItem8Disclosure(unittest.TestCase):
+class TestCountsKindAndItem8Disclosure(_SignoffRepoTestCase):
     """Checks 2 and 3: met count, block kind, and item 8's envelope summary."""
 
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.repo_root = pathlib.Path(self.temp_dir.name)
+        super().setUp()
         (self.repo_root / "signoff" / "evidence").mkdir(parents=True)
         (self.repo_root / "measurements").mkdir()
         (self.repo_root / "docs").mkdir()
         (self.repo_root / "measurements" / "report.md").write_text(REPORT_MD)
         self._write_report(met=3, rows=22)
-        self._write_manifest(cite_item8=True)
+        self._write_manifest(cite_item8=True, block="b")
         self._write_envelope(COMPLETE_SUMMARY)
         self._write_readme("**3 of 22 T1 rows met**", 'kind: "mixed-signal"')
-
-    def tearDown(self):
-        self.temp_dir.cleanup()
 
     def _write_report(self, met, rows):
         items = [{"tier": "T1", "id": n} for n in range(rows)]
         items.append({"tier": "T2", "id": 1})
         (self.repo_root / "signoff" / "tier-report.json").write_text(
             json.dumps({"t1_met_count": met, "items": items})
-        )
-
-    def _write_manifest(self, cite_item8, kind="mixed-signal"):
-        evidence = {
-            "3": {
-                "file": f"layout/pll/reports/{RECORD_ID}/drc.json",
-                "content_hash": "sha256:deadbeef",
-            }
-        }
-        if cite_item8:
-            evidence["8.analog"] = {
-                "file": "signoff/evidence/characterization-report.json",
-                "content_hash": "sha256:deadbeef",
-            }
-        (self.repo_root / "signoff" / "block-manifest.json").write_text(
-            json.dumps({"block": "b", "kind": kind, "evidence": evidence})
         )
 
     def _write_envelope(self, summary):
@@ -457,9 +363,6 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
             "is not a block kind.\n\n"
             f"Item 3 cites `layout/pll/reports/{RECORD_ID}/drc.json`.\n"
         )
-
-    def _run(self):
-        return run_check(self.repo_root)
 
     def test_consistent_inputs_pass(self):
         code, stderr = self._run()
@@ -525,7 +428,7 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         self.assertIn("does not name [2] as FAIL", stderr)
 
     def test_no_item8_citation_skips_disclosure_check(self):
-        self._write_manifest(cite_item8=False)
+        self._write_manifest(cite_item8=False, block="b")
         self._write_envelope("says nothing")
         code, stderr = self._run()
         self.assertEqual(code, 0, stderr)
@@ -557,7 +460,7 @@ class TestCountsKindAndItem8Disclosure(unittest.TestCase):
         self.assertNotIn("Is a directory", stderr)
 
 
-class TestNoPinLiterals(unittest.TestCase):
+class TestNoPinLiterals(_SignoffRepoTestCase):
     """Check 4: README prose must not restate a full pin value as a literal.
 
     The full-vs-truncated split the check keys on: the manifest and the
@@ -571,26 +474,9 @@ class TestNoPinLiterals(unittest.TestCase):
     """
 
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.repo_root = pathlib.Path(self.temp_dir.name)
-        self.signoff_dir = self.repo_root / "signoff"
-        self.signoff_dir.mkdir()
-        self._write_manifest()
+        super().setUp()
+        self._write_manifest(block="b", kind="analog")
         self._write_readme()
-
-    def tearDown(self):
-        self.temp_dir.cleanup()
-
-    def _write_manifest(self):
-        evidence = {
-            "3": {
-                "file": f"layout/pll/reports/{RECORD_ID}/drc.json",
-                "content_hash": "sha256:deadbeef",
-            }
-        }
-        (self.signoff_dir / "block-manifest.json").write_text(
-            json.dumps({"block": "b", "kind": "analog", "evidence": evidence})
-        )
 
     def _write_readme(self):
         (self.signoff_dir / "README.md").write_text(
@@ -600,9 +486,6 @@ class TestNoPinLiterals(unittest.TestCase):
             "the authoritative holder of that value, and guard 1 re-hashes "
             "the artifact from its live bytes on every run.\n"
         )
-
-    def _run(self):
-        return run_check(self.repo_root)
 
     def test_readme_without_pin_literals_passes(self):
         """Prose that points at the manifest and states the invariant passes."""
