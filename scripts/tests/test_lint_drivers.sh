@@ -158,7 +158,7 @@ add 'sim/bin/pdk-env.sh'        "$good"
 add 'verification/run-matrix.sh' "$good"
 add 'README.md'                 '# not a shell script'
 add '.loom/scripts/worktree.sh' "$broken"
-add '.claude/skills/repo/scripts/repo-remote.sh' "$broken"
+add '.claude/skills/repo/scripts/repo-scrub-forks.sh' "$broken"
 add '.agents/tools/agent.sh'    "$broken"
 add '.github/helper/workflow.sh' "$broken"
 
