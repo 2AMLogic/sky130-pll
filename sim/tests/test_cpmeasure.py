@@ -182,11 +182,20 @@ class ParserTests(unittest.TestCase):
             ({"rise_s": "200n"}, "too long"),
             ({"op": {"vectors": [{"label": "A", "expr": "v(a); shell"}]}}, "plain ngspice"),
             ({"op": {"vectors": [{"label": "A", "expr": "v(a)"}, {"label": "A", "expr": "v(b)"}]}}, "duplicated"),
+            ({"timeout_s": 0}, "timeout_s"),
+            ({"shard_timeout_s": 0}, "shard_timeout_s"),
+            ({"shard_timeout_s": True}, "shard_timeout_s"),
+            ({"timeout_s": 600, "shard_timeout_s": 900}, "shard_timeout_s"),
         ]
         for override, pattern in bad:
             with self.subTest(override=override):
                 with self.assertRaisesRegex(MeasureError, pattern):
                     make_spec(**override)
+
+    def test_shard_timeout_s_is_optional_and_parsed(self):
+        self.assertIsNone(make_spec().shard_timeout_s)
+        spec = make_spec(timeout_s=21600, shard_timeout_s=1800)
+        self.assertEqual((spec.timeout_s, spec.shard_timeout_s), (21600, 1800))
 
     def test_missing_required_key_rejected(self):
         m = copy.deepcopy(MANIFEST)

@@ -108,6 +108,7 @@ _ALLOWED_KEYS = frozenset(
         "frequency_hz", "duty", "rise_s", "fall_s", "first_edge_s",
         "vctrl_fractions", "phase_offsets_s", "settle_periods",
         "integrate_periods", "dump_step_s", "max_step_s", "timeout_s",
+        "shard_timeout_s",
         "plateau_offset_s", "slope_offset_s", "compliance_tolerance",
         "settle_tolerance", "op", "diagnostic",
     }
@@ -175,6 +176,7 @@ class CpSpec:
     dump_step_s: float
     max_step_s: float
     timeout_s: int = 900
+    shard_timeout_s: int | None = None
     plateau_offset_s: float = 25e-9
     slope_offset_s: float = 0.1e-9
     compliance_tolerance: float = 0.1
@@ -346,6 +348,18 @@ class CpSpec:
                 labels.add(raw["label"])
                 op_vectors.append(OpVector(label=raw["label"], expr=raw["expr"]))
 
+        timeout_s = int(block.get("timeout_s", 900))
+        if timeout_s < 1:
+            raise CpError("manifest `cp.timeout_s` must be an integer >= 1")
+        raw_shard_timeout = block.get("shard_timeout_s")
+        shard_timeout_s = None
+        if raw_shard_timeout is not None:
+            if isinstance(raw_shard_timeout, bool) or not isinstance(raw_shard_timeout, int) or raw_shard_timeout < 1:
+                raise CpError("manifest `cp.shard_timeout_s` must be an integer >= 1")
+            if raw_shard_timeout > timeout_s:
+                raise CpError("manifest `cp.shard_timeout_s` must be <= `cp.timeout_s`")
+            shard_timeout_s = raw_shard_timeout
+
         spec = cls(
             clamp_source=name("clamp_source"),
             ref_source=name("ref_source"),
@@ -363,7 +377,8 @@ class CpSpec:
             integrate_periods=count("integrate_periods", 1),
             dump_step_s=dump_step,
             max_step_s=max_step,
-            timeout_s=int(block.get("timeout_s", 900)),
+            timeout_s=timeout_s,
+            shard_timeout_s=shard_timeout_s,
             plateau_offset_s=num("plateau_offset_s", block.get("plateau_offset_s", 25e-9)),
             slope_offset_s=num("slope_offset_s", block.get("slope_offset_s", 0.1e-9)),
             compliance_tolerance=tol_c,

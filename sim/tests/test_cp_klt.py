@@ -14,19 +14,25 @@ unchanged reducer are exercised without a PDK, ngspice, AWS or a fleet.
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
 from harness import acmeasure as ac_mod  # noqa: E402
+from harness import checkpoint as checkpoint_mod  # noqa: E402
+from harness import cli  # noqa: E402
 from harness import cp_klt as K  # noqa: E402
 from harness import cpmeasure as cp_mod  # noqa: E402
 from harness import corners  # noqa: E402
@@ -144,6 +150,8 @@ class FakeKlt:
                 exit_code, status, out = 1, "error", "Error: there aren't any circuits.\n"
             if self.mode == "shard_timeout" and d["id"].endswith("-s02"):
                 exit_code, timed_out, status, out = None, True, "timeout", ""
+            if self.mode == "shard_missing_marker" and d["id"].endswith("-s02"):
+                out = ""
             (udir / "stdout.bin").write_bytes(out.encode())
             (udir / "stderr.bin").write_bytes(b"")
             missing = []
@@ -242,30 +250,56 @@ class ShardPlanTests(unittest.TestCase):
 
     def test_stated_job_bound_uses_the_measured_pool_and_cost(self):
         plan = K.shard_plan(SPEC)
-        # 25 transients + op + 3 diagnostic at double = 32 x 72 s = 2304 s serial,
-        # over min(5 shards, 2 measured workers) = 1152 s, x1.25 + 300 s.
-        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 1740)
-        # The pool the request asks for does not enter the bound: the fleet's
-        # runner gave 2 whatever it was asked for, and a bound stated from a
-        # pool the job will not get would launch a job the ceiling kills.
-        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=K.FLEET_PHYSICAL_CORES), 876)
+        # Indivisible shard costs: s00 = 6*72 = 432, s01..s03 = 5*72 = 360,
+        # s04 = (5 + 3*2)*72 = 792.
+        # On 2 measured workers: w0 = 432 + 360 = 792, w1 = 360 + 360 + 792 = 1512;
+        # makespan 1512 s, x1.25 + 300 s = 2190 s.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 2190)
+        # On 5 workers (min(5 shards, 8 cores)): each shard gets a worker,
+        # makespan = max shard = s04 = 792 s, x1.25 + 300 s = 1290 s.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=K.FLEET_PHYSICAL_CORES), 1290)
 
     def test_the_nominal_point_is_refused_under_the_default_ceiling_at_the_measured_pool(self):
         # The fleet could not finish the 135-transient point in one job on
         # 2026-11-30 (three jobs killed at 3600 s with 20 of 27 shards done),
-        # so the route must state a bound `klt` refuses rather than bill an
-        # hour and lose everything. At the pool it asks for, the same point
+        # so the route must state a bound the harness refuses rather than bill
+        # an hour and lose everything. At the pool it asks for, the same point
         # fits: the shards are sized for that run, and only the runner is
         # in the way.
         pfd = cp_mod.CpSpec.from_manifest(json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text()))
         plan = K.shard_plan(pfd)
         bound = K.estimate_job_timeout_s(pfd, plan)
         self.assertGreater(bound, 3600)  # the fleet's default `sim` whole-job ceiling
-        # (135 + op) x 72 s = 9792 s serial over 2 workers, x1.25 + 300 s.
-        self.assertEqual(bound, 6420)
+        # 27 shards (s00=432 s, s01..s26=360 s) on 2 workers: busier worker
+        # runs 14 shards (5040 s), x1.25 + 300 s = 6600 s.
+        self.assertEqual(bound, 6600)
+        # On 8 workers: 4 waves of 360 s (makespan 1440 s), x1.25 + 300 s = 2100 s.
         asked = K.estimate_job_timeout_s(pfd, plan, workers=K.FLEET_PHYSICAL_CORES)
+        self.assertEqual(asked, 2100)
         self.assertLess(asked, 3600)
         self.assertGreaterEqual(asked, 135 * K.FLEET_TRANSIENT_S / K.FLEET_PHYSICAL_CORES)
+
+    def test_bound_schedules_indivisible_shards_for_uneven_final_wave(self):
+        # 135 transients at 14 per shard => nine 14-transient decks (s00 also
+        # carries op) plus one 9-transient deck. On 8 workers, at least one
+        # worker must run two full 14-transient decks = 2016 s before margin
+        # and slack (bound = ceil(2016 * 1.25 + 300) = 2820 s).
+        pfd = cp_mod.CpSpec.from_manifest(json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text()))
+        plan = K.shard_plan(pfd, 14)
+        self.assertEqual([len(s.coordinates) for s in plan], [14] * 9 + [9])
+        bound = K.estimate_job_timeout_s(pfd, plan, workers=8)
+        self.assertEqual(bound, 2820)
+        self.assertGreater(bound, 2 * 14 * K.FLEET_TRANSIENT_S)
+
+    def test_bound_caps_oversized_worker_override_at_requested_pool(self):
+        # Asking for 27 assumed workers on 27 shards while the request caps
+        # `options.max_workers` at 8 must still schedule onto at most 8 workers.
+        pfd = cp_mod.CpSpec.from_manifest(json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text()))
+        plan = K.shard_plan(pfd)
+        at_8 = K.estimate_job_timeout_s(pfd, plan, workers=K.FLEET_PHYSICAL_CORES)
+        at_27 = K.estimate_job_timeout_s(pfd, plan, workers=27)
+        self.assertEqual(at_27, at_8)
+        self.assertEqual(at_27, 2100)
 
 
 class RequestShapeTests(unittest.TestCase):
@@ -286,7 +320,7 @@ class RequestShapeTests(unittest.TestCase):
             self.assertEqual(entry["timeout_s"], 77)  # the cp block's budget, per deck
             self.assertEqual(entry["inputs"], [{"path": ".spiceinit", "name": ".spiceinit"}])
         self.assertEqual(req["options"], {"timeout_s": 77, "max_workers": 5})  # the pool it asks for
-        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 1740,
+        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 2190,
                                         "job_ceiling_check": "enforce"})
         for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
             self.assertNotIn(field, req)
@@ -368,7 +402,7 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(sum(l.startswith("tran ") for l in decks[f"{unit.corner_id}-s00"].splitlines()), 4)
         self.assertEqual(sum(l.startswith("tran ") for l in decks[f"{unit.corner_id}-s33"].splitlines()), 3)
         self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
-        self.assertEqual(req["options"]["timeout_s"], spec.timeout_s)
+        self.assertEqual(req["options"]["timeout_s"], spec.shard_timeout_s)
         self.assertEqual(sum(len(x["outputs"]) for x in req["decks"]), 136)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -408,7 +442,7 @@ class RequestShapeTests(unittest.TestCase):
             self.assertFalse((root / K.BATCH_DIR).exists())
             self.assertFalse(unit.log_path.exists())
         message = str(caught.exception)
-        for text in ("tt_27c_1.80v", "refusing to submit", "27 shard decks", "6420 s",
+        for text in ("tt_27c_1.80v", "refusing to submit", "27 shard decks", "6600 s",
                      f"{K.FLEET_JOB_CEILING_S} s whole-job ceiling", "batch_job_timeout",
                      f"{K.MEASURED_IN_JOB_WORKERS} worker(s)", "--batch-in-job-workers",
                      f"min(27, {K.FLEET_PHYSICAL_CORES})"):
@@ -428,12 +462,79 @@ class RequestShapeTests(unittest.TestCase):
             (req, _), = klt.requests
             sh = be.provenance()["job"]["sharding"]
         self.assertEqual(len(klt.sim_calls()), 1)
-        self.assertEqual(req["batch"]["job_timeout_s"], 1830)
+        self.assertEqual(req["batch"]["job_timeout_s"], 2100)
         self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
         self.assertEqual(sh["assumed_in_job_workers"], K.FLEET_PHYSICAL_CORES)
-        self.assertEqual(sh["job_timeout_s"], 1830)
+        self.assertEqual(sh["job_timeout_s"], 2100)
         self.assertIn("over the 8 concurrent deck(s)", K.execution_note({"job": {"sharding": sh,
                                                                            "job_count": 1}}))
+
+    def test_oversized_worker_override_and_uneven_wave_reach_the_request(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pfd, spec, unit = self._nominal_point(root)
+            klt = FakeKlt(spec)
+            be = make_backend(root, spec, klt, in_job_workers=27)
+            be.stage([unit])
+            (req, _), = klt.requests
+            sh = be.provenance()["job"]["sharding"]
+        self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
+        self.assertEqual(req["batch"]["job_timeout_s"], 2100)
+        self.assertEqual(sh["assumed_in_job_workers"], K.FLEET_PHYSICAL_CORES)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pfd, spec, unit = self._nominal_point(root)
+            klt = FakeKlt(spec)
+            make_backend(root, spec, klt, transients_per_shard=14, in_job_workers=8).stage([unit])
+            (req, _), = klt.requests
+        self.assertEqual(len(req["decks"]), 10)
+        self.assertEqual(req["options"]["max_workers"], 8)
+        self.assertEqual(req["batch"]["job_timeout_s"], 2820)
+
+    def test_local_whole_point_timeout_is_preserved_while_batch_uses_shard_budget(self):
+        # Local path keeps the manifest's 21600 s whole-point timeout for all
+        # 135 transients; batch path applies the 1800 s per-shard budget to
+        # every shard deck and `options.timeout_s`.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pfd, spec, unit = self._nominal_point(root)
+            self.assertEqual(unit.timeout_s, 21600)
+            self.assertEqual(sum(ln.startswith("tran ") for ln in unit.netlist_text.splitlines()), 135)
+            spiceinit = root / "spiceinit"
+            spiceinit.write_text("set ngbehavior=hsa\n")
+            captured = {}
+
+            def fake_local_run(cmd, *, capture_output, text, cwd, env, timeout):
+                captured["cmd"] = cmd
+                captured["timeout"] = timeout
+                return SimpleNamespace(returncode=0, stdout=f"{cp_mod.COMPLETION_MARKER}\n", stderr="")
+
+            with mock.patch.object(runner.subprocess, "run", side_effect=fake_local_run):
+                executor_mod.LocalBackend(pdk=PDK, spiceinit=spiceinit).execute(unit)
+            self.assertEqual(captured["timeout"], 21600)
+
+            klt = FakeKlt(spec)
+            make_backend(root, spec, klt, in_job_workers=K.FLEET_PHYSICAL_CORES).stage([unit])
+            (req, _), = klt.requests
+        self.assertEqual(req["options"]["timeout_s"], 1800)
+        self.assertTrue(all(entry["timeout_s"] == 1800 for entry in req["decks"]))
+
+        # A `cp` manifest without an explicit `shard_timeout_s` (e.g.
+        # pfd-cp-resolution with timeout_s=21600) still keeps 21600 locally
+        # and caps batch shard decks at DEFAULT_SHARD_TIMEOUT_S.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            res_man = json.loads((SIM_DIR / "pfd-cp-resolution" / "testbench" / "tb.json").read_text())
+            res_man.update(corner_pattern=MANIFEST["corner_pattern"], supply_pattern=MANIFEST["supply_pattern"])
+            res_spec = cp_mod.CpSpec.from_manifest(res_man)
+            res_unit = runner.prepare_point(res_man, TB, corners.PvtPoint("tt", 27.0, 1.8), root)
+            self.assertEqual(res_unit.timeout_s, 21600)
+            klt = FakeKlt(res_spec)
+            make_backend(root, res_spec, klt).stage([res_unit])
+            (req, _), = klt.requests
+        self.assertEqual(req["options"]["timeout_s"], K.DEFAULT_SHARD_TIMEOUT_S)
+        self.assertTrue(all(entry["timeout_s"] == K.DEFAULT_SHARD_TIMEOUT_S for entry in req["decks"]))
 
     def test_shards_ship_the_repo_spiceinit_as_is(self):
         # A unit-staged `.spiceinit` is the one init the fleet's runner
@@ -501,13 +602,13 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(job["deck_count"], 5)
         sh = job["sharding"]
         self.assertEqual((sh["shards_per_point"], sh["transients_per_shard"], sh["transient_count"]), (5, 5, 25))
-        self.assertEqual(sh["job_timeout_s"], 1740)
+        self.assertEqual(sh["job_timeout_s"], 2190)
         self.assertEqual(sh["assumed_in_job_workers"], MEASURED_POOL)
         self.assertEqual(sh["requested_max_workers"], 5)
         self.assertEqual(sh["max_workers"], [MEASURED_POOL])  # the pool the report says ran
         self.assertEqual(sh["job_ceiling"]["basis"], "caller_job_timeout")
         self.assertEqual(sh["shard_duration_s"], {"min": 300.0, "max": 304.0, "sum": 1510.0})
-        for text in ("job-1", "5 shard decks", "at most 5", "1740 s whole-job bound",
+        for text in ("job-1", "5 shard decks", "at most 5", "2190 s whole-job bound",
                      "over the 2 concurrent deck(s)", "`--batch-in-job-workers`",
                      "refused by the harness before anything is submitted",
                      "`options.max_workers` = 5", "the pool that ran was 2",
@@ -554,6 +655,7 @@ class IngestTests(unittest.TestCase):
         outcome = be.execute(unit)
         passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
         self.assertFalse(passed)
+        self.assertIn(f"{unit.corner_id}-s02", reason)
         self.assertIn("ngspice reported: Error: there aren't any circuits.", reason)
         self.assertNotEqual(outcome.returncode, 0)
         self.assertFalse(outcome.timed_out)
@@ -563,9 +665,29 @@ class IngestTests(unittest.TestCase):
         outcome = be.execute(unit)
         passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
         self.assertFalse(passed)
+        self.assertIn(f"{unit.corner_id}-s02", reason)
         self.assertIn("timeout", reason)
         self.assertTrue(outcome.timed_out)
         self.assertEqual(outcome.returncode, -1)
+
+    def test_a_shard_missing_its_completion_marker_fails_the_point_naming_the_shard(self):
+        # Empty stdout for shard s02 with exit code 0 and all dumps present:
+        # the other four shards' markers must not satisfy the point-wide check.
+        root, klt, be, unit = self.stage("shard_missing_marker")
+        outcome = be.execute(unit)
+        self.assertEqual(outcome.returncode, 0)
+        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 4)
+        passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+        self.assertFalse(passed)
+        self.assertIn(f"{unit.corner_id}-s02", reason)
+        self.assertIn("did not print", reason)
+        point = corners.PvtPoint("tt", 27.0, 1.8)
+        result = runner.run_point(
+            PDK, root / "spiceinit", MANIFEST, TB, point, root, execute=be.execute,
+        )
+        self.assertFalse(result.passed)
+        self.assertIn(f"{unit.corner_id}-s02", result.reason)
+        self.assertIn("did not print", result.reason)
 
     def test_a_shard_lacking_a_declared_output_fails_the_point_explicitly(self):
         root, klt, be, unit = self.stage("missing_output")
@@ -903,6 +1025,128 @@ class SelectionTests(unittest.TestCase):
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8, manifest=man)
         self.assertEqual(be.max_workers, 8)
         self.assertIsNone(be._supply_pattern)
+
+
+class CheckpointPerPointTests(unittest.TestCase):
+    """Finding #4: each sharded `cp` point is judged, reduced and checkpointed
+    (result + job provenance) before the next point's fleet job is submitted,
+    so a submission failure on point 2 resumes at point 2 without re-submitting
+    point 1 and carries both jobs' provenance into the final record."""
+
+    def test_completed_point_and_job_provenance_are_checkpointed_before_next_submit(self):
+        from test_execution import fake_put
+
+        two_point_manifest = {
+            **copy.deepcopy(MANIFEST),
+            "claim": "cp per-point checkpoint fixture -- not a design claim",
+            "spec_rows": [],
+            "spec_rows_note": "fixture only",
+            "schematic": "tb_cp_fake.sch",
+            "process_corners": ["tt", "ss"],
+            "temps_c": [27],
+            "supply_nominal": 1.8,
+            "supply_tolerance": 0.0,
+            "methodology_note": "fixture only",
+            "analysis": "cp fixture",
+        }
+        record_id = "20261202-000000-cpckpt1"
+
+        class FailOnSecondPointKlt(FakeKlt):
+            def __init__(self, spec):
+                super().__init__(spec)
+                self.fail_on_call = 2
+                self.sim_attempts = 0
+                self.job_seq = 0
+
+            def __call__(self, cmd, capture_output=True, text=True, timeout=None):
+                if len(cmd) > 1 and cmd[1] == "sim":
+                    self.sim_attempts += 1
+                    if self.fail_on_call is not None and self.sim_attempts == self.fail_on_call:
+                        self.calls.append(cmd)
+                        return SimpleNamespace(
+                            returncode=1, stdout="", stderr="batch backend failed: upload denied"
+                        )
+                    self.job_seq += 1
+                    proc = super().__call__(cmd, capture_output=capture_output, text=text, timeout=timeout)
+                    report = json.loads(proc.stdout)
+                    report["environment"]["remote"]["job_id"] = f"job-{self.job_seq}"
+                    proc.stdout = json.dumps(report)
+                    return proc
+                return super().__call__(cmd, capture_output=capture_output, text=text, timeout=timeout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            exp_dir = root / "cp-ckpt"
+            tb_dir = exp_dir / "testbench"
+            tb_dir.mkdir(parents=True)
+            (tb_dir / "tb.json").write_text(json.dumps(two_point_manifest, indent=2))
+            provision = root / "provision.sh"
+            provision.write_text("#!/bin/sh\n")
+            klt = FailOnSecondPointKlt(SPEC)
+            real_store_files = cli.evidence_store_mod.store_files
+            real_build = executor_mod.build
+
+            def build_with_fake_klt(*a, **kw):
+                be = real_build(*a, **kw)
+                be.klt = "klt"
+                be.runner = klt
+                be._sleep = lambda _s: None
+                return be
+
+            def fake_store_files(files, **kw):
+                return real_store_files(files, **dict(kw, repo_root=root, put=fake_put))
+
+            def run_cli(extra_argv):
+                out = io.StringIO()
+                env = {
+                    **os.environ,
+                    "KLT_SIM_BACKEND": "batch",
+                    "KLT_BATCH_PROVISION_SCRIPT": str(provision),
+                }
+                with mock.patch.object(cli.pdk_mod, "resolve", return_value=PDK), \
+                     mock.patch.object(cli.pdk_mod, "tool_versions", return_value={"ngspice": "stub", "xschem": "stub"}), \
+                     mock.patch.object(cli.runner_mod, "netlist_schematic", return_value=TB), \
+                     mock.patch.object(cli.report_mod, "make_record_id", return_value=record_id), \
+                     mock.patch.object(cli.evidence_store_mod, "preflight", return_value=None), \
+                     mock.patch.object(cli.evidence_store_mod, "store_files", fake_store_files), \
+                     mock.patch.object(cli.executor_mod, "build", side_effect=build_with_fake_klt), \
+                     mock.patch.dict(os.environ, env, clear=True):
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                        rc = cli.main([str(tb_dir), "--executor", "batch", "--no-stage"] + extra_argv)
+                return rc, out.getvalue()
+
+            # Segment 1: point 1 (tt_27c_1.80v) completes; point 2 fails to submit.
+            rc1, out1 = run_cli([])
+            self.assertEqual(rc1, 1, out1)
+            self.assertIn("upload denied", out1)
+            self.assertEqual(len(klt.sim_calls()), 2)
+            self.assertEqual(len(klt.requests), 1)
+            self.assertTrue(all(d["id"].startswith("tt_27c_1.80v-s") for d in klt.requests[0][0]["decks"]))
+
+            record_path = exp_dir / "records" / f"{record_id}.md"
+            ckpt_path = root / "build" / "cp-ckpt" / record_id / checkpoint_mod.CHECKPOINT_NAME
+            self.assertFalse(record_path.exists())
+            self.assertTrue(ckpt_path.is_file())
+            header, done = checkpoint_mod.load(ckpt_path)
+            self.assertEqual(list(done), ["tt_27c_1.80v"])
+            self.assertTrue(done["tt_27c_1.80v"].passed)
+            self.assertEqual(list(header["jobs"]), ["tt_27c_1.80v"])
+            self.assertEqual(header["jobs"]["tt_27c_1.80v"]["job_id"], "job-1")
+
+            # Segment 2: --resume submits ONLY point 2 (ss_27c_1.80v) and carries
+            # both jobs' provenance into the final record.
+            klt.fail_on_call = None
+            rc2, out2 = run_cli(["--resume", record_id])
+            self.assertEqual(rc2, 0, out2)
+            self.assertEqual(len(klt.sim_calls()), 3)  # +1 for point 2 only; point 1 never resubmitted
+            self.assertEqual(len(klt.requests), 2)
+            self.assertTrue(all(d["id"].startswith("ss_27c_1.80v-s") for d in klt.requests[1][0]["decks"]))
+            self.assertTrue(record_path.is_file())
+            self.assertFalse(ckpt_path.exists())
+            record_text = record_path.read_text()
+            self.assertIn("`job-1`, `job-2`", record_text)
+            self.assertIn("2 job(s)", record_text)
+            self.assertIn("10 deck(s)", record_text)
 
 
 if __name__ == "__main__":

@@ -66,7 +66,8 @@ each), the operating point in the first, each shard being the point's own
 patched netlist with only its share of the `.control` block, and submits
 the 27 shards as one job, asking for a pool of 8 workers (the fleet
 instance's physical cores), in which the point is about 25 min.
-`cp.timeout_s` (1800 s) is the per-shard-deck budget on this route.
+`cp.timeout_s` (21600 s) remains the local whole-point timeout;
+`cp.shard_timeout_s` (1800 s) is the per-shard-deck budget on this route.
 
 **Status as of 2026-11-30: the route is proven end to end on the fleet, the
 shards are built and submitted, and the fleet's runner does not run them
@@ -97,10 +98,11 @@ one-thread pin made a transient 90 s instead of 72 s, job
 `klt-sim-f9dccabaf0ee`), and `klt` does not enforce its ceiling for a
 deck-list request (a 6420 s bound under `enforce` was launched, job
 `klt-sim-bed1d405999d`). The route therefore states the point's bound from
-the measured pool (6420 s) and **refuses the point itself** before anything
-is submitted or billed, naming the cause; `--batch-in-job-workers 8` states
-the pool a runner that honours the request gives (the point is then bound
-at 1830 s) and submits it. **No `pfd-cp` record exists**: the nominal
+scheduling its indivisible shards over the measured pool (6600 s) and
+**refuses the point itself** before anything is submitted or billed, naming
+the cause; `--batch-in-job-workers 8` states the pool a runner that honours
+the request gives (the point is then bound at 2100 s) and submits it. **No
+`pfd-cp` record exists**: the nominal
 point has not completed on the fleet. **Do not run the 45-point grid** until
 the runner honours the pool (or the ceiling is raised, which is a fleet
 decision); `pfd-cp --executor batch` refuses every point until then, by

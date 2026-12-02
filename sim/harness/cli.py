@@ -607,21 +607,26 @@ def _run_experiment(
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
-            try:
-                backend.stage(
-                    [
-                        prepare_unit(manifest, netlist_text, unit, corners_dir)
-                        for unit in pending
-                    ]
-                )
-            except cp_klt_mod.CpBatchError as e:
-                # A refused or failed batch submit is a failed run, never a
-                # local one (host rule); no record is written.
-                print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
-                return 1
+            if ckpt is not None:
+                backend.restore_jobs(ckpt.jobs)
+            if not backend.stages_per_unit:
+                try:
+                    backend.stage(
+                        [
+                            prepare_unit(manifest, netlist_text, unit, corners_dir)
+                            for unit in pending
+                        ]
+                    )
+                except cp_klt_mod.CpBatchError as e:
+                    # A refused or failed batch submit is a failed run, never a
+                    # local one (host rule); no record is written.
+                    print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
+                    return 1
             execute_kwargs = {"execute": backend.execute}
 
         def run_one(unit):
+            if backend.stages_per_unit:
+                backend.stage_unit(prepare_unit(manifest, netlist_text, unit, corners_dir))
             try:
                 return run_unit(
                     pdk,
@@ -637,18 +642,25 @@ def _run_experiment(
                 # failure surfaces from a worker thread.
                 raise runner_mod.NetlistError(f"{unit.corner_id}: {e}") from e
 
+        loop_jobs = 1 if backend.stages_per_unit else jobs
         try:
             for unit, result in _iter_unit_results(
-                pending, jobs=jobs, run_one=run_one, announce=announce
+                pending, jobs=loop_jobs, run_one=run_one, announce=announce
             ):
                 collected[unit.corner_id] = result
                 if ckpt is not None:
-                    ckpt.record(unit.corner_id, result)
+                    ckpt.record(unit.corner_id, result, job=backend.job_for(unit.corner_id))
                 with console:
                     print(
                         f"  {unit.corner_id}: {'PASS' if result.passed else 'FAIL'}: {result.reason}",
                         flush=True,
                     )
+        except cp_klt_mod.CpBatchError as e:
+            # A refused or failed batch submit is a failed run, never a
+            # local one (host rule); completed earlier points stay in the
+            # checkpoint, and no record is written.
+            print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
+            return 1
         except runner_mod.NetlistError as e:
             print(f"run_corners.py: {e}", file=sys.stderr)
             return 1

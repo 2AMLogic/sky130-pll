@@ -74,7 +74,8 @@
     "integrate_periods": 10,
     "dump_step_s": "5p",
     "max_step_s": "5p",
-    "timeout_s": 1800,
+    "timeout_s": 21600,
+    "shard_timeout_s": 1800,
     "op": {
       "vectors": [
         {

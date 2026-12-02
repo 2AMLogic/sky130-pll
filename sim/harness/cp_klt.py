@@ -123,6 +123,11 @@ REQUEST_NAME = "request.json"
 #: A `run_corners.py --batch-transients-per-shard` override replaces it and
 #: is recorded in the record's execution note.
 DEFAULT_TRANSIENTS_PER_SHARD = 5
+#: Default per-shard deck wall-clock budget (s) when a `cp` manifest does not
+#: declare `cp.shard_timeout_s`, capped by `cp.timeout_s` so small test
+#: budgets are preserved while multi-hour local whole-point budgets are not
+#: handed verbatim to one shard deck.
+DEFAULT_SHARD_TIMEOUT_S = 1800
 
 #: Fleet-measured cost of one 3.2 us / 5 ps `pfd-cp` transient on the batch
 #: fleet, the per-deck model load included: about 72 s. Measured 2026-11-30
@@ -347,31 +352,57 @@ def shard_plan(spec, per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD) -> list:
     ]
 
 
+def shard_timeout_s_of(spec, unit_timeout_s: int) -> int:
+    """Per-shard deck timeout on the batch route: the manifest's explicit
+    `cp.shard_timeout_s` when declared, else `unit_timeout_s` capped at
+    `DEFAULT_SHARD_TIMEOUT_S` so a multi-hour local whole-point timeout is
+    preserved locally without being handed verbatim to a single shard deck."""
+    if getattr(spec, "shard_timeout_s", None) is not None:
+        return int(spec.shard_timeout_s)
+    return min(int(unit_timeout_s), DEFAULT_SHARD_TIMEOUT_S)
+
+
+def shard_cost_s(spec, shard: CpShard, *, transient_s: float = FLEET_TRANSIENT_S) -> float:
+    """Estimated wall time (s) of one indivisible shard deck on one worker:
+    its main-grid transients at `transient_s` each, plus one `transient_s`
+    when it carries the operating point and twice `transient_s` per finer-grid
+    diagnostic re-run."""
+    cost = len(shard.coordinates) * transient_s
+    if shard.include_op and spec.op_vectors:
+        cost += transient_s
+    if shard.include_diagnostic:
+        cost += 2.0 * len(spec.diagnostic_coordinates()) * transient_s
+    return cost
+
+
+def requested_in_job_workers(plan) -> int:
+    """The worker pool a `cp` point's request asks the fleet for: one worker
+    per shard deck, capped at the fleet instance's physical core count."""
+    return max(1, min(len(plan), FLEET_PHYSICAL_CORES))
+
+
 def estimate_job_timeout_s(spec, plan, *, transient_s: float = FLEET_TRANSIENT_S,
                            workers: int = MEASURED_IN_JOB_WORKERS,
+                           max_workers: int | None = FLEET_PHYSICAL_CORES,
                            margin: float = JOB_BOUND_MARGIN,
                            slack_s: int = JOB_BOUND_SLACK_S) -> int:
     """The stated whole-job wall bound (`batch.job_timeout_s`) of one point's
-    shards: the serial cost of its analyses at the fleet-measured
-    `transient_s` each (a diagnostic re-run costs twice that for its finer
-    step; the operating point counts as one), spread over the `workers` the
-    job is assumed to run at once -- the pool the fleet's runner **gave** a
-    deck-list request, not the one this route asks for -- times `margin`,
-    plus `slack_s` of boot and collection. An estimate with margin, never a
-    measurement: a job that outruns it is killed whole, exactly as one that
-    outruns the fleet's ceiling, and `klt` refuses the request up front when
-    it exceeds that ceiling."""
-    from . import cpmeasure as cp_mod
-
-    serial = 0.0
+    shards: each shard deck is indivisible on a worker, so the shards' actual
+    estimated costs are scheduled in order onto at most `min(workers,
+    requested)` workers (never exceeding the pool the request actually asks
+    for), and the resulting makespan is multiplied by `margin` plus `slack_s`
+    of boot and collection. An estimate with margin, never a measurement: a
+    job that outruns it is killed whole, exactly as one that outruns the
+    fleet's ceiling, and the harness refuses the request up front when it
+    exceeds that ceiling."""
+    requested = len(plan) if max_workers is None else min(len(plan), max(1, int(max_workers)))
+    at_once = max(1, min(requested, int(workers)))
+    loads = [0.0] * at_once
     for shard in plan:
-        serial += len(shard.coordinates) * transient_s
-        if shard.include_op and spec.op_vectors:
-            serial += transient_s
-        if shard.include_diagnostic:
-            serial += 2.0 * len(spec.diagnostic_coordinates()) * transient_s
-    at_once = max(1, min(len(plan), int(workers)))
-    return int(math.ceil(serial / at_once * margin + slack_s))
+        busiest_free = min(range(at_once), key=loads.__getitem__)
+        loads[busiest_free] += shard_cost_s(spec, shard, transient_s=transient_s)
+    makespan = max(loads) if loads else 0.0
+    return int(math.ceil(makespan * margin + slack_s))
 
 
 def replace_control_block(netlist_text: str, control_block: str) -> str:
@@ -463,6 +494,9 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self.in_job_workers = max(1, int(in_job_workers))
         self._supply_pattern = supply_pattern
         self._collected: dict = {}
+        self._jobs_by_unit: dict = {}
+        self._preflight_done: bool = False
+        self._version: str | None = None
         self.jobs: list = []
         self.job: dict = {}
 
@@ -471,6 +505,13 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         from . import cpmeasure as cp_mod
 
         return isinstance(self.spec, cp_mod.CpSpec)
+
+    @property
+    def stages_per_unit(self) -> bool:
+        """True for sharded `cp` campaigns: each PVT point is its own fleet
+        job, so the CLI stages, judges, reduces and checkpoints each point
+        before submitting the next one."""
+        return self.is_cp
 
     # -- preflight ------------------------------------------------------- #
 
@@ -487,6 +528,19 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     # -- lifecycle ------------------------------------------------------- #
 
+    def stage_unit(self, unit: executor_mod.NgspiceUnit) -> None:
+        """Submit one `cp` point as its own fleet job so the caller can judge,
+        reduce and checkpoint it before submitting the next point."""
+        if not self.is_cp:
+            self.stage([unit])
+            return
+        if not self._preflight_done:
+            self.preflight()
+            self._preflight_done = True
+            self._version = self.klt_version()
+        self._stage_cp_point(unit, self._version)
+        self.job = _rollup_jobs(self.jobs, unit_count=len(self._jobs_by_unit))
+
     def stage(self, units) -> None:
         """Submit the unit set to the fleet, or raise.
 
@@ -499,17 +553,35 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         from . import runner as runner_mod  # lazy: runner imports executor
 
         self.preflight()
-        # Same clean-slate guard every backend applies before anything could
-        # write a unit's artifacts (issue #150): "no dump" must mean no dump.
-        for unit in units:
-            runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
+        self._preflight_done = True
         version = self.klt_version()
+        self._version = version
         if self.is_cp:
             for unit in units:
                 self._stage_cp_point(unit, version)
         else:
+            # Same clean-slate guard every backend applies before anything could
+            # write a unit's artifacts (issue #150): "no dump" must mean no dump.
+            for unit in units:
+                runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
             self._stage_measure(units, version)
-        self.job = _rollup_jobs(self.jobs, unit_count=len(units))
+        unit_count = len(self._jobs_by_unit) if self.is_cp else len(units)
+        self.job = _rollup_jobs(self.jobs, unit_count=unit_count)
+
+    def job_for(self, corner_id: str) -> dict | None:
+        record = self._jobs_by_unit.get(corner_id)
+        return dict(record) if record is not None else None
+
+    def restore_jobs(self, jobs: dict) -> None:
+        """Reload per-point job provenance from a resumed checkpoint so the
+        final record's execution note includes earlier segments' jobs."""
+        for corner_id, record in jobs.items():
+            if corner_id not in self._jobs_by_unit:
+                copy_rec = dict(record)
+                self._jobs_by_unit[corner_id] = copy_rec
+                self.jobs.append(copy_rec)
+        if self.jobs:
+            self.job = _rollup_jobs(self.jobs, unit_count=len(self._jobs_by_unit))
 
     def _stage_measure(self, units, version) -> None:
         """One deck-list request for the whole `measure` set (issue #365)."""
@@ -545,10 +617,16 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         shards, ship each as its own deck, state the job's wall bound, and
         refuse the point before anything is written or billed when that
         bound cannot fit the fleet's ceiling."""
+        from . import runner as runner_mod  # lazy: runner imports executor
+
         spec = self.spec
         prefix = f"{unit.corner_id}-"
         plan = shard_plan(spec, self.transients_per_shard)
-        job_timeout_s = estimate_job_timeout_s(spec, plan, workers=self.in_job_workers)
+        requested_workers = requested_in_job_workers(plan)
+        effective_workers = min(self.in_job_workers, requested_workers)
+        job_timeout_s = estimate_job_timeout_s(
+            spec, plan, workers=effective_workers, max_workers=requested_workers,
+        )
         if job_timeout_s > FLEET_JOB_CEILING_S:
             # The harness's own guard: `klt` does not enforce the ceiling for
             # a deck-list request, and a job the fleet kills there recovers
@@ -556,7 +634,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             raise CpBatchError(
                 f"{unit.corner_id}: refusing to submit: its {len(plan)} shard decks are bound at "
                 f"{job_timeout_s} s in one job ({len(spec.vctrl_fractions) * len(spec.phase_offsets_s)} "
-                f"transients at {FLEET_TRANSIENT_S:g} s each over {self.in_job_workers} concurrent "
+                f"transients at {FLEET_TRANSIENT_S:g} s each scheduled over {effective_workers} concurrent "
                 f"deck(s), x{JOB_BOUND_MARGIN:g} plus {JOB_BOUND_SLACK_S} s), over the fleet's "
                 f"{FLEET_JOB_CEILING_S} s whole-job ceiling, where a job is killed with every "
                 "unit `batch_job_timeout` and nothing recovered. The fleet's deck-list runner "
@@ -566,6 +644,10 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 f"min({len(plan)}, {FLEET_PHYSICAL_CORES}))")
         vdd = supply_v_of(unit.netlist_text, self._supply_pattern, unit.corner_id)
         text = reroot_pdk(unit.netlist_text, str(self._pdk.pdk_root))
+        shard_timeout_s = shard_timeout_s_of(spec, unit.timeout_s)
+        # Clean-slate guard (issue #150) right before staging this point, after
+        # validation/refusal checks so a refused submit touches nothing on disk.
+        runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
         bdir = unit.work_dir / BATCH_DIR / unit.corner_id
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True)
@@ -577,12 +659,11 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             deck_id = f"{unit.corner_id}{shard.deck_suffix}"
             deck = replace_control_block(text, shard.control_block(spec, vdd, prefix))
             (bdir / f"{deck_id}.spice").write_text(deck)
-            decks.append(ShardDeck(corner_id=deck_id, timeout_s=unit.timeout_s, shard=shard))
-        requested_workers = min(len(plan), FLEET_PHYSICAL_CORES)
+            decks.append(ShardDeck(corner_id=deck_id, timeout_s=shard_timeout_s, shard=shard))
         req = build_request(
             decks, pdk_variant=self._pdk.variant,
             outputs_for=lambda d: d.shard.outputs(spec, prefix),
-            timeout_s=unit.timeout_s,
+            timeout_s=shard_timeout_s,
             max_workers=requested_workers,
             image_profile=self.image_profile,
             job_timeout_s=job_timeout_s, job_ceiling_check=JOB_CEILING_CHECK,
@@ -592,18 +673,20 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                   f"{len(plan)} shard deck(s) of at most {self.transients_per_shard} transient(s) "
                   f"(klt {version or 'version unknown'})")
         report = self._submit(bdir, job_timeout_s + WAIT_FOR_CAPACITY_S + 3600)
-        self._ingest_cp_point(report, unit, bdir, plan)
+        self._ingest_cp_point(report, unit, bdir, plan, shard_timeout_s=shard_timeout_s)
         shutil.rmtree(bdir / "out", ignore_errors=True)
-        self.jobs.append(_job_record(
+        record = _job_record(
             report, version, deck_count=len(plan), max_workers=requested_workers, sharding={
                 "shards_per_point": len(plan),
                 "transients_per_shard": self.transients_per_shard,
                 "transient_count": len(spec.vctrl_fractions) * len(spec.phase_offsets_s),
                 "job_timeout_s": job_timeout_s,
-                "assumed_in_job_workers": self.in_job_workers,
+                "assumed_in_job_workers": effective_workers,
                 "requested_max_workers": requested_workers,
             },
-        ))
+        )
+        self._jobs_by_unit[unit.corner_id] = record
+        self.jobs.append(record)
 
     def _submit(self, bdir: Path, wall_s: int) -> dict:
         cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
@@ -619,7 +702,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         except (OSError, subprocess.TimeoutExpired) as e:
             raise CpBatchError(f"klt sim did not complete: {e}") from e
         text = (proc.stdout or "") + (proc.stderr or "")
-        (bdir / "stderr.log").write_text(proc.stderr or "")
+        if proc.stderr:
+            (bdir / "stderr.log").write_text(proc.stderr)
         try:
             report = json.loads(proc.stdout)
         except (ValueError, TypeError):
@@ -685,17 +769,20 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 timed_out=bool(entry.get("timed_out")),
             )
 
-    def _ingest_cp_point(self, report: dict, unit, bdir: Path, plan) -> None:
+    def _ingest_cp_point(self, report: dict, unit, bdir: Path, plan,
+                         *, shard_timeout_s: int | None = None) -> None:
         """Map a point's shard entries back to its one unit: every shard's
         returned dumps land beside the unit under their own names, its
         streams are concatenated (shard by shard, in order) into the unit's
-        log, and any shard's nonzero exit, timeout or missing declared output
-        is the unit's failure. The unit's `.spice` is the whole point's deck
-        the shards were cut from."""
+        log, and per-shard outcomes travel on `NgspiceOutcome.shards` so the
+        ordinary judge checks every shard's completion marker, exit code,
+        errors and timeout individually (identifying any failing shard in the
+        point's reason). The unit's `.spice` is the whole point's deck the
+        shards were cut from."""
         by_id = {u.get("id"): u for u in report["units"]}
         out_root = Path(report.get("outdir") or (bdir / "out"))
         prefix = f"{unit.corner_id}-"
-        logs, missing_all, returncodes = [], set(), []
+        logs, missing_all, returncodes, shard_outcomes = [], set(), [], []
         timed_out = False
         for shard in plan:
             deck_id = f"{unit.corner_id}{shard.deck_suffix}"
@@ -704,9 +791,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 raise CpBatchError(f"{deck_id}: shard missing from the deck-list report")
             _check_entry(deck_id, entry)
             udir = out_root / deck_id
-            logs.append(f"===== {deck_id} =====\n"
-                        + _read_stream(udir, entry.get("stdout"))
-                        + _read_stream(udir, entry.get("stderr")))
+            shard_log = _read_stream(udir, entry.get("stdout")) + _read_stream(udir, entry.get("stderr"))
+            logs.append(f"===== {deck_id} =====\n" + shard_log)
             missing = set(entry.get("missing_outputs") or [])
             for name in shard.outputs(self.spec, prefix):
                 src = udir / name
@@ -714,8 +800,19 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                     shutil.copy2(src, unit.work_dir / name)
                 else:
                     missing_all.add(name)
-            timed_out = timed_out or bool(entry.get("timed_out"))
-            returncodes.append(_exit_code(entry))
+            shard_timed_out = bool(entry.get("timed_out"))
+            shard_rc = _exit_code(entry)
+            timed_out = timed_out or shard_timed_out
+            returncodes.append(shard_rc)
+            shard_outcomes.append(executor_mod.NgspiceOutcome(
+                corner_id=deck_id,
+                returncode=shard_rc,
+                log_text=shard_log,
+                log_path=unit.log_path,
+                spice_path=unit.spice_path,
+                timed_out=shard_timed_out,
+                timeout_s=shard_timeout_s,
+            ))
         log_text = "\n".join(logs)
         if missing_all:
             log_text += f"\nklt deck-list report: missing_outputs: {sorted(missing_all)}\n"
@@ -725,7 +822,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self._collected[unit.corner_id] = executor_mod.NgspiceOutcome(
             corner_id=unit.corner_id, returncode=_ENGINE_TIMEOUT_EXIT if timed_out else rc,
             log_text=log_text, log_path=unit.log_path, spice_path=unit.spice_path,
-            timed_out=timed_out,
+            timed_out=timed_out, shards=tuple(shard_outcomes),
         )
 
     def execute(self, unit: executor_mod.NgspiceUnit) -> executor_mod.NgspiceOutcome:

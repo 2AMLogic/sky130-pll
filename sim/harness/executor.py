@@ -95,7 +95,12 @@ class NgspiceOutcome:
     """What a backend hands back: the raw material the judge reads.
 
     Deliberately *not* a verdict -- `runner.judge` turns this into
-    (passed, reason), identically for every backend.
+    (passed, reason), identically for every backend. When a point was split
+    across several shard decks (`cp` on the batch route), `shards` holds one
+    `NgspiceOutcome` per shard so the judge applies the ordinary completion
+    check to every shard individually rather than letting one shard's marker
+    mask another's failure; `timeout_s` carries a shard's own per-deck budget
+    when it differs from the whole-point budget.
     """
 
     corner_id: str
@@ -104,6 +109,8 @@ class NgspiceOutcome:
     log_path: Path
     spice_path: Path
     timed_out: bool = False
+    shards: tuple[NgspiceOutcome, ...] = ()
+    timeout_s: int | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -117,6 +124,11 @@ class ExecutionBackend(abc.ABC):
     #: What actually ran the units (`"local"`/`"batch"`).
     name: str = "local"
 
+    #: True when each unit is submitted as its own fleet job (`cp` sharding):
+    #: the CLI stages, judges, reduces and checkpoints each unit before
+    #: submitting the next one instead of staging the whole grid up front.
+    stages_per_unit: bool = False
+
     def stage(self, units: list[NgspiceUnit]) -> None:
         """Prepare the whole unit set before any of it is judged.
 
@@ -125,6 +137,18 @@ class ExecutionBackend(abc.ABC):
         fleet in one shot, because provisioning is per-campaign, not
         per-unit.
         """
+
+    def stage_unit(self, unit: NgspiceUnit) -> None:
+        """Stage one unit on demand (used when `stages_per_unit` is True)."""
+        self.stage([unit])
+
+    def job_for(self, corner_id: str) -> dict | None:
+        """Per-unit job provenance recorded alongside a checkpointed unit, or
+        `None` when the backend has none to persist per unit."""
+        return None
+
+    def restore_jobs(self, jobs: dict) -> None:
+        """Reload per-unit job provenance persisted in a resumed checkpoint."""
 
     @abc.abstractmethod
     def execute(self, unit: NgspiceUnit) -> NgspiceOutcome:

@@ -755,11 +755,15 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   it as a plumbing-only check.
 - **Preparation / execution**: the unit's control block is
   `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`, the whole
-  point in one deck; the completion marker and per-point timeout are the
-  `cp` block's. Local execution runs that deck as-is. The batch route cuts
-  the same deck into shard decks (`cp.timeout_s` bounds one shard there)
-  and judges and reduces the returned files with the same code ("Batch-fleet
-  route (`cp`, `measure`, `ac`, bare plumbing)"). Dumps are named
+  point in one deck; the completion marker and whole-point local timeout
+  (`cp.timeout_s`) are the `cp` block's. Local execution runs that deck
+  as-is with `cp.timeout_s`. The batch route cuts the same deck into shard
+  decks (`cp.shard_timeout_s`, or `cp.timeout_s` capped at
+  `cp_klt.DEFAULT_SHARD_TIMEOUT_S`, bounds one shard deck there), judges
+  every shard's completion individually, checkpoints each completed point
+  and its job provenance before submitting the next point, and reduces the
+  returned files with the same code ("Batch-fleet route (`cp`, `measure`,
+  `ac`, bare plumbing)"). Dumps are named
   `<corner-id>-cp*.raw`, so `purge_unit_artifacts` (local) and
   `CpBatchBackend.stage` (batch) clear a previous attempt's files first and
   the collected dumps land where the local run writes them.
@@ -820,15 +824,18 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   (`cpmeasure.build_cp_control_block(..., coordinates=...)`; the supply is read
   back from the deck through the manifest's `supply_pattern`, so the `alter`
   lines are byte-identical), and the shards travel in **one job** per point,
-  where they can run concurrently. `stage` submits one `klt sim` request per
-  PVT point; `_ingest` maps every shard back to its unit (dumps beside it
-  under their own names, shard streams concatenated into its log), and any
-  shard's nonzero exit, timeout or missing declared output fails the point
-  through the ordinary judge and reducer. `cp.timeout_s` is the
-  **per-shard-deck** budget on this route (1800 s for `pfd-cp`, about five
-  times the measured shard) and the whole-point budget of a local one-deck
-  run, which a 135-transient point cannot meet -- the grid belongs on the
-  fleet.
+  where they can run concurrently. The CLI stages, judges, reduces and
+  checkpoints one PVT point (result and job provenance) before submitting
+  the next, so an interrupted multi-point campaign resumes at the next
+  pending point without re-submitting earlier ones; `_ingest_cp_point` maps
+  every shard back to its unit (dumps beside it under their own names,
+  shard streams concatenated into its log, and per-shard outcomes checked
+  individually by `runner.judge` so a missing completion marker, nonzero
+  exit or timeout in any shard fails the point naming that shard ID).
+  `cp.timeout_s` stays the whole-point local timeout (21600 s for
+  `pfd-cp`); `cp.shard_timeout_s` (1800 s for `pfd-cp`, or `cp.timeout_s`
+  capped at `cp_klt.DEFAULT_SHARD_TIMEOUT_S` when omitted) is the
+  **per-shard-deck** budget on this route.
 - **What the fleet does with the shards (measured 2026-11-30)**: the fleet's
   deck-list runner (image `klt` 0.9.0) ran every request with a **pool of 2**
   whatever `options.max_workers` said -- asked for 8, ran 2 (job
@@ -847,24 +854,28 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   KLU, job `klt-sim-b78c29874f2a`; a unit-staged `.spiceinit` input is the
   one init it honours, and is what this route ships).
 - **A bound from the measured pool, refused by the harness**: the point's
-  whole-job bound is its serial analysis cost at 72 s per transient over the
-  pool the runner is assumed to give it (`--batch-in-job-workers`, default
-  `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), x1.25 plus 300 s: **6420 s** for
-  `pfd-cp`'s nominal point. Over the fleet's ceiling
+  whole-job bound schedules its indivisible shard decks (at 72 s per
+  transient) onto at most `min(--batch-in-job-workers, options.max_workers)`
+  concurrent workers (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), then
+  applies x1.25 plus 300 s to the scheduled makespan: **6600 s** for
+  `pfd-cp`'s nominal point (27 shards over 2 workers: 14 shards on the
+  busier worker). Over the fleet's ceiling
   (`cp_klt.FLEET_JOB_CEILING_S`), and the route **refuses the point itself**
   -- `CpBatchError` naming the bound, the ceiling and the knob, before any
   deck is written or anything is billed, never a local run. It does not lean
   on `klt` for this: `klt` assesses and enforces its ceiling on the corner
   path only, and a deck-list request is launched whatever
-  `batch.job_ceiling_check` says (a request stating that 6420 s bound under
+  `batch.job_ceiling_check` says (a probe stating a 6420 s bound under
   `enforce` was submitted and ran, job `klt-sim-bed1d405999d`). The request
   still states the bound under `enforce`, and still asks for
   `options.max_workers` = `min(shards, cp_klt.FLEET_PHYSICAL_CORES)` (8 being
   the physical-core count of the fleet's smallest `sim` instance), for a
   runner that acts on them: with that pool the nominal point is bound at
-  1830 s, about 25 min, and `--batch-in-job-workers 8` submits it. The
-  record's execution note carries the shard count, both knobs, the stated
-  bound, the pool the job's report shows and the shard durations.
+  2100 s (4 waves of 360 s), about 25 min, and `--batch-in-job-workers 8`
+  submits it. Passing an override above `options.max_workers` is capped at
+  the pool the request actually asks for. The record's execution note
+  carries the shard count, both knobs, the stated bound, the pool the job's
+  report shows and the shard durations.
 - **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
   `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
   (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
