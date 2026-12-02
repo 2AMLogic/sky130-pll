@@ -86,16 +86,20 @@ def write_transition_record(
     experiment: Path, *, record_id: str, rise_ps: float, fall_ps: float,
     step: str = "5p", n_rise: int = 37, n_fall: int = 36,
     supersedes: str | None = None, identity_step: str | None = None,
+    identity_cards: str | None = None,
 ) -> None:
     """A synthetic record. `supersedes` adds the `Supersedes` line a re-run
     carries; `identity_step` makes it state its own `tran` card and, like a
-    record minted after DR-012, commits no per-point netlist to the tree."""
+    record minted after DR-012, commits no per-point netlist to the tree.
+    `identity_cards` states the identity line's cards verbatim instead: the
+    harness's `; `-joined multi-card form, or one with no `tran` card."""
     (experiment / "records").mkdir(parents=True, exist_ok=True)
     extra = ""
     if supersedes is not None:
         extra += f"- **Supersedes**: {supersedes}\n"
-    if identity_step is not None:
-        extra += f"- **Analysis identity**: tran {identity_step} 200n uic\n"
+    cards = f"tran {identity_step} 200n uic" if identity_step is not None else identity_cards
+    if cards is not None:
+        extra += f"- **Analysis identity**: {cards}\n"
         text = TRANSITION_RECORD_TEMPLATE.format(
             record_id=record_id, rise=rise_ps, fall=fall_ps,
             n_rise=n_rise, n_fall=n_fall,
@@ -452,6 +456,35 @@ class RefusalTests(unittest.TestCase):
             transition = bf.parse_transition_record(transition_exp)
             self.assertEqual(transition["own_step_s"], 5e-12)
             self.assertIsNone(transition["netlist"])
+
+    def test_a_multi_card_analysis_identity_line_is_read(self):
+        # The harness renders `.options` before the `tran` card, `; `-joined on
+        # one line. The step is still read from the record's own statement,
+        # never from a per-point netlist a post-DR-012 record does not commit.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=62.14, fall_ps=53.37,
+                identity_cards=".options reltol=1e-4; tran 5p 200n uic",
+            )
+            transition = bf.parse_transition_record(transition_exp)
+            self.assertEqual(transition["own_step_s"], 5e-12)
+            self.assertIsNone(transition["netlist"])
+
+    def test_an_analysis_identity_line_with_no_tran_card_is_refused(self):
+        # Fails closed on the record's own stated cards rather than falling
+        # back to a per-point netlist the record does not commit.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=62.14, fall_ps=53.37,
+                identity_cards=".options reltol=1e-4",
+            )
+            with self.assertRaises(bf.AnalysisError) as ctx:
+                bf.parse_transition_record(transition_exp)
+            self.assertIn("no injected `tran <step> <stop>` card", str(ctx.exception))
 
     def test_floor_records_spanning_two_dump_grids_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
