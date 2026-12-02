@@ -11,6 +11,9 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-02
 
+- **PR #743**: test: share jitter-floor fixtures across simulation tests
+- **Issue #742** (closed): Deduplicate floor-record fixtures, synthetic MC dicts, and scratch-dir setup across sim/tests/test_jitter_floor.py and sim/tests/test_vco_clk_transition.py
+- **PR #635**: feat(sim): shard a cp PVT point across the decks of one batch job and refuse it over the fleet's ceiling at the measured pool
 - **Issue #259** (closed): design: characterize LOCK timing primitives and watchdog over PVT
 - **PR #739**: refactor: dedupe signoff readme check stderr reports and test setup
 - **PR #730**: refactor: read bracket_floor's own step through analysis_common.stated_cards
