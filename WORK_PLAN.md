@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T12:38:57Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T23:10:56Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -35,20 +35,19 @@ _None._
 
 `loom:issue` issues an open linked PR already holds — native admission would refuse them (`OPEN_PR`); listed with the PR and its stage, not counted above.
 
-_None._
+- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps — open PR #737 (held)
 
 ## In Progress
 
 Issues currently being built (`loom:building`).
 
-- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps
-- **#744**: Remove dead post-#425 executor-note wrapper, redundant lazy imports in cp_klt.py, and unused sim/harness helpers
+_None._
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#746**: refactor: inline batch record notes and consolidate measurement imports
+_None._
 
 ## Approved (Awaiting Merge)
 
@@ -86,7 +85,6 @@ Issues carrying `loom:curated`.
 - **#247**: sim: add a standalone PFD/charge-pump characterization campaign (UP/DN asymmetry, Icp, compliance) *(architect)* *(held)*
 - **#434**: Collapse the layout klt pin narrative: 156 comment lines for 2 pins, with stale copies in layout/README.md and setup-venv.sh *(hermit)* *(held)*
 - **#554**: Remove the unused mim_cap_ff helper with the incorrect C1 example *(hermit)* *(held)*
-- **#610**: Stop recomputing historical DRC violations from the current PLL layout *(hermit)* *(held)*
 
 ## Epics
 
@@ -100,11 +98,11 @@ _None._
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 14 |
-| PRs awaiting review | 1 |
+| PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 1 |
 | Curated | 19 |
-| Architect / Hermit proposals | 5 |
+| Architect / Hermit proposals | 4 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
