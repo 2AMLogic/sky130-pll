@@ -24,7 +24,6 @@ Design rules the results repeat verbatim:
 
 from __future__ import annotations
 
-import argparse
 import json
 import math
 import re

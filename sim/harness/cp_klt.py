@@ -102,7 +102,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import acmeasure as ac_mod
+from . import cpmeasure as cp_mod
 from . import executor as executor_mod
+from . import measure as measure_mod
 from .klt_submit import is_capacity_refusal, preflight_batch, resolve_klt, submit_with_capacity_retry
 
 #: Executor name accepted by `run_corners.py --executor`.
@@ -225,10 +228,6 @@ def unit_outputs(spec, corner_id: str) -> list:
     `waveform_names`. `None` is a bare plumbing deck, which promises no dump."""
     if spec is None:
         return []
-    from . import acmeasure as ac_mod
-    from . import cpmeasure as cp_mod
-    from . import measure as measure_mod
-
     if isinstance(spec, ac_mod.AcSpec):
         return ac_mod.waveform_names(spec, f"{corner_id}-")
     names = cp_mod.waveform_names if isinstance(spec, cp_mod.CpSpec) else measure_mod.waveform_names
@@ -305,16 +304,12 @@ class CpShard:
         return f"-s{self.index:02d}"
 
     def control_block(self, spec, vdd: float, prefix: str) -> str:
-        from . import cpmeasure as cp_mod
-
         return cp_mod.build_cp_control_block(
             spec, vdd, prefix, coordinates=self.coordinates,
             include_op=self.include_op, include_diagnostic=self.include_diagnostic,
         )
 
     def outputs(self, spec, prefix: str) -> list:
-        from . import cpmeasure as cp_mod
-
         return cp_mod.waveform_names(
             spec, prefix, coordinates=self.coordinates,
             include_op=self.include_op, include_diagnostic=self.include_diagnostic,
@@ -341,8 +336,6 @@ def shard_plan(spec, per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD) -> list:
     per_shard = int(per_shard)
     if per_shard < 1:
         raise CpBatchError(f"transients per shard must be at least 1, got {per_shard}")
-    from . import cpmeasure as cp_mod
-
     coords = cp_mod.sweep_coordinates(spec)
     chunks = [coords[i:i + per_shard] for i in range(0, len(coords), per_shard)]
     last = len(chunks) - 1
@@ -502,8 +495,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     @property
     def is_cp(self) -> bool:
-        from . import cpmeasure as cp_mod
-
         return isinstance(self.spec, cp_mod.CpSpec)
 
     @property
