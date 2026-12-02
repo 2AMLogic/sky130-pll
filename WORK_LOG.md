@@ -4,10 +4,142 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Archives
 
+- [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
+
+## Entries
+
+### 2026-12-02
+
+- **PR #739**: refactor: dedupe signoff readme check stderr reports and test setup
+- **PR #730**: refactor: read bracket_floor's own step through analysis_common.stated_cards
+- **Issue #738** (closed): Deduplicate stderr reporting in signoff/readme-manifest-consistency.py and test-repo scaffolding in signoff/tests/test_readme_manifest_consistency.py
+- **Issue #720** (closed): Remove private _ANALYSIS_IDENTITY_TRAN_RE in bracket_floor.py; reuse analysis_common.stated_cards
+
+### 2026-12-01
+
+- **PR #734**: refactor: share scan_summary and test tree helpers in measurements
+- **PR #732**: refactor: drop dead remote-backend plumbing from fmax_cli.py
+- **PR #731**: refactor: reuse harness format_hz in supply-pushing analysis instead of a private copy
+- **PR #733**: refactor: share superseded_ids in analysis_common for both floor analyses
+- **PR #725**: test: assert lockdet-timing index manifests carry sim/pdk.json's open_pdks pin
+- **PR #723**: docs: record accepted superseding of pending main push CI runs
+- **PR #722**: test: assert no gated CI check reads a housekeeping path
+- **PR #717**: sim: regenerate lockdet-timing index manifests under the f6eeac7 pin
+- **PR #714**: refactor: dedupe lockdet-timing generator helpers into harness/locktiming
+- **Issue #729** (closed): Deduplicate scan_summary in measurements/aggregate.py and record-tree scaffolding in measurements/tests/test_aggregate.py
+- **Issue #728** (closed): Remove dead post-#425 remote-backend plumbing in sim/harness/fmax_cli.py
+- **Issue #724** (closed): Deduplicate _fmt_hz in sim/vco-supply-pushing/analysis/pushing.py via harness.measure_spec.format_hz
+- **Issue #727** (closed): Share superseded_ids in sim/analysis_common.py; remove duplicate loop from jitter_floor.py and bracket_floor.py
+- **Issue #726** (closed): lockdet-timing pin guard passes vacuously if a live index loses its pdk_pin key
+- **Issue #721** (closed): CI: record the pull_request concurrency cancel on the first PR that receives a second push (#699 follow-up)
+- **Issue #719** (closed): No automated guard that the lockdet-timing generators are a no-op (index pdk_pin can go stale again)
+- **Issue #716** (closed): CI: guard the housekeeping gate's soundness invariant (no gated heavy check may read a housekeeping path)
+- **Issue #715** (closed): CI: a merge burst can leave an intermediate main commit with no CI verdict (concurrency group added in #700)
+- **Issue #713** (closed): lockdet-timing index manifests carry a stale pdk_pin after the f6eeac7 re-pin
+- **Issue #710** (closed): Dedupe shared helpers between gen_watchdog.py and gen_phase_windows.py
+- **Issue #699** (closed): CI: measure one housekeeping-only PR's checks duration with the #694 gate live
+- **Issue #694** (closed): CI small items: lint 889 JSON files in one process, PR concurrency, housekeeping-only skips, nightly re-runs checks
+- **PR #700**: ci: lint JSON in one process, cancel superseded PR runs, skip heavy checks on housekeeping-only PRs, drop the nightly checks run
+- **PR #712**: docs: drop stale check:ci claim from _corners_dir docstring
+- **Issue #709** (closed): sim/harness/cli.py:106 docstring names `check:ci` as a --no-write invoker, which it is not
+- **PR #708**: test(sim): dedupe divider manifest tests, render mock and local imports in test_harness.py
+- **Issue #707** (closed): Deduplicate divider manifest tests, report.render mocks, and 32 local imports in sim/tests/test_harness.py
+- **PR #703**: ci: drop the duplicate sim/selftest.sh tail from check:ci and re-attest items 9/10
+- **Issue #693** (closed): CI runs the same 1,064-test sim/tests suite four times per job (about 87% of the run)
+- **PR #705**: docs: drop stale jitter_floor.py comparison from calibration.py
+- **PR #702**: sim: read Supersedes lists in both floor analyses and validate power mint --supersedes
+- **Issue #704** (closed): calibration.py's docstring cites jitter_floor.py as harness-free; it no longer is
+- **Issue #696** (closed): sim: handle Supersedes lists in both floor analyses and validate power mint inputs
+- **PR #698**: test: share one minimal-manifest helper in measurement parser tests
+- **PR #697**: refactor(sim): dedupe stdlib imports and pass-through run_point stub
+- **PR #691**: sim: let a record's Supersedes line name every record it replaces
+- **PR #689**: fix(measurements): scope supersession to the experiment and read Supersedes like records_guard
+- **PR #688**: docs(measurements, sim): state the one-record Supersedes rule the rollup follows and record the #210 audit legs' re-pin disposition
+- **PR #685**: docs(design): move the divider-family citations to their f6eeac7 records
+- **PR #684**: docs(design): clarify cold-start capture windows from the ten-voltage VCO sweep
+- **PR #683**: docs(design): move the vco and vco-supply-pushing citations to their f6eeac7 records
+- **PR #682**: sim: unpin "the current record" from schematic and analysis prose, widen the guard beyond tb.json
+- **PR #678**: docs(design): move the loop-ac, pll and pfd-cp-resolution citations to their f6eeac7 records
+- **Issue #695** (closed): Remove 54 repeated local stdlib imports and duplicate pass-through stubs in sim/tests/test_execution.py
+- **Issue #692** (closed): Remove repeated clock and timing fields from measurement parser tests
+- **Issue #690** (closed): measurements: aggregate.py cannot read the backticked-with-prose Supersedes form, so a superseded vco record stays current in report.md
+- **Issue #687** (closed): measurements: the rollup's supersession resolver disagrees with the sim tree's own guard (keyed by bare id; defeated by trailing prose)
+- **Issue #686** (closed): sim: a record's Supersedes line names one record, so a re-qualification that absorbs several records of one campaign leaves the absorbed ones current in the rollup
+- **Issue #681** (closed): design: the cold-start capture window reads 0.201 V on the ten-point vco record (0.222 V on the six-point predecessor); DR-005 still cites the six-point figure
+- **Issue #679** (closed): sim: two non-manifest files still pin "the current record <id>", outside #673's tb.json guard
+- **Issue #677** (closed): Batch record says the pool width was "not reported" when the report carries environment.remote.concurrency
+- **PR #675**: sim(pll, jitter-floor): unpin "the current record" from tb.json prose and guard against it
+- **PR #676**: fix(sim): batch record states the pool width the fleet reported, not the request
+- **PR #672**: sim(loop-ac, pll): mint the f6eeac7 records on the batch fleet and record loop-ac's identical figures and pll's standing FAIL
+- **PR #671**: sim(lf-c1-jitter-sensitivity): mint the four f6eeac7 arm records on the batch fleet and record the held C1 bracket
+- **PR #668**: test(sim): pin report_ac's linearized-model and evidence-meaning caveat bullets by text
+- **PR #669**: sim(lf-c2-jitter-sensitivity): record the f6eeac7 correction as a dated note
+- **Issue #673** (closed): sim/pll/testbench/tb.json's claim text pins a superseded record id, so every new record splices a stale sentence
+- **Issue #674** (closed): Batch records state the requested deck concurrency as if observed, contradicted by the fleet's own pool_diagnostic
+- **Issue #666** (closed): sim/tests: report_ac's two static evidentiary-caveat bullets are still unpinned
+- **Issue #663** (closed): lf-c2-jitter-sensitivity: f6eeac7 re-qualification measures a ~5x larger C2 sensitivity than the superseded records (+41% vs +8% at 8.8x reduction)
+- **PR #665**: test(sim): pin the AC record text of report_ac's three renderers
+- **PR #664**: sim(lf-c2-jitter-sensitivity): mint the three f6eeac7 arm records on the batch fleet and record the larger C2 sensitivity
+- **PR #661**: refactor: split sim/harness/report.py into three domain renderers
+- **PR #660**: sim(harness): carry ac and bare-.tran manifests on the decks[] batch route and prove both on the fleet
+- **PR #659**: sim(harness): report a Timestep-too-small abort as the FAIL cause, not the exit-time complaint
+- **PR #657**: refactor: extract signoff guard heredoc into manifest_guards.py
+- **PR #655**: sim(pfd-cp-resolution): mint the f6eeac7 record on the batch fleet and re-pin the item-8 rollup to it
+- **Issue #662** (closed): sim/harness: report_ac.py's three renderers have no committed test
+- **Issue #656** (closed): Split sim/harness/report.py (1,277 lines) into transient, AC, and charge-pump renderer modules
+- **Issue #654** (closed): sim(harness): a failed unit's verdict quotes ngspice's exit-time 'incomplete or empty netlist' instead of the 'Timestep too small' abort that caused it
+- **Issue #653** (closed): sim(harness): --executor batch refuses ac manifests and bare-.tran plumbing manifests; carry both on the decks[] route
+- **Issue #652** (closed): Extract signoff/run-signoff.sh's 215-line Python guard heredoc and deduplicate signoff checks and tests
+- **PR #651**: sim(divider): start the lock population at the RESETB release in all six divider manifests
+- **PR #650**: sim: re-qualify divider-n63/n64 and integrator-floor under open_pdks f6eeac7 on the batch fleet
+- **Issue #649** (closed): sim(harness): the lock detector accepted a pre-reset glitch edge as the lock instant (divider-n64 sf/27 C/1.98 V)
+
+### 2026-11-30
+
+- **PR #647**: docs(work-log): drop 86 foreign entries and fix 2 canonical forms
+- **Issue #643** (closed): WORK_LOG.md: 55 historical entries have the wrong PR/Issue kind and number
+- **PR #644**: sim(harness): split measure.py into spec, waveform and reduction modules
+- **Issue #640** (closed): Split sim/harness/measure.py (1,915 lines) into spec/stimulus, waveform, and reduction modules
+- **PR #641**: fix: prefer the reported job ceiling in a batch record's note
+- **Issue #639** (closed): sim(harness): the fleet whole-job ceiling printed into a record is a hardcoded local table, not a reported fact
+- **PR #638**: feat(sim): fleet deck jobs honour --jobs and pick a batch profile
+- **PR #637**: sim(jitter-floor/pll-lock-mc): measure the null-control floor at the 20 ps grid and restate the current record against it
+- **PR #634**: sim: re-qualify seven cited records under open_pdks f6eeac7 on the batch fleet
+- **PR #632**: docs(sim): fix executor.py docstring claiming batch is cp-only
+- **Issue #631** (closed): sim: executor.py's module docstring still says the batch backend is cp-only (stale since #366)
+- **PR #628**: refactor: share spec_rows validation via scripts/spec_rows.py
+- **Issue #627** (closed): Consolidate spec_rows validation and formatting across sim, layout, and measurements
+- **PR #630**: sim: prove the measure decks[] batch route on the fleet with a one-point pll-lock smoke and record the deck's cost per microsecond
+- **Issue #365** (closed): sim: extend --executor batch (klt decks[] route) to the pll-lock and loop-ripple transient campaigns
+- **PR #626**: sim: prove the cp decks[] batch route on the fleet with a one-deck pfd-cp smoke and record the whole-job ceiling
+- **Issue #290** (closed): sim: klt decks[] batch route for the PFD/charge-pump (cp) campaign, with one-point smoke
+- **PR #624**: fix(sim): report a malformed --apply manifest as exit 2, not a traceback
+- **Issue #623** (closed): make_vctrl_tables.py: a malformed --apply manifest tracebacks instead of the documented exit 2
+- **PR #622**: refactor(sim): share parse_hz and swept-table parsing via analysis_common
+- **Issue #621** (closed): Share swept-axis table and frequency-cell parsing across sim/*/analysis/ scripts via sim/analysis_common.py
+- **PR #620**: fix: select pll_layout.py's klt via --klt, SKY130_PLL_KLT, then PATH
+- **Issue #619** (closed): pll_layout.py --klt still defaults to "klt", bypassing the shared klt_command selection
+
+### 2026-11-29
+
+- **PR #618**: fix: honor --klt and SKY130_PLL_KLT in evidence puts and netlisting
+- **Issue #617** (closed): Share klt binary resolution across evidence_store, netlisting and the layout/LOCK CLIs
+
+### 2026-11-28
+
+- **PR #615**: ci: install xschem in pdk-smoke from the sha256-pinned release asset
+- **Issue #613** (closed): CI: install xschem from the checksum-pinned public release in pdk-smoke
+- **Issue #616** (closed): Consider covering .github/xschem-pin.json and the vendored installer in T1 item 10's hygiene inventory
+- **PR #525**: ci: build fleet-pinned xschem 3.4.7 instead of noble apt 3.4.4
+- **Issue #523** (closed): xschem pin migration: migrate sky130-pll to the fleet 3.4.7
 
 ### 2026-11-27
 
+- **Issue #593** (closed): Remove duplicate spot-check parser, JSON loader, and unchecked git call across layout/bin/render-pll-record.py and route_lever_tally.py
+- **PR #601**: fix: propagate PLL record lookup errors and share shorted-node parsing
+- **Issue #607** (closed): Simplify checkpoint lookup so a clone can resume a staged worktree run
+- **PR #609**: fix: recover worktree checkpoints when resuming from a clone
 - **Issue #606** (closed): Use the standard normal quantile in Monte Carlo sample sizing
 - **PR #608**: refactor: use NormalDist for Monte Carlo sample sizing
 - **PR #596**: docs: record the Stage A fleet ledger checkpoint and validated requests
@@ -193,8 +325,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #423**: feat(sim): I/Q divide-by-2 cell and 90-point PVT quadrature campaign
 - **Issue #422** (closed): DR-010 evidence: PVT corners and a simulated I/Q divide-by-2 for the 2x VCO CLK/CLK90 path
 
+### 2026-11-07
+
+- **PR #421**: Bump Repo Skills 0.25.1 -> 0.25.10
+
 ### 2026-11-06
 
+- **PR #418**: fmax: resolve --executor batch in fmax_cli, not the cp/measure resolver
 - **PR #411**: design: complete wdb 45-point watchdog grid, watchdog PASS, combined handoff graded
 - **Issue #276** (closed): design: measure independent watchdog and publish LOCK timing handoff
 - **PR #415**: fix: skip pinned boilerplate bytes when staging run evidence
@@ -216,13 +353,14 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-11-02
 
+- **PR #398**: sim: record 2x-VCO oscillation and duty at 50/100/200/400 MHz (tt/27C/1.8V, batch fleet)
 - **Issue #387** (closed): Single-corner 2x VCO duty and CLK-CLK90 offset measurement for DR-010 (tt/27C/1.8V, batch, cap $20)
 
 ### 2026-11-01
 
 - **PR #395**: refactor(sim): remove unused batch_spec helper from cp_klt
 - **Issue #394** (closed): Remove unused cp_klt.batch_spec helper
-- **PR #392**: chore(loom): Bump Repo Skills 0.24.7 -> 0.25.1 and resync installed Loom
+- **PR #392**: Bump Repo Skills 0.24.7 -> 0.25.1
 
 ### 2026-10-30
 
@@ -232,42 +370,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **Issue #154** (closed): README: embed the fleet burndown chart (one line)
 
-### 2026-10-28
-
-- **PR #421**: sim: add klt sim wrapper for schematic closed-loop-psrr
-- **Issue #4** (closed): Track the gap to T1 sim-validated / bronze (klayout-tools design-evidence tiers)
-- **PR #418**: sim: add klt sim wrappers for closed-loop-iq and closed-loop-startup
-- **Issue #411** (closed): T1 item 11 (power delivery): commit a klt erc supply spec and report for the SG13G2 bandgap_top instead of citing the SG13CMOS5L port's ERC
-- **PR #417**: feat: add SG13G2 bandgap_top ERC evidence and cite it for T1 item 11
-
 ### 2026-10-27
 
-- **Issue #408** (closed): Bump klayout-tools pin 7ee09483b748 → 0.8.0
-- **PR #409**: ci: pin klayout-tools to PyPI 0.8.0 and regenerate signoff verdict
-- **Issue #405** (closed): SG13CMOS5L committed netlists drift from schematics at the dev PDK pin
-- **PR #406**: docs: classify archived-pin mm_ok netlist delta in drift check
 - **PR #383**: chore: bump klayout-tools pin to 0.8.0 and re-render tier report
 - **Issue #382** (closed): Bump klayout-tools pin 0.6.0, 0.7.0 → 0.8.0
 
-### 2026-10-25
-
-- **Issue #399** (closed): Remove dead helpers _interp_log and _fmt_vdd from enrich_ac_report.py
-- **PR #400**: refactor(sim): remove uncalled helpers from enrich_ac_report
-- **PR #398**: feat(sim): convert closed-loop-vref-pvt-boxtc to the klt sim fleet harness
-
-### 2026-10-24
-
-- **Issue #385** (closed): Remove dead riser 'bridge' machinery in sg13cmos5l-bandgap_top generate.py
-
 ### 2026-10-23
 
-- **Issue #389** (closed): sim/README: list the 6 other manifest-less experiments with non-run_pvt_sweep runners
-- **PR #393**: docs(sim): list all 18 experiments without run_klt_sim.sh as unconverted
-- **Issue #386** (closed): Follow-on from PR #382: convert legacy corners/-writing sim runners to the artifact store
-- **PR #388**: ci(sim): fail manifest-less evidence records dated on/after DR-0015
-- **Issue #310** (closed): signoff: execute the deferred cold-start testbench audit for T1 item 9
-- **PR #391**: fix(sim): make PEX klt-sim record step work cold; add partial item-9 audit log
-- **PR #382**: feat(sim): store new klt-sim evidence in the artifact store, commit manifests
 - **PR #377**: feat: route LOCK timing group bytes through the artifact store
 - **PR #376**: feat: store PLL layout flow outputs in the artifact store
 - **Issue #373** (closed): Route run_locktiming.py evidence bytes through the artifact store
@@ -281,15 +390,8 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-21
 
-- **PR #365**: Bump Repo Skills 0.24.3 -> 0.24.7
-- **Issue #374** (closed): Condense layout/README.md: resolved-blocker history and triplicated Reproducing sections
-- **PR #375**: docs: condense resolved-blocker history in layout/README.md
-- **Issue #366** (closed): Consolidate five near-identical sim run_klt_sim.sh runners into a shared driver
-- **PR #369**: refactor(sim): share one driver across the five PEX run_klt_sim.sh runners
-- **Issue #367** (closed): CI: hygiene/signoff-manifest fails building klayout wheel on Python 3.15 (red main)
-- **PR #368**: ci: pin hygiene signoff-manifest Python to 3.14
 - **PR #362**: Bump Repo Skills 0.24.3 -> 0.24.7
-- **Issue #103** (closed, not planned): Re-run full sim/pll-lock 45-point PVT grid against widened harness defaults (depends on #102)
+- **Issue #103** (closed): Re-run full sim/pll-lock 45-point PVT grid against widened harness defaults (depends on #102)
 
 ### 2026-10-20
 
@@ -311,15 +413,8 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #341**: docs: propose quarter-cycle phase vs multiplied-clock output (DR-010)
 - **Issue #339** (closed): Propose a phase-shifted or multiplied-clock output interface for v1 (follow-on to #332)
 
-### 2026-10-18
-
-- **Issue #360** (closed): Consolidate PEX klt-sim batch runners: zout-pex duplicates psrr-pex, three bypass pex_merge_call.sh
-- **PR #361**: refactor: route remaining PEX batch runners through pex_merge_shards
-
 ### 2026-10-17
 
-- **Issue #356** (closed): Consolidate duplicated sha256-pin validation in CI evidence checkers
-- **PR #357**: refactor(ci): single-source containment and sha256 pin check
 - **PR #335**: docs(spec): add DR-009 recording phase-output scope and consumer clock-gap dispositions
 - **PR #330**: feat(signoff): declare partition boundary and inventory items 1, 9, 10
 - **PR #328**: refactor: share test module loader, table-row and sha256 helpers
@@ -341,7 +436,6 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-15
 
-- **PR #347**: Bump Repo Skills 0.19.5 -> 0.24.1
 - **PR #302**: design: add provisional buffered CLK output stage and 1 pF load contract (DR-008)
 - **PR #301**: sim: shard the power campaign to fit the batch fleet job ceiling
 - **PR #292**: sim: add klt sim decks[] batch route for the pfd-cp campaign
@@ -354,28 +448,11 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-13
 
-- **Issue #337** (closed): sim: convert the four SG13CMOS5L experiments to the klt sim harness (Part of #322)
-- **Issue #342** (closed): Simplify CI checkers: hoist duplicated manifest discovery, report printing and sha256: wrapper into _ci_common
-- **PR #344**: ci: hoist duplicated checker scaffolding into _ci_common
-- **Issue #341** (closed): docs: add the five unindexed sim/ experiments to sim/README.md and enforce index completeness
-- **PR #343**: docs(sim): index five missing experiments, enforce index completeness
-- **Issue #333** (closed): sim: reject unresolved local include closures before minting snapshots
-- **PR #340**: sim: reject unresolved local include closures before minting snapshots
-- **Issue #332** (closed): sim: bind resumed batch reports to the exact submitted inputs
-- **PR #338**: sim: bind resumed batch reports to the exact submitted inputs
-- **Issue #331** (closed): sim: repair PEX batch callers missing the mandatory expected-grid arguments
-- **PR #334**: sim: repair PEX batch callers missing the mandatory expected-grid arguments
 - **PR #285**: design: wdb watchdog nominal, split-temp runner and incomplete-grid evidence (#276)
 - **PR #284**: design: watchdog primitive, controls and partial timing handoff (#276)
 
 ### 2026-10-12
 
-- **Issue #328** (closed): sim: enforce append-only staged publication in the evidence adapter
-- **Issue #327** (closed): sim: reject incomplete and malformed batch shard grids before publishing evidence
-- **PR #329**: sim: reject incomplete and malformed batch shard grids before publishing evidence
-- **Issue #325** (closed): Guard blocks read-only rg search patterns in Codex
-- **PR #326**: ci: detect stale inputs behind the active T1 design-source audit
-- **PR #323**: docs: re-stamp SG13CMOS5L target pin to IHP-Open-PDK dev f7bca326 (Refs #322)
 - **PR #281**: sim: full PVT grids for LOCK phase-window delay chains (measured miss)
 - **Issue #275** (closed): design: measure acquisition and release delay-chain PVT envelopes
 - **PR #280**: design: phase-window delay-chain candidates and PVT evidence (#275)
@@ -399,11 +476,6 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-09
 
-- **Issue #315** (closed): ci: detect dependency drift in the active characterization summary
-- **PR #316**: ci: detect dependency drift in the active characterization report (#315)
-- **PR #314**: design: opt-in netlist drift check (#312)
-- **Issue #309** (closed): sim: bind PEX simulation records to their consumed extraction hashes
-- **PR #311**: sim: bind PEX simulation records to their consumed extraction hashes
 - **PR #257**: sim: klt batch route for the divider Fmax campaign with capacity retry (part of #244)
 - **PR #256**: Add opt-in headless audit bootstrap wrapper
 - **Issue #253** (closed): Auditor Capability Request: Python 3 unavailable for headless repository checks
@@ -419,13 +491,6 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-08
 
-- **Issue #300** (closed): measurements: refresh the aggregated characterization report against the current spec and trim-bearing core, and wrap it for T1 item 8
-- **PR #307**: measurements: October characterization report bound to T1 item 8 (#300)
-- **Issue #265** (closed): Trimmed-line disposition: DR-0011's +/-0.5% does not hold on #229's aids-free trim-domain MC evidence
-- **PR #305**: docs(readme): Trim-row disposition now tracked in #303
-- **Issue #297** (closed): Run the loop-gain solve-quality test in hygiene CI and add harness self-tests
-- **Issue #295** (closed): Orphan helper .loom/scripts/tracker-state-comment.sh: upstream it or pin it
-- **PR #296**: chore: pin tracker-state-comment helper as repo-owned (#295)
 - **PR #234**: signoff: bump grader to klayout-tools 0.7.0 and narrow guard 3 (#200)
 - **Issue #200** (closed): signoff: klayout-tools#2467 has landed — bump the grader pin and decide what guard 3 becomes
 - **PR #229**: README: dated, pointer-based status summary (fix stale claims)
@@ -439,50 +504,10 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-10-04
 
-- **PR #293**: sim(pex): re-run three of the five PEX grids through the klt-sim batch bridge (part of #278)
 - **PR #221**: Consolidate duplicated C1/C2 variant generator mechanics
 - **Issue #220** (closed): Consolidate duplicated C1/C2 variant generator mechanics
 
-### 2026-10-03
-
-- **Issue #289** (closed): loop-gain bench: a single AC sweep can return a numerically corrupted solve that PASSes (36.3 deg / 43.9 deg were artifacts); add a solve-quality guard
-- **PR #291**: sim(loop-gain): solve-quality gate and guarded 45-point record (#289)
-- **Issue #271** (closed): Trim ladder costs real loop phase margin at wcs/125C/2.97V (36.3 deg vs 88.5 deg pre-trim)
-- **PR #290**: sim(loop-gain): trim-code axis of phase margin; 36.3 deg is a corrupted AC solve, accept and disclose (#271)
-- **Issue #285** (closed): Trim row: should the ratified 1-point 27 °C trim become 2-point (room+hot) with the CTAT knob? It is the only measured path to ±0.5%
-
 ### 2026-10-02
 
-- **Issue #277** (closed): Infra: the EDA batch fleet image carries no ihp-sg13g2 PDK (and no OSDI build step), so klt sim cannot run this repo's corner grids
-- **PR #287**: feat: run the klt sim probe on the batch fleet (--batch)
-- **Issue #267** (closed): Second trim degree of freedom: the 1-point R1 trim converts offset into TC at a measured 0.058%/code, which is what sets the trimmed line
-- **Issue #269** (closed): TC row: the trim-bearing, aids-free core reads 20.2-45.7 ppm/C box TC - target still met, <20 ppm/C stretch is not
-- **Issue #282** (closed): sim/closed-loop-vref-boxtc-trim/README.md attributes the ±0.5% budget to DR-0010 in one line and DR-0011 in another
-- **PR #283**: docs: attribute the ±0.5% trimmed budget to DR-0011 in boxtc-trim README
-- **Issue #280** (closed): sim/harness: the klt sim path records one fewer significant figure than run_pvt_sweep.sh, undisclosed
 - **Issue #195** (closed): sim(pll-lock-mc): T1 item 6's negative control needs a degraded *design* variant, which this repo has none of
-
-### 2026-10-01
-
-- **Issue #272** (closed): Re-layout and re-extract the block against the trim-bearing core, then refresh the 5 PEX experiments
-- **PR #276**: layout: re-draw the summing resistor as #229's trim ladder, re-run DRC/LVS/PEX
-- **Issue #264** (closed): Refresh sim/ evidence against the trim-bearing core netlist (post-#229)
-- **PR #274**: test(sim): refresh 9 schematic-DUT experiments against the trim-bearing core
-- **Issue #229** (closed): Design the trim network obligated by the re-cast Output-reference row (DR-0009: range >= +/-15%, <= 0.25%/step, 1-point @ 27C)
-- **Issue #173** (closed): Sweep host cannot load ngspice/xschem: Homebrew dylibs fail code-signature validation (mig callout failed)
-- **Issue #172** (closed): CI runs stuck in queued status for 3.5+ hours (self-hosted runner likely offline)
-
-### 2026-09-30
-
-- **Issue #262** (closed): spec: duplicate decision-record number 0010 on main (hygiene CI failing since PR #230 merge)
-- **Issue #231** (closed): Apply the two ratification keys to PR #230 (DR-0009, Output-reference re-cast) — non-author
-- **Issue #221** (closed): Output-reference row: decide its disposition (re-target vs. defend ±1% untrimmed) — both ratification keys escalated it
-- **PR #230**: ratification: re-cast the Output-reference row (DR-0010)
-- **PR #82**: fix(ratification): remove unwrapped private-repo reference from market-key/SKILL.md
-
-### 2026-09-29
-
-- **Issue #260** (closed): Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #261**: Remove duplicated Report/sha256_file scaffolding across .github/scripts CI checkers
-- **PR #259**: chore: resync installed Loom surfaces (--force past obsolete local edits)
 

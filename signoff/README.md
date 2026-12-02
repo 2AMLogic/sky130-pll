@@ -24,6 +24,7 @@ reason this directory exists before the evidence does rather than after.
 | `evidence/characterization-report.json` | The `"kind": "generic"` envelope item 8 cites over `measurements/report.md`, with that report's SHA-256 pinned. Hand-edited, like the manifest; its `summary` states what the citation does **not** assert (see "Item 8" below). |
 | `tier-report.json` | `klt signoff --manifest … --format json` output. **Generated — do not edit.** Re-render with `bash signoff/run-signoff.sh`. |
 | `run-signoff.sh` | Renders the report (`bash signoff/run-signoff.sh`) or verifies the committed one (`--check`, which is what CI runs), after three guards `klt signoff` does not apply itself (see "Three guards this repo adds"). |
+| `manifest_guards.py` | The body of those three guards, which `run-signoff.sh` invokes before `klt signoff --manifest`; the header comment of `run-signoff.sh` says what each checks and why. A stdlib-only module (not a heredoc) so `npm run test:compile` byte-compiles it, `signoff/tests/` drives it in-process, and `readme-manifest-consistency.py` shares its manifest-evidence and generic-envelope path parsing. Needs no `klt`. |
 | `readme-manifest-consistency.py` | Checks this README and `docs/t1-gap.md` against the manifest and the rendered report: item 3's record IDs, every "N of M T1 rows met" phrase, the block kind, that item 8's envelope summary names every row its report records as FAIL or without evidence, and that this README restates no full 64-hex `sha256:` pin literal — the manifest and the cited envelopes are the authoritative holders of pin values, and hand-restated copies have gone stale on re-pin (see "Item 3"/"Item 8"). Needs no `klt`; runs in `npm run check:ci`. |
 | `item6_preconditions.py` | Re-derives, from the repo's own artifacts, which of T1 item 6's preconditions are still outstanding — the facts case **4b** below used to carry only in prose. Needs no `klt`, no PDK and no network; `--check` runs in `npm run check:ci`. |
 | `item6-preconditions.md` | That derivation. **Generated — do not edit.** Re-render with `python3 signoff/item6_preconditions.py --write`. Row 3 also states whether the control's `detected` verdict is *reachable* over the cited campaign at all, and rows 3 and 5 both name what it would cost to satisfy them together — see `sim/pll-lock-mc/analysis/negative-control/reachability.md`, which measures and derives both. |
@@ -574,14 +575,20 @@ section's to make rather than that document's to report:
   (0.554–0.717 % RMS), which is the 5-of-5 nominal population the bullet above
   names — so the `detected` conjunct is reachable for the first time, at a
   **six**-draw control. `sim/pll-lock-mc-negative-control/` is that control's
-  committed testbench (#195): the same campaign with `design/loop-filter`'s `C2`
-  at a quarter of its drawn area and nothing else changed, sized against
-  `sim/lf-c2-jitter-sensitivity`'s own measurement of what that does to period
+  committed testbench (#195): the same campaign with `design/loop-filter`'s `C1`
+  at a twelfth of its drawn area and nothing else changed, sized against
+  `sim/lf-c1-jitter-sensitivity`'s own measurement of what that does to period
   jitter. **It has no record yet**, so every verdict in this section stands
   exactly as written and item 6 stays `unmet` — and it would stay `unmet` even
   with the control fired, because the *other* condition (a sized estimate, graded
   `undersized_sample` by the 0.7.0 grader) is untouched by it. What the control closes is one of two preconditions, which
-  is what `signoff/item6-preconditions.md` row 3 tracks.
+  is what `signoff/item6-preconditions.md` row 3 tracks. The reports that
+  section reads were re-derived against the superseding record in #215 (row 3
+  now states that `detected` is reachable from the report's own two fields);
+  the control's campaign itself was submitted once to the batch fleet there
+  and killed at the fleet's longest whole-job ceiling (7200 s, job
+  `klt-sim-5849d2befba1`), so what it waits on is #629's ceiling decision,
+  not arithmetic.
 - **Whether to size the campaign.** `sim/pll-lock-mc/analysis/README.md` is the
   full read: ≈ 400 h of simulator time to sharpen an interval around an
   already-negative Cpk, while the 200 ps measurement-resolution floor #178
@@ -631,7 +638,8 @@ production data, none of which this repo has a mechanism to check.
 
 ## Three guards this repo adds
 
-`run-signoff.sh` runs three checks before rendering. The first two exist
+`run-signoff.sh` runs three checks before rendering (their body is
+`manifest_guards.py`). The first two exist
 because the grader's freshness model leaves two doors open that matter for an
 append-only evidence repo; the third because, even at `klt` 0.7.0, the grader renders a `klt yield`
 citation with no declared negative control (or a malformed `sample_size`) `met`. All three are demonstrated below.
@@ -670,7 +678,10 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    re-hashes it from the repo root. (`source` is informational only; `klt`
    never reads it, and neither does the guard.) Every way that could go
    unchecked fails instead of warning. These cases all fail: no
-   `provenance.input.path`, an absolute or `..` path, a missing file, or an
+   `provenance.input.path`, a path that is not a canonical repo-relative file
+   path (absolute, `..`, backslash, or a `.`-prefixed, empty or trailing
+   segment -- `.` itself included, which names the repo root, not a file), a
+   missing file, or an
    envelope whose own `provenance.input.content_hash` disagrees with the
    manifest's pin (negative control 9 below). For item 8 this part of the
    guard became redundant with the grader once the pin moved past
@@ -709,8 +720,8 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    `sample_size: null`. Nothing else about the report is judged: a *failing*
    campaign is still citable, and should be. The guard's retirement condition
    is now narrower too: it retires when the grader renders an undeclared control
-   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and a
-   stub in `signoff/tests/test_yield_citation_guard.py`.
+   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and,
+   in-process, in `signoff/tests/test_yield_citation_guard.py`.
 
 ## Negative controls
 
@@ -726,8 +737,7 @@ demonstrated by `signoff/tests/test_item6_preconditions.py` on every CI run
 rather than once by hand, because unlike the others it needs no `klt`), and
 the ninth when item 8 was cited (issue #224 — against the real committed
 `measurements/report.md`, then restored; its guard-side cases also run on
-every CI run in `signoff/tests/test_generic_envelope_guard.py` against a stub
-`klt`):
+every CI run in `signoff/tests/test_generic_envelope_guard.py`, in-process):
 
 | Injected fault | Result |
 | --- | --- |
@@ -736,7 +746,7 @@ every CI run in `signoff/tests/test_generic_envelope_guard.py` against a stub
 | The envelope's own `provenance.input.content_hash` changed (it ran against a different revision than the claim) | `klt signoff` re-grades item 3 `unmet` / `stale_evidence`, `t1_met_count` 2 → 0, the committed report no longer matches, `--check` exits 1 |
 | One field of the committed `tier-report.json` hand-edited | `--check` prints the diff (`"t1_met_count": 99` → `2`) and exits 1 |
 | `pll_top.gds` deleted outright (not edited — the cited artifact is simply gone) | guard 1 fails: `layout/pll/reports/<record>/pll_top.gds is missing -- layout/pll/reports/<record>/drc.json's pinned content_hash cannot be re-verified because the cited artifact is gone, not merely changed`, exit 1. This is the one case guard 1 used to let through (issue #163): re-run against the pre-fix script with the identical scratch record, `rm pll_top.gds` printed only `warning: … not found` and `--check` still reported `signoff/tier-report.json is current.` and exited 0 — the exact false-pass the fix above closes. |
-| Item 6 cited at `yield-evidence/klt-yield-report.json`, pinned correctly to its sample document | guard 3 fails, exit 1: `measurement 'period_jitter_rms_pct': no negative_control is declared -- nothing demonstrates these statistics can detect a degraded design`. (Before the grader moved to 0.7.0 it also named `sample_size.verdict is 'insufficient'`; that is now the grader's `unmet` / `undersized_sample`, and the guard no longer refuses it.) Without the guard the same manifest renders item 6 `unmet` / `undersized_sample` under 0.7.0 — the pre-0.7.0 false green (`t1_met_count` 2 → 4) is gone for this report, but a *sized* report with no control would render `met`. The converse is checked too, so the guard is a gate and not a blanket refusal: `signoff/tests/test_yield_citation_guard.py` cites scratch copies with a declared control (sized or not, `detected` or `not_detected`) and all pass the guard, while an undeclared or non-block control, an absent `sample_size`, and an unknown verdict are refused. |
+| Item 6 cited at `yield-evidence/klt-yield-report.json`, pinned correctly to its sample document (the report as committed before #215's re-derivation; the re-derived report still declares no control, so the same refusal stands) | guard 3 fails, exit 1: `measurement 'period_jitter_rms_pct': no negative_control is declared -- nothing demonstrates these statistics can detect a degraded design`. (Before the grader moved to 0.7.0 it also named `sample_size.verdict is 'insufficient'`; that is now the grader's `unmet` / `undersized_sample`, and the guard no longer refuses it.) Without the guard the same manifest renders item 6 `unmet` / `undersized_sample` under 0.7.0 — the pre-0.7.0 false green (`t1_met_count` 2 → 4) is gone for this report, but a *sized* report with no control would render `met`. The converse is checked too, so the guard is a gate and not a blanket refusal: `signoff/tests/test_yield_citation_guard.py` cites scratch copies with a declared control (sized or not, `detected` or `not_detected`) and all pass the guard, while an undeclared or non-block control, an absent `sample_size`, and an unknown verdict are refused. |
 | The same citation pinned to the report's own SHA-256 instead of its sample document's | guard 1 fails: `sim/pll-lock-mc/analysis/yield-evidence/mc-samples.json hashes to sha256:2416e830… but the manifest pins sha256:ccc0b324…`, exit 1. Re-run against the pre-#182 script with the identical manifest, this printed only `warning: … names no input artifact -- its pinned content_hash could not be re-hashed` and rendered anyway: the pin was compared to nothing at all. It survived only because `klt signoff` independently re-hashes what a yield report names (that path is relative, unlike the layout envelopes' — see guard 1) and graded the row `stale_evidence`. A pin nobody checks that happens to be caught by the grader is not a guard. |
 | Any one of item 6's preconditions flipped state (a `negative_control` declared, `sample_size.verdict` → `sufficient`, a `sim/pll-lock` record carrying a period-jitter column, `monte_carlo.process` turned off, the manifest citing item 6 while a row is still `unmet`) | `python3 signoff/item6_preconditions.py --check` exits 1, naming the document as drifted, and `npm run check:ci` fails. Measured on the real repo for the case most likely to arrive first: dropping a scratch `sim/pll-lock` record carrying a `Period jitter` column into `records/` flips row 4b to `met`, takes the summary from `3 of 6 preconditions outstanding` to `2 of 6`, and `--check` exits 1 — removing it again restores `is current.` and exit 0. Both directions are pinned in CI too: `signoff/tests/test_item6_preconditions.py` drives every row from a synthetic fact set in its met **and** its unmet state, so the document is shown to report the repo rather than to hardcode `unmet` — the same objection guard 3 had to answer. It also fails closed: an input artifact that is missing, unparseable, or not the shape claimed raises rather than rendering a document that has quietly dropped a fact. |
 | One byte of `measurements/report.md` changed (the characterization report moves under item 8's pin), either appended or overwritten in place | guard 1 fails, exit 1: `item 8.analog: measurements/report.md hashes to sha256:ac4469c1…, but the manifest pins sha256:9e7e1de4…` (appended space; overwriting the first byte in place instead hashes to `sha256:dbf7a355…` and fails the same way). Restoring the file restores `is current.` and exit 0. **Without the guard the tamper is invisible**: `klt signoff --manifest` run directly on the overwritten file renders a byte-identical report with item 8 still `met`, because the grader compares the pin only with the envelope's own claim and never re-hashes a generic envelope's input. |

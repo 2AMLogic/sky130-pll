@@ -85,14 +85,35 @@ tran {step} 50u
 def write_transition_record(
     experiment: Path, *, record_id: str, rise_ps: float, fall_ps: float,
     step: str = "5p", n_rise: int = 37, n_fall: int = 36,
+    supersedes: str | None = None, identity_step: str | None = None,
+    identity_cards: str | None = None,
 ) -> None:
+    """A synthetic record. `supersedes` adds the `Supersedes` line a re-run
+    carries; `identity_step` makes it state its own `tran` card and, like a
+    record minted after DR-012, commits no per-point netlist to the tree.
+    `identity_cards` states the identity line's cards verbatim instead: the
+    harness's `; `-joined multi-card form, or one with no `tran` card."""
     (experiment / "records").mkdir(parents=True, exist_ok=True)
+    extra = ""
+    if supersedes is not None:
+        extra += f"- **Supersedes**: {supersedes}\n"
+    cards = f"tran {identity_step} 200n uic" if identity_step is not None else identity_cards
+    if cards is not None:
+        extra += f"- **Analysis identity**: {cards}\n"
+        text = TRANSITION_RECORD_TEMPLATE.format(
+            record_id=record_id, rise=rise_ps, fall=fall_ps,
+            n_rise=n_rise, n_fall=n_fall,
+        )
+        (experiment / "records" / f"{record_id}.md").write_text(
+            text.replace("- **Result**:", extra + "- **Result**:")
+        )
+        return
     (experiment / "corners" / record_id).mkdir(parents=True, exist_ok=True)
     (experiment / "records" / f"{record_id}.md").write_text(
         TRANSITION_RECORD_TEMPLATE.format(
             record_id=record_id, rise=rise_ps, fall=fall_ps,
             n_rise=n_rise, n_fall=n_fall,
-        )
+        ) + extra
     )
     (experiment / "corners" / record_id / "tt_125c_1.80v.spice").write_text(
         TRANSITION_NETLIST_TEMPLATE.format(step=step)
@@ -139,14 +160,14 @@ class CommittedEvidenceTests(unittest.TestCase):
 
     def test_the_real_record_measures_an_unresolved_edge(self):
         transition = bf.parse_transition_record(EXPERIMENT)
-        floors = bf.parse_floor_records(FLOOR_EXPERIMENT)
+        floors = bf.parse_floor_records(FLOOR_EXPERIMENT, step_s=bf.FAMILY_STEP_S)
         step_s = floors[0]["step_s"]
         self.assertLess(transition["rise_s"], step_s)
         self.assertLess(transition["fall_s"], step_s)
 
     def test_the_real_bracket_sits_strictly_between_a3_and_b(self):
         transition = bf.parse_transition_record(EXPERIMENT)
-        floors = bf.parse_floor_records(FLOOR_EXPERIMENT)
+        floors = bf.parse_floor_records(FLOOR_EXPERIMENT, step_s=bf.FAMILY_STEP_S)
         d = bf.bracket(transition, floors)
         self.assertEqual(d["bracket_lo"]["variant"], "A3")
         self.assertEqual(d["bracket_hi"]["variant"], "B")
@@ -296,7 +317,9 @@ class RefusalTests(unittest.TestCase):
             ])
             self.assertEqual(rc, 2)
 
-    def test_more_than_one_transition_record_is_refused(self):
+    def test_more_than_one_unsuperseded_transition_record_is_refused(self):
+        # Two records neither of which supersedes the other: standing cannot
+        # be derived, so the read is refused rather than guessed.
         with tempfile.TemporaryDirectory() as tmp:
             transition_exp = Path(tmp) / "vco-clk-transition"
             write_transition_record(
@@ -309,7 +332,159 @@ class RefusalTests(unittest.TestCase):
             )
             with self.assertRaises(bf.AnalysisError) as ctx:
                 bf.parse_transition_record(transition_exp)
-            self.assertIn("assumes exactly one", str(ctx.exception))
+            self.assertIn("exactly one current record", str(ctx.exception))
+            self.assertIn("2 is/are current", str(ctx.exception))
+
+    def test_a_record_no_other_record_supersedes_is_the_current_one(self):
+        # A superseded record legitimately stays beside its replacement
+        # (append-only); the replacement is the one read.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=60.0, fall_ps=60.0,
+            )
+            write_transition_record(
+                transition_exp, record_id="20260101-000001-aaaaaaa",
+                rise_ps=61.0, fall_ps=59.0,
+                supersedes="20260101-000000-aaaaaaa",
+            )
+            transition = bf.parse_transition_record(transition_exp)
+            self.assertEqual(transition["record_id"], "20260101-000001-aaaaaaa")
+            self.assertAlmostEqual(transition["rise_s"], 61.0e-12)
+            self.assertAlmostEqual(transition["fall_s"], 59.0e-12)
+
+    def _three_transition_records(self, tmp: str, supersedes: str | None) -> Path:
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        transition_exp = Path(tmp) / "vco-clk-transition"
+        write_transition_record(
+            transition_exp, record_id=a, rise_ps=60.0, fall_ps=60.0,
+        )
+        write_transition_record(
+            transition_exp, record_id=b, rise_ps=61.0, fall_ps=61.0,
+        )
+        write_transition_record(
+            transition_exp, record_id=c, rise_ps=62.0, fall_ps=59.0,
+            supersedes=supersedes,
+        )
+        return transition_exp
+
+    def test_a_record_superseding_two_on_one_line_is_the_current_one(self):
+        # One re-measurement can absorb several records (issue #686): the
+        # third names the first two on a single `Supersedes` line, so both are
+        # set aside and it is the one read (issue #696).
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = self._three_transition_records(tmp, f"{a}, {b}")
+            transition = bf.parse_transition_record(transition_exp)
+            self.assertEqual(transition["record_id"], c)
+            self.assertAlmostEqual(transition["rise_s"], 62.0e-12)
+            # An independently current record is still a refusal: the list
+            # sets aside exactly the ids it names.
+            write_transition_record(
+                transition_exp, record_id="20260101-000003-abcdef0",
+                rise_ps=63.0, fall_ps=58.0,
+            )
+            with self.assertRaises(bf.AnalysisError) as ctx:
+                bf.parse_transition_record(transition_exp)
+            self.assertIn("exactly one current record", str(ctx.exception))
+            self.assertIn("2 is/are current", str(ctx.exception))
+
+    def test_every_supersedes_form_the_guard_accepts_is_read(self):
+        # The field's syntax is `records_guard.supersedes_ids`'s (issue #686):
+        # a missing field and first-record wording supersede nothing, one id
+        # and a backticked list supersede exactly what they name.
+        a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                   "20260101-000002-abcdef0")
+        for supersedes, current in (
+            (None, 3),
+            ("(none -- first record for this claim)", 3),
+            (a, 2),
+            (f"`{a}`, `{b}`", 1),
+        ):
+            with self.subTest(supersedes=supersedes), tempfile.TemporaryDirectory() as tmp:
+                transition_exp = self._three_transition_records(tmp, supersedes)
+                if current == 1:
+                    transition = bf.parse_transition_record(transition_exp)
+                    self.assertEqual(transition["record_id"], c)
+                    continue
+                with self.assertRaises(bf.AnalysisError) as ctx:
+                    bf.parse_transition_record(transition_exp)
+                self.assertIn(f"{current} is/are current", str(ctx.exception))
+
+    def test_a_record_id_in_prose_is_not_a_supersedes_line(self):
+        # Only the `Supersedes` field sets a record aside: the same id in the
+        # record's own prose has no effect, so every record stays current.
+        a, _b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                    "20260101-000002-abcdef0")
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = self._three_transition_records(tmp, None)
+            path = transition_exp / "records" / f"{c}.md"
+            path.write_text(path.read_text().replace(
+                "- **Result**:",
+                f"- **Methodology note**: re-measures the point {a} measured.\n- **Result**:",
+                1,
+            ))
+            with self.assertRaises(bf.AnalysisError) as ctx:
+                bf.parse_transition_record(transition_exp)
+            self.assertIn("3 is/are current", str(ctx.exception))
+
+    def test_a_malformed_supersedes_token_is_refused(self):
+        # A token that is not a record id is refused, never dropped: dropped,
+        # it would leave a re-measured record current.
+        a, _b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
+                    "20260101-000002-abcdef0")
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = self._three_transition_records(tmp, f"{a}, bad-token")
+            with self.assertRaises(bf.AnalysisError) as ctx:
+                bf.parse_transition_record(transition_exp)
+            self.assertIn(str(transition_exp / "records" / f"{c}.md"), str(ctx.exception))
+            self.assertIn("'bad-token' is not a record id", str(ctx.exception))
+
+    def test_the_step_comes_from_the_records_own_analysis_identity(self):
+        # A record minted after DR-012 commits no per-point netlist; its own
+        # `Analysis identity` line is where its dump-grid step is read from.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=62.14, fall_ps=53.37, identity_step="5p",
+                supersedes="20251231-000000-aaaaaaa",
+            )
+            transition = bf.parse_transition_record(transition_exp)
+            self.assertEqual(transition["own_step_s"], 5e-12)
+            self.assertIsNone(transition["netlist"])
+
+    def test_a_multi_card_analysis_identity_line_is_read(self):
+        # The harness renders `.options` before the `tran` card, `; `-joined on
+        # one line. The step is still read from the record's own statement,
+        # never from a per-point netlist a post-DR-012 record does not commit.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=62.14, fall_ps=53.37,
+                identity_cards=".options reltol=1e-4; tran 5p 200n uic",
+            )
+            transition = bf.parse_transition_record(transition_exp)
+            self.assertEqual(transition["own_step_s"], 5e-12)
+            self.assertIsNone(transition["netlist"])
+
+    def test_an_analysis_identity_line_with_no_tran_card_is_refused(self):
+        # Fails closed on the record's own stated cards rather than falling
+        # back to a per-point netlist the record does not commit.
+        with tempfile.TemporaryDirectory() as tmp:
+            transition_exp = Path(tmp) / "vco-clk-transition"
+            write_transition_record(
+                transition_exp, record_id="20260101-000000-aaaaaaa",
+                rise_ps=62.14, fall_ps=53.37,
+                identity_cards=".options reltol=1e-4",
+            )
+            with self.assertRaises(bf.AnalysisError) as ctx:
+                bf.parse_transition_record(transition_exp)
+            self.assertIn("no injected `tran <step> <stop>` card", str(ctx.exception))
 
     def test_floor_records_spanning_two_dump_grids_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:

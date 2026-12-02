@@ -79,6 +79,13 @@ def cells(line: str) -> list[str] | None:
     return [cell.strip() for cell in stripped[1:-1].split("|")]
 
 
+def _norm_ws(text: str) -> str:
+    """`text` with runs of whitespace collapsed -- two renderings of one card
+    (`tran 20p 50u 0 200p` from a record's own block and from its
+    harness-rendered identity line) compare equal on it."""
+    return " ".join(text.split())
+
+
 def record_id(text: str, path: Path) -> str:
     m = RECORD_ID_RE.search(text)
     if m is None:
@@ -86,14 +93,71 @@ def record_id(text: str, path: Path) -> str:
     return m.group("record_id")
 
 
+#: A record's `**Supersedes**` field (`sim/README.md`, "Status /
+#: supersession language"): the one line is the field; its value is a record
+#: id, a comma-separated list of them, or first-record wording.
+_SUPERSEDES_FIELD_RE = re.compile(r"^[ \t]*- \*\*Supersedes\*\*:(?P<value>.*)$", re.M)
+
+
+def supersedes_value(text: str) -> str | None:
+    """The value of a record's `**Supersedes**` field -- the text after the
+    colon -- or `None` when the record carries no such line.
+
+    Only the value: its syntax is `sim/harness/records_guard.supersedes_ids`'s
+    to define (issue #686), and a reader that re-derives it drifts, as the
+    first-id-only regexes this replaces did (issue #696). Anchored on the
+    field's own label, so a record id elsewhere in the record -- prose that
+    mentions an earlier record, a rollup table -- is not a `Supersedes` and is
+    not returned."""
+    m = _SUPERSEDES_FIELD_RE.search(text)
+    return None if m is None else m.group("value").strip()
+
+
+def superseded_ids(records: list[Path]) -> set[str]:
+    """Every record id some record in `records` names on its `Supersedes`
+    line -- every id of a list (issue #686), read by the parser that defines
+    the field's syntax (`records_guard.supersedes_ids`, issue #696).
+
+    Standing is derived, never stored (sim/README.md, "Status / supersession
+    language"): a re-qualified variant leaves the record it superseded beside
+    it, at the same settings, so these ids are what tells the two apart. A
+    token that is not a record id is refused, never dropped: dropped, the
+    record it would have named stays current.
+
+    `records_guard` is the one harness module an analysis script reads, and
+    it is imported here, inside the function: most callers of this module
+    never inspect `Supersedes`, and they do not load the harness for it."""
+    from harness.records_guard import RecordsGuardError, supersedes_ids
+
+    superseded = set()
+    for path in records:
+        try:
+            superseded.update(
+                supersedes_ids(
+                    supersedes_value(path.read_text()), where=f"{path}: **Supersedes**"
+                )
+            )
+        except RecordsGuardError as exc:
+            raise AnalysisError(str(exc)) from exc
+    return superseded
+
+
 def table_rows(
     text: str, header: list[str], path: Path | None = None
 ) -> list[list[str]]:
-    """Read the data rows following the record's expected result table header."""
+    """Read the data rows following the record's expected result table header.
+
+    The table ends at the next markdown heading: a record minted after DR-012
+    carries a second table under `## Stored evidence` (its artifact manifest's
+    object list), which is neither a result row nor a malformed one. A blank
+    line does not end it -- rows are still collected across one, as before.
+    """
     prefix = f"{path}: " if path is not None else ""
     rows = []
     seen_header = False
     for line in text.splitlines():
+        if seen_header and re.match(r"#{1,6}\s", line):
+            break
         row = cells(line)
         if row is None:
             continue
@@ -241,8 +305,18 @@ PULSE_RE = re.compile(
     r"(?P<tr>\S+)\s+(?P<tf>\S+)\s+(?P<pw>\S+)\s+(?P<per>[^)\s]+)\s*\)",
     re.M | re.I,
 )
-#: Tolerates a trailing `uic`, which the `sim/vco-clk-transition` netlist carries.
-TRAN_RE = re.compile(r"^tran\s+(?P<step>\S+)\s+(?P<stop>\S+)(?:\s+uic)?\s*$", re.M)
+#: Tolerates the optional `[TSTART [TMAX]]` positionals -- the form a manifest
+#: with `measure.tran_max_step` injects, `tran 20p 50u 0 200p` -- and a
+#: trailing `uic`, which the `sim/vco-clk-transition` netlist carries.
+TRAN_RE = re.compile(
+    r"^tran\s+(?P<step>\S+)\s+(?P<stop>\S+)(?:\s+\S+){0,2}(?:\s+uic)?\s*$", re.M
+)
+#: The `**Analysis identity**` line `sim/harness/report.py` renders from the
+#: cards it injected (`.options`, the `tran` card, ...): a record's own
+#: harness-written statement of its analysis, a `; `-joined list of cards.
+ANALYSIS_IDENTITY_RE = re.compile(
+    r"^\s*- \*\*Analysis identity\*\*: (?P<cards>.*)$", re.M
+)
 _PWL_HEAD_RE = re.compile(r"^VCLK\s+\S+\s+\S+\s+pwl\([ \t]*\r?\n", re.M | re.I)
 
 
@@ -268,10 +342,21 @@ def spice_literal(text: str) -> float:
     return value * _SUFFIXES[suffix[0]]
 
 
+def committed_netlists(experiment: Path, record_id: str) -> list[Path]:
+    """The committed per-point netlists of record `record_id` -- never the
+    `tb_` deck beside them. Empty for a record minted after DR-012, whose
+    netlist bytes live in the artifact store rather than in git."""
+    return sorted(
+        p
+        for p in (experiment / "corners" / record_id).glob("*.spice")
+        if not p.name.startswith("tb_")
+    )
+
+
 def point_netlist(experiment: Path, record_id: str) -> Path:
     """The one committed per-point netlist of record `record_id`."""
     corners = experiment / "corners" / record_id
-    netlists = sorted(p for p in corners.glob("*.spice") if not p.name.startswith("tb_"))
+    netlists = committed_netlists(experiment, record_id)
     if len(netlists) != 1:
         raise AnalysisError(
             f"{corners}: expected exactly one committed per-point netlist, found "
@@ -280,33 +365,99 @@ def point_netlist(experiment: Path, record_id: str) -> Path:
     return netlists[0]
 
 
+def stated_cards(record_text: str, experiment: Path, record_id: str) -> str:
+    """The injected analysis cards of one record, as its own committed evidence
+    states them, one card per line: the harness-rendered `**Analysis
+    identity**` line when the record carries one (every record minted after
+    issue #503 -- a `; `-joined list of cards, split back here), else its one
+    committed per-point netlist (records minted before the line existed, whose
+    netlists predate DR-012's artifact store and are in git)."""
+    identity = ANALYSIS_IDENTITY_RE.search(record_text)
+    if identity is not None:
+        return "\n".join(identity.group("cards").split("; "))
+    return point_netlist(experiment, record_id).read_text()
+
+
 def tran_card(netlist: str, path: Path) -> tuple[float, float]:
-    """`(step_s, stop_s)` of the netlist's injected `tran <step> <stop>` card."""
+    """`(step_s, stop_s)` of the text's `tran <step> <stop>` card."""
     m = TRAN_RE.search(netlist)
     if m is None:
         raise AnalysisError(f"{path}: no injected `tran <step> <stop>` card")
     return spice_literal(m.group("step")), spice_literal(m.group("stop"))
 
 
-def pulse_floor_point(experiment: Path, record_id: str) -> dict:
-    """What a null-control (`pulse` clock) per-point netlist injected.
+def pulse_floor_point(
+    experiment: Path, record_id: str, record_text: str | None = None
+) -> dict:
+    """What a null-control (`pulse` clock) record injected.
 
-    Requires exactly one committed netlist, a `VCLK ... pulse(...)` card with a
-    symmetric edge (TR == TF) and a `tran` card.
+    The period and edge come from its `VCLK ... pulse(...)` card and the grid
+    from its `tran` card. Both are read from the committed per-point netlist
+    beside the record when there is one (every record minted before DR-012).
+    A record minted after it keeps its netlist in the artifact store, so for
+    those the record's own text is the committed statement of the two cards:
+    a `pulse(...)` card and a `tran` card, each at the start of its own line
+    (the "as run" block the manifest's note carries). The stated `tran` card
+    is cross-checked against the `**Analysis identity**` line the harness
+    renders from the injected deck itself, so the hand-written copy of it is
+    never load-bearing; the netlisted bytes stay authoritative for a reader
+    with broker access. Requires a symmetric edge (TR == TF).
     """
-    path = point_netlist(experiment, record_id)
-    netlist = path.read_text()
-    pulse = PULSE_RE.search(netlist)
+    if committed_netlists(experiment, record_id):
+        path = point_netlist(experiment, record_id)
+        cards = path.read_text()
+        source = "netlist"
+    else:
+        if record_text is None:
+            raise AnalysisError(
+                f"{experiment / 'corners' / record_id}: no committed per-point "
+                "netlist, and no record text to read the cards from"
+            )
+        path = experiment / "records" / f"{record_id}.md"
+        cards = record_text
+        source = "record"
+    pulse = PULSE_RE.search(cards)
     if pulse is None:
-        raise AnalysisError(f"{path}: no `VCLK ... pulse(...)` card")
+        raise AnalysisError(
+            f"{path}: no `VCLK ... pulse(...)` card"
+            + (
+                " at the start of a line -- a record minted after DR-012 must "
+                "state its netlisted card verbatim (the netlist itself is in "
+                "the artifact store)"
+                if source == "record"
+                else ""
+            )
+        )
     if pulse.group("tr") != pulse.group("tf"):
         raise AnalysisError(
             f"{path}: this restatement assumes a symmetric edge (TR == TF), "
             f"got {pulse.group('tr')} / {pulse.group('tf')}"
         )
-    step_s, stop_s = tran_card(netlist, path)
+    step_s, stop_s = tran_card(cards, path)
+    if source == "record":
+        identity = ANALYSIS_IDENTITY_RE.search(record_text)
+        if identity is None:
+            raise AnalysisError(
+                f"{path}: states a `tran` card but carries no "
+                "`**Analysis identity**` line to cross-check it against"
+            )
+        identity_tran = TRAN_RE.search(
+            "\n".join(identity.group("cards").split("; "))
+        )
+        if identity_tran is None:
+            raise AnalysisError(
+                f"{path}: its `**Analysis identity**` line states no `tran` card"
+            )
+        stated = TRAN_RE.search(cards)
+        if _norm_ws(stated.group(0)) != _norm_ws(identity_tran.group(0)):
+            raise AnalysisError(
+                f"{path}: the stated `{_norm_ws(stated.group(0))}` card disagrees "
+                "with the harness-rendered `**Analysis identity**` line "
+                f"(`{_norm_ws(identity_tran.group(0))}`)"
+            )
     return {
         "netlist_path": path,
+        "card_source": source,
         "period_s": spice_literal(pulse.group("per")),
         "edge_s": spice_literal(pulse.group("tr")),
         "step_s": step_s,
@@ -351,8 +502,9 @@ def pwl_points(netlist: str, path: Path) -> list[tuple[float, float]]:
 
 def parse_floor_record(record_path: Path, experiment: Path) -> dict:
     """One `sim/jitter-floor` null-control variant: its reported floor and what
-    produced it (period, edge and grid step read from the record's own
-    committed per-point netlist)."""
+    produced it (period, edge and grid step -- read from the record's own
+    committed per-point netlist, or, for a record minted after DR-012, from
+    the cards its own text states; see `pulse_floor_point`)."""
     text = record_path.read_text()
     rid = record_id(text, record_path)
     variant = VARIANT_RE.search(text)
@@ -365,7 +517,7 @@ def parse_floor_record(record_path: Path, experiment: Path) -> dict:
     jitter = JITTER_IN_DETAIL_RE.search(detail)
     if jitter is None:
         raise AnalysisError(f"{record_path}: point reports no period jitter: {detail!r}")
-    point = pulse_floor_point(experiment, rid)
+    point = pulse_floor_point(experiment, rid, text)
     return {
         "record_id": rid,
         "path": record_path,
@@ -376,22 +528,58 @@ def parse_floor_record(record_path: Path, experiment: Path) -> dict:
         "edge_s": point["edge_s"],
         "step_s": point["step_s"],
         "stop_s": point["stop_s"],
+        # Which committed file the cards were read from: the per-point
+        # netlist, or (DR-012) the record itself.
+        "card_source": point["card_source"],
         "netlist": repo_rel(point["netlist_path"]),
     }
 
 
-def parse_floor_records(experiment: Path) -> list[dict]:
+def parse_floor_record_set(experiment: Path) -> list[dict]:
+    """Every `sim/jitter-floor` record, parsed, across every dump grid the
+    experiment holds a family at. No one-grid assertion here: that is
+    `parse_floor_records`'s, once a caller has said which grid it means."""
     records = sorted((experiment / "records").glob("*.md"))
     if not records:
         raise AnalysisError(f"{experiment}/records/ holds no record")
-    parsed = [parse_floor_record(p, experiment) for p in records]
-    steps = {r["step_s"] for r in parsed}
-    if len(steps) != 1:
+    return [parse_floor_record(p, experiment) for p in records]
+
+
+def family_at_grid(parsed: list[dict], step_s: float, experiment: Path) -> list[dict]:
+    """The members of an already-parsed `sim/jitter-floor` record set whose
+    dump grid is `step_s`. An empty family is refused, naming the grids the
+    experiment does hold: a floor at one grid says nothing about another."""
+    at_grid = [r for r in parsed if math.isclose(r["step_s"], step_s, rel_tol=1e-9)]
+    if not at_grid:
         raise AnalysisError(
-            "the floor records do not share one dump grid "
-            f"({sorted(steps)}); this restatement compares floors at one grid"
+            f"{experiment}/records/ holds no record at the {1e12 * step_s:g} ps "
+            "dump grid; its families are at "
+            + ", ".join(f"{1e12 * s:g} ps" for s in sorted({r["step_s"] for r in parsed}))
         )
-    return parsed
+    return at_grid
+
+
+def parse_floor_records(experiment: Path, step_s: float | None = None) -> list[dict]:
+    """The `sim/jitter-floor` family at ONE dump grid.
+
+    `step_s` names the grid: only records whose injected `tran` step equals
+    it are returned, and an experiment holding no record at that grid is
+    refused. Unset, every record is returned and they must share one grid --
+    the refusal this function has always made, kept for a caller that has
+    not said which grid it means. `sim/jitter-floor` holds one family per
+    dump grid a `sim/pll-lock-mc` record was minted at (issue #636), and a
+    floor at one grid says nothing about the floor at another.
+    """
+    parsed = parse_floor_record_set(experiment)
+    if step_s is None:
+        steps = {r["step_s"] for r in parsed}
+        if len(steps) != 1:
+            raise AnalysisError(
+                "the floor records do not share one dump grid "
+                f"({sorted(steps)}); this restatement compares floors at one grid"
+            )
+        return parsed
+    return family_at_grid(parsed, step_s, experiment)
 
 
 def injected_from_pwl(points: list, path: Path) -> dict:

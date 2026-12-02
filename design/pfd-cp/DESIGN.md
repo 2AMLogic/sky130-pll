@@ -422,13 +422,19 @@ correctness (below), not functional or timing verification.
 exists (`sim/pfd-cp/`, with the nominal resolution diagnostic in
 `sim/pfd-cp-resolution/`), but it has **not yet produced measured bias or
 current values**, so every number above remains a hand-derived estimate and is
-unchanged by it. The only committed record,
-`sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`, is a **failed**
-nominal run: the 2.5 ps diagnostic transients at the +/-0.1 ns offsets were
+unchanged by it. The standing record,
+`sim/pfd-cp-resolution/records/20261201-013019-77885db.md`, is a **failed**
+nominal run: the 2.5 ps diagnostic transients at the +/-0.1 ns offsets are
 aborted by ngspice ("Timestep too small" at node `xx1.rstpre`), so that point
 is recorded as incomplete and carries no operating-point, plateau or charge
-values. The 45-point grid has not been run. Measured results will be cited
-here, alongside (not in place of) these estimates, when a record exists.
+values. It is the predecessor's failure unchanged: the record re-qualifies
+the same diagnostic under the re-pinned open_pdks `f6eeac7` on the batch
+fleet (#297, job `klt-sim-9be11f111d1c`), superseding
+`20261011-011743-f9ceac9.md` (minted under `c6d73a3`), and the abort instants
+and node are identical in the two logs. The 45-point grid has not been run
+(a whole point exceeds the batch fleet's whole-job ceiling; #625). Measured
+results will be cited here, alongside (not in place of) these estimates, when
+a record exists.
 
 ## Verification performed for this issue
 

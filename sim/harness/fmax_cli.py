@@ -155,7 +155,7 @@ def run_batch(requests, *, manifest, spec, netlists, work_dir, backend, jobs, st
             d.update(r.extra)
             r.cell.probes.append(d)
             log(f"  {r.probe_id}: {r.verdict.status}: {r.verdict.reason}")
-        return backend
+        return
     built = []
     for cell, idx, freq in requests:
         unit, plan, mspec = build_probe_unit(
@@ -179,23 +179,21 @@ def run_batch(requests, *, manifest, spec, netlists, work_dir, backend, jobs, st
                 _sha_file(outcome.log_path),
             ))
             log(f"  {unit.corner_id}: {verdict.status}: {verdict.reason}")
-    return backend
 
 
 def run_campaign(cells, grid_hz, *, manifest, spec, netlists, work_dir, backend, jobs, log):
-    """Two-stage search over all cells; returns the backend last used."""
+    """Two-stage search over all cells."""
     stage1 = fmax_mod.stage1_indices(grid_hz, spec)
     reqs = [(c, i, grid_hz[i]) for c in cells for i in stage1]
     log(f"fmax: stage 1: {len(reqs)} probes ({len(fmax_mod.mandatory_indices(grid_hz, spec))} "
         f"mandatory) over {len(cells)} cell(s)")
-    backend = run_batch(reqs, manifest=manifest, spec=spec, netlists=netlists,
-                        work_dir=work_dir, backend=backend, jobs=jobs, stage_no=1, log=log)
+    run_batch(reqs, manifest=manifest, spec=spec, netlists=netlists,
+              work_dir=work_dir, backend=backend, jobs=jobs, stage_no=1, log=log)
     reqs = [(c, i, grid_hz[i]) for c in cells for i in fmax_mod.refine_indices(c.observed)]
     if reqs:
         log(f"fmax: stage 2: {len(reqs)} refinement probes")
-        backend = run_batch(reqs, manifest=manifest, spec=spec, netlists=netlists,
-                            work_dir=work_dir, backend=backend, jobs=jobs, stage_no=2, log=log)
-    return backend
+        run_batch(reqs, manifest=manifest, spec=spec, netlists=netlists,
+                  work_dir=work_dir, backend=backend, jobs=jobs, stage_no=2, log=log)
 
 
 def planned_stage1(cells, spec) -> int:
@@ -272,7 +270,7 @@ def cmd(args) -> int:
     requested = (args.executor or manifest.get("executor") or "").strip()
     if requested == fmax_klt.BATCH_EXECUTOR:
         # The Fmax driver owns its own batch route (fmax_klt); resolve_name only
-        # knows the cp/measure batch adapters and would refuse this manifest.
+        # admits the PVT runner's manifests and would refuse this one.
         name = requested
     else:
         try:
@@ -368,13 +366,13 @@ def cmd(args) -> int:
             if args.probe_mhz is not None:
                 freq = args.probe_mhz * 1e6
                 cell = cells[0]
-                backend = run_batch([(cell, 0, freq)], manifest=manifest, spec=spec,
-                                    netlists=netlists, work_dir=work_dir, backend=backend,
-                                    jobs=1, stage_no=0, log=print)
+                run_batch([(cell, 0, freq)], manifest=manifest, spec=spec,
+                          netlists=netlists, work_dir=work_dir, backend=backend,
+                          jobs=1, stage_no=0, log=print)
                 return 0
-            backend = run_campaign(cells, grid_hz, manifest=manifest, spec=spec,
-                                   netlists=netlists, work_dir=work_dir, backend=backend,
-                                   jobs=jobs, log=print)
+            run_campaign(cells, grid_hz, manifest=manifest, spec=spec,
+                         netlists=netlists, work_dir=work_dir, backend=backend,
+                         jobs=jobs, log=print)
         except fmax_klt.KltBatchError as e:
             print(f"run_fmax.py: {e}", file=sys.stderr)
             return 1
@@ -406,12 +404,10 @@ def cmd(args) -> int:
             if src.is_file():
                 shutil.copy2(src, corners_dir / p["log_file"])
         (corners_dir / "probes.json").write_text(json.dumps(probes, indent=1, sort_keys=True) + "\n")
-        prov = backend.provenance() if hasattr(backend, "provenance") else None
+        note = None
         if name == fmax_klt.BATCH_EXECUTOR:
             backend.export_jobs(corners_dir / "jobs")
-            note = fmax_klt.execution_note(prov)
-        else:
-            note = _note(prov)
+            note = fmax_klt.execution_note(backend.provenance())
         text = fmax_report.render(
             record_id=record_id, slug=slug, manifest=manifest, spec=spec, pdk=pdk,
             tool_versions=pdk_mod.tool_versions(), repo_root=REPO_ROOT,
@@ -437,12 +433,6 @@ def cmd(args) -> int:
         return 0 if verdict == "PASS" else 2
 
 
-def _note(prov) -> str | None:
-    from . import cli as cli_mod
-
-    return cli_mod._executor_note(prov)
-
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("experiment", help="experiment slug (e.g. divider-fmax) or manifest path")
@@ -453,7 +443,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--temps")
     p.add_argument("--supply-tol", type=float)
     p.add_argument("--subset-reason")
-    p.add_argument("--supersedes", help="record-id this run's record supersedes")
+    p.add_argument("--supersedes", help="record-id this run's record supersedes, or a "
+                    "comma-separated list when it re-measures several records of the "
+                    "campaign (each must exist in the experiment's records/)")
     p.add_argument("--executor", choices=executor_mod.EXECUTORS,
                    help="default: the manifest's, else local. `batch` submits through "
                         "`klt sim --backend batch` (S3 job contract)")

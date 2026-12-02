@@ -20,6 +20,8 @@
       "n": 183,
       "errored": 0,
       "failed_unmeasurable": 0,
+      "censored": 0,
+      "inconclusive": 0,
       "limits": {
         "max": 1.0
       },
@@ -29,7 +31,7 @@
       "distribution": {
         "model": "normal",
         "mean": 2.1689999999999965,
-        "stddev": 3.562460511049405e-15,
+        "stddev": 0.0,
         "min": 2.169,
         "max": 2.169,
         "median": 2.169,
@@ -37,10 +39,10 @@
         "excess_kurtosis": -2.0,
         "normality": {
           "test": "anderson-darling",
-          "statistic": 185.672307958321,
+          "statistic": null,
           "critical_value": 0.787,
           "significance": 0.05,
-          "verdict": "rejected"
+          "verdict": "degenerate"
         }
       },
       "yield": {
@@ -54,31 +56,16 @@
           },
           "n": 183
         },
-        "normal": {
-          "method": "normal-delta",
-          "estimate": 0.0,
-          "confidence": 0.95,
-          "confidence_interval": {
-            "low": 0.0,
-            "high": 0.0
-          },
-          "n": 183
-        },
+        "normal": null,
         "variance_reduced": null
       },
       "capability": {
         "cp": null,
-        "cpk": -109381329409285.22,
-        "cpk_confidence_interval": {
-          "low": -120618076253574.33,
-          "high": -98144582564996.11
-        },
-        "sigma_to_spec": -328143988227855.6,
-        "sigma_to_spec_confidence_interval": {
-          "low": -361854228760723.0,
-          "high": -294433747694988.3
-        },
-        "limiting_side": "upper"
+        "cpk": null,
+        "cpk_confidence_interval": null,
+        "sigma_to_spec": null,
+        "sigma_to_spec_confidence_interval": null,
+        "limiting_side": null
       },
       "sample_size": {
         "n": 183,
@@ -95,6 +82,7 @@
         "n": 0,
         "errored": 0,
         "failed_unmeasurable": 1000,
+        "censored": 0,
         "yield": {
           "empirical": {
             "method": "clopper-pearson",
@@ -121,7 +109,7 @@
       },
       "status": "reported",
       "warnings": [
-        "measurement 'period_jitter_rms_pct': the sample set is not consistent with a normal distribution (Anderson-Darling A2* = 185.6723 > 0.787); treat the parametric yield estimate and Cpk as indicative only and prefer the empirical estimate",
+        "measurement 'period_jitter_rms_pct': every sample has the same value, so the normal fit, Cpk and sigma-to-spec are undefined and are reported as null",
         "measurement 'period_jitter_rms_pct': the negative_control's empirical yield (0.000000, CI [0.000000, 0.003682]) is not statistically distinguishable from the nominal draw's (0.000000, CI [0.000000, 0.019956]) -- the deliberate defect did not show up as the degradation the statistics claim to detect"
       ]
     }

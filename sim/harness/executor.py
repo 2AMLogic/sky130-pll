@@ -19,12 +19,19 @@ Backends
   #290) submits the unit set to the Spot batch fleet as `klt sim`
   ``decks[]`` requests: a ``cp`` point as one request of shard decks per
   point (issue #625; one deck per point outruns the fleet's whole-job
-  ceiling), a transient ``measure`` set as one request. It takes the
-  charge-pump (`cp`) analysis and transient ``measure`` manifests (issue
-  #365). Only `cp` is auto-routed to it on a host that exports
-  ``KLT_SIM_BACKEND=batch``; a `measure` manifest uses it only when asked
-  for (issue #366). The backend **never falls back to local**: a refused or
-  failed submit raises.
+  ceiling), and transient ``measure`` (issue #365), ``ac`` and bare-analysis
+  plumbing manifests (issue #653) as one request for the whole set. Only
+  `cp` and `ac` are auto-routed to it on a host that exports
+  ``KLT_SIM_BACKEND=batch``: both are cheap decks, so the dispatch-host rule
+  (a grid never runs locally there) applies to them without launching a job
+  the whole-job ceiling will kill. A `measure` manifest uses it only when
+  asked for (issue #366), and so does a plumbing manifest -- "no analysis
+  block" is not a positive identification of a deck the route knows how to
+  carry. The backend **never falls back to local**: a refused or failed
+  submit raises. ``--jobs`` is the fleet job's worker-pool width for
+  unsharded manifests, and a manifest's ``"batch_image_profile"`` key
+  (``sim``/``simlong``) selects the fleet profile, i.e. the whole-job ceiling
+  the job is killed at.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
 SSH-fleet ``RemoteBackend`` of issue #146, its ``SKY130_PLL_REMOTE_*``
@@ -168,21 +175,19 @@ class ExecutorRefused(ValueError):
 
 def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = None) -> str:
     """`--executor` wins; otherwise the manifest's own `executor` key; else a
-    `cp` manifest on a host that exports `KLT_SIM_BACKEND=batch` routes to
-    `batch` (the dispatch-host rule: a grid never runs locally there); else
-    `local`. An unknown name is rejected by the caller.
+    `cp` or `ac` manifest on a host that exports `KLT_SIM_BACKEND=batch`
+    routes to `batch` (the dispatch-host rule: a grid never runs locally
+    there); else `local`. An unknown name is rejected by the caller.
 
     Raises :class:`ExecutorRefused` for `remote` (retired, issue #425) and for
-    `batch` on a manifest that has
-    neither a `cp` nor a transient `measure` block (the batch route only knows
-    how to submit those analyses). Only `cp` auto-routes to `batch`; a `measure`
-    manifest uses it when asked for.
+    `batch` on a manifest the deck-list route does not admit
+    (:func:`batch_admits`). Only `cp` and `ac` auto-route to `batch`; a
+    `measure` or a bare plumbing manifest uses it when asked for.
     """
     from . import cp_klt  # lazy: cp_klt imports this module
 
     explicit = cli_value or manifest.get("executor")
     on_batch_host = cp_klt.batch_requested(environ)
-    is_cp = bool(manifest.get("cp"))
     if explicit:
         name = explicit.strip()
         if name == "remote":
@@ -190,15 +195,41 @@ def resolve_name(cli_value: str | None, manifest: dict, environ: dict | None = N
                 "--executor remote was retired (issue #425); use --executor batch "
                 "(klt sim --backend batch) or --executor local"
             )
-        if name == "batch" and not (is_cp or manifest.get("measure")):
+        if name == "batch" and not batch_admits(manifest):
             raise ExecutorRefused(
-                "--executor batch is implemented for `cp` and transient `measure` "
-                "manifests only (it submits each patched deck as a klt sim decks[] request)"
+                "--executor batch is implemented for `cp`, transient `measure`, "
+                "`ac` and bare-analysis plumbing manifests only (it submits each "
+                "patched deck as a klt sim decks[] request)"
             )
         return name
-    if is_cp and on_batch_host:
+    if (manifest.get("cp") or manifest.get("ac")) and on_batch_host:
         return "batch"
     return DEFAULT_EXECUTOR
+
+
+#: The manifest blocks that name their own waveform dumps and so travel the
+#: deck-list route with those dumps declared as the unit's outputs.
+ANALYSIS_BLOCKS = ("cp", "measure", "ac")
+
+
+def is_plumbing(manifest: dict) -> bool:
+    """True for a manifest with none of :data:`ANALYSIS_BLOCKS`: its schematic
+    carries its own analysis card (e.g. `sim/pll`'s `.tran`) and the harness
+    injects nothing, so its unit promises no dump."""
+    return not any(manifest.get(block) for block in ANALYSIS_BLOCKS)
+
+
+def batch_admits(manifest: dict) -> bool:
+    """Whether the deck-list route (`cp_klt.CpBatchBackend`) carries this manifest.
+
+    It carries a manifest with an analysis block, or a bare **plumbing**
+    manifest -- but only one the PVT runner can run, i.e. with a
+    `schematic`. A manifest with no analysis block and no `schematic` (`{}`,
+    or the Fmax driver's: `search`/`moduli`, each modulus naming its own
+    schematic) is not admitted: the Fmax driver owns its own batch route and
+    resolves `batch` itself (issue #417).
+    """
+    return not is_plumbing(manifest) or "schematic" in manifest
 
 
 def build(
@@ -211,20 +242,22 @@ def build(
     the shards' control blocks are rebuilt through, sizes the worker pool it
     asks for itself (`cp_klt.FLEET_PHYSICAL_CORES`), and takes the pool the
     job's bound is stated from (`in_job_workers`, the measured
-    `cp_klt.MEASURED_IN_JOB_WORKERS` unless given); a `measure` manifest keeps
-    an explicit pool of `min(jobs, 2)`."""
+    `cp_klt.MEASURED_IN_JOB_WORKERS` unless given). `--jobs` is the
+    worker-pool width (`max(1, int(jobs))`) for unsharded manifests, and
+    `batch_image_profile` selects the fleet profile."""
     if name == "local":
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
         from . import cp_klt  # lazy: cp_klt imports this module
+        from . import acmeasure as ac_mod
         from . import cpmeasure as cp_mod
         from . import measure as measure_mod
 
         cp_spec = cp_mod.CpSpec.from_manifest(manifest)
-        extra: dict = {"max_workers": min(max(1, int(jobs)), 2)}
+        extra: dict = {}
         if cp_spec is not None:
-            # A `cp` point sizes its own pool (one worker per shard, capped at
-            # the fleet instance's physical cores); the measure pool is unused.
+            # A `cp` point sizes its own request pool (one worker per shard,
+            # capped at the fleet instance's physical cores) in `_stage_cp_point`.
             extra = dict(
                 supply_pattern=manifest.get("supply_pattern"),
                 transients_per_shard=(
@@ -241,7 +274,51 @@ def build(
             spiceinit=spiceinit,
             cp_spec=cp_spec,
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),
+            ac_spec=ac_mod.AcSpec.from_manifest(manifest),
+            # A bare deck promises no dump; the backend says so explicitly
+            # rather than reading "no spec" as a wiring bug.
+            plumbing=is_plumbing(manifest),
             log=log,
+            # `--jobs` is the worker-pool width on every backend: the fleet
+            # job runs this many decks at once (bounded by the instance's
+            # physical cores), so a campaign sized to the whole-job ceiling
+            # is not stretched over `ceil(n / 2)` serial waves.
+            max_workers=max(1, int(jobs)),
+            image_profile=batch_image_profile(manifest),
             **extra,
         )
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")
+
+
+#: The fleet profiles a deck-list job may ask for by name, each mapped to the
+#: whole-job ceiling in seconds the fleet kills it at (2am
+#: `infra/aws/batch-fleet.env`, which this repo cannot read): `sim` is the
+#: default 3600 s ceiling, `simlong` the opt-in 7200 s one on the same image.
+#: One mapping, so a profile cannot exist without a ceiling (issue #639): the
+#: names a manifest may ask for are its keys (:data:`BATCH_IMAGE_PROFILES`),
+#: and a record's Execution bullet prints a profile's value only when the job
+#: report carries no ceiling of its own, labelled as this repo's configured
+#: figure rather than a reported fact.
+BATCH_IMAGE_PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200}
+
+#: The profile names a manifest's `"batch_image_profile"` may ask for: the
+#: key view of :data:`BATCH_IMAGE_PROFILE_CEILING_S`.
+BATCH_IMAGE_PROFILES = tuple(BATCH_IMAGE_PROFILE_CEILING_S)
+
+
+def batch_image_profile(manifest: dict) -> str | None:
+    """The manifest's `"batch_image_profile"` key, or `None` for the fleet default.
+
+    Raises :class:`ExecutorRefused` for any value but :data:`BATCH_IMAGE_PROFILES`
+    -- a misspelt profile would otherwise be launched under the default ceiling
+    and killed there, since only the fleet raises on an unknown tag.
+    """
+    profile = manifest.get("batch_image_profile")
+    if profile is None:
+        return None
+    if profile not in BATCH_IMAGE_PROFILES:
+        raise ExecutorRefused(
+            f"manifest batch_image_profile {profile!r} is not one of "
+            f"{', '.join(BATCH_IMAGE_PROFILES)}"
+        )
+    return profile

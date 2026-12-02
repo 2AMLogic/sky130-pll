@@ -103,12 +103,13 @@ def _corners_dir(write: bool, exp_dir: Path, record_id: str, staging=None):
     artifact store when the record is written (DR-012), not copied into the
     checkout. With no `staging` at all it is the in-tree
     sim/<slug>/corners/<record-id>/ path.
-    When --no-write (the default for sim/selftest.sh and a plain CI check:ci
-    run), it is a real temp directory that is cleaned up on exit -- otherwise
-    every non-recording run (which still has to netlist and simulate for
-    real) would leave an orphaned, record-less sim/<slug>/corners/<id>/
-    directory behind, and neither *.spice nor the sim/README.md-mandated
-    un-ignored *.log pattern excludes those from `git add -A` by accident.
+    When --no-write (which sim/selftest.sh --require-pdk passes unless
+    --record is given), it is a real temp directory that is cleaned up on
+    exit -- otherwise every non-recording run (which still has to netlist and
+    simulate for real) would leave an orphaned, record-less
+    sim/<slug>/corners/<id>/ directory behind, and neither *.spice nor the
+    sim/README.md-mandated un-ignored *.log pattern excludes those from
+    `git add -A` by accident.
     """
     if write:
         path = staging.work_dir if staging is not None else exp_dir / "corners" / record_id
@@ -917,7 +918,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--supply-tol", type=float, help="supply tolerance override (0 = nominal-only point)")
     p.add_argument("--subset-reason", help="required with any override, recorded in the evidence record")
     p.add_argument("--allow-pdk-mismatch", action="store_true", help="run even if the resolved PDK commit != sim/pdk.json's pin")
-    p.add_argument("--supersedes", help="record-id this run's record supersedes")
+    p.add_argument(
+        "--supersedes",
+        help=(
+            "record-id this run's record supersedes, or a comma-separated list "
+            "when it re-measures several records of the campaign (each must "
+            "exist in the experiment's records/)"
+        ),
+    )
     p.add_argument(
         "-j",
         "--jobs",
@@ -938,14 +946,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "where each unit's ngspice process runs: `local` (default -- this "
-            "host, today's behaviour, stdlib-only) or `batch` (`cp` and transient "
-            "`measure` manifests: `klt sim` decks[] request(s) on the Spot batch "
-            "fleet -- a `cp` point as one job of shard decks per point, a "
-            "`measure` set as one request -- never a local fallback; chosen "
-            "automatically for a `cp` manifest when KLT_SIM_BACKEND=batch). A "
-            "manifest may opt in permanently with an `\"executor\"` key, which "
-            "this flag overrides. `remote` was retired (issue #425); see "
-            "sim/harness/README.md"
+            "host, today's behaviour, stdlib-only) or `batch` (`cp`, transient "
+            "`measure`, `ac` and bare-analysis plumbing manifests: `klt sim` "
+            "decks[] request(s) on the Spot batch fleet -- a `cp` point as one "
+            "job of shard decks per point, other manifests as one request per "
+            "run -- never a local fallback; chosen automatically for a `cp` or "
+            "`ac` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
+            "permanently with an `\"executor\"` key, which this flag overrides. "
+            "`remote` was retired (issue #425); see sim/harness/README.md"
         ),
     )
     p.add_argument(
@@ -979,7 +987,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Pass the pool the runner gives once it honours the request "
             "(8 on the fleet's smallest instance) and the point is submitted. "
             "The value is recorded in the record's execution note. Ignored by "
-            "the local executor and by `measure` manifests"
+            "the local executor and by non-`cp` manifests"
         ),
     )
     p.add_argument(

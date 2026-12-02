@@ -1,9 +1,16 @@
-"""`klt sim` `decks[]` batch route for the `cp` campaign (issue #290) and the
-transient `measure` campaigns, e.g. `pll-lock` / `loop-ripple` (issue #365).
+"""`klt sim` `decks[]` batch route for the `cp` campaign (issue #290), the
+transient `measure` campaigns, e.g. `pll-lock` / `loop-ripple` (issue #365),
+the `ac` campaign `loop-ac` and the bare-`.tran` plumbing campaigns, e.g.
+`pll` (issue #653).
 
 A transient `measure` manifest takes the same route: its patched deck (the
 manifest-owned `tran` window plus `wrdata` dumps) ships as one `decks[]` entry
-and the `<corner_id>-pointNNN.raw` dumps come back beside the unit.
+and the `<corner_id>-pointNNN.raw` dumps come back beside the unit. So does an
+`ac` manifest (the harness-composed `alter`/`ac`/`wrdata` sweep set, dumps
+`<corner_id>-acNNN.raw`). A plumbing manifest ships its patched netlist as is:
+its schematic carries the analysis card, the deck declares no output, and the
+unit is judged on the returned simulator log alone -- ngspice's own
+`Total analysis time` banner, read by the unchanged `runner.judge`.
 
 The `cp` analysis owns its own `.control` block (`cpmeasure.build_cp_control_block`):
 an operating point plus one transient per VCTRL x phase-offset coordinate, each
@@ -207,20 +214,27 @@ def reroot_pdk(netlist_text: str, local_pdk_root: str) -> str:
 def unit_outputs(spec, corner_id: str) -> list:
     """The dump files a unit's control block promises, as declared outputs.
 
-    `spec` is a `cp` block (`cpmeasure.CpSpec`) or a transient `measure` block
-    (`measure.MeasureSpec`, issue #365); both name their dumps
-    `<corner_id>-<name>` through their own `waveform_names`."""
+    `spec` is a `cp` block (`cpmeasure.CpSpec`), a transient `measure` block
+    (`measure.MeasureSpec`, issue #365) or an `ac` block (`acmeasure.AcSpec`,
+    issue #653); each names its dumps `<corner_id>-<name>` through its own
+    `waveform_names`. `None` is a bare plumbing deck, which promises no dump."""
+    if spec is None:
+        return []
+    from . import acmeasure as ac_mod
     from . import cpmeasure as cp_mod
     from . import measure as measure_mod
 
+    if isinstance(spec, ac_mod.AcSpec):
+        return ac_mod.waveform_names(spec, f"{corner_id}-")
     names = cp_mod.waveform_names if isinstance(spec, cp_mod.CpSpec) else measure_mod.waveform_names
     return names(spec, f"{corner_id}-")
 
 
 def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
-                   max_workers: int | None, deck_name_for=lambda u: f"{u.corner_id}.spice",
-                   spiceinit_name: str = ".spiceinit", job_timeout_s: int | None = None,
-                   job_ceiling_check: str | None = None) -> dict:
+                  max_workers: int | None, deck_name_for=lambda u: f"{u.corner_id}.spice",
+                  spiceinit_name: str = ".spiceinit", image_profile: str | None = None,
+                  job_timeout_s: int | None = None,
+                  job_ceiling_check: str | None = None) -> dict:
     """The `klt sim` deck-list request: one `decks[]` entry per unit.
 
     Deck and input paths are relative to the request file. No corner fields
@@ -228,13 +242,17 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
 
     `max_workers` is omitted when `None`, which leaves the worker pool to the
     executing host (the fleet's job command then runs one ngspice per
-    physical core). `job_timeout_s` states the whole-job wall bound and
-    `job_ceiling_check` what `klt` does with a request that does not fit the
-    fleet's ceiling; both are `None` for a `measure` set."""
+    physical core). `image_profile` (`sim`/`simlong`) selects the fleet
+    profile the job launches under; `None` leaves the fleet default (`sim`, a
+    3600 s whole-job ceiling). `job_timeout_s` states the whole-job wall bound
+    and `job_ceiling_check` what `klt` does with a request that does not fit
+    the fleet's ceiling; both are `None` for unsharded sets."""
     options = {"timeout_s": timeout_s}
     if max_workers is not None:
         options["max_workers"] = max_workers
     batch = {"runner_version_check": "warn"}
+    if image_profile is not None:
+        batch["image_profile"] = image_profile
     if job_timeout_s is not None:
         batch["job_timeout_s"] = job_timeout_s
     if job_ceiling_check is not None:
@@ -397,33 +415,46 @@ def supply_v_of(netlist_text: str, supply_pattern: str | None, corner_id: str) -
 class CpBatchBackend(executor_mod.ExecutionBackend):
     """Runs the unit set through `klt sim` deck-list requests: a `cp` point
     as one job of shard decks each (`stage` submits one request per point),
-    a transient `measure` set as one request for the whole set."""
+    and transient `measure`, `ac` or bare plumbing decks as one request for
+    the whole set."""
 
     name = BATCH_EXECUTOR
 
-    def __init__(self, *, pdk, spiceinit: Path, cp_spec=None, measure_spec=None, klt: str | None = None,
+    def __init__(self, *, pdk, spiceinit: Path, cp_spec=None, measure_spec=None, ac_spec=None,
+                 plumbing: bool = False, klt: str | None = None,
                  runner=None, log=print, capacity_retries: int = 30,
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
                  max_workers: int | None = 2, environ: dict | None = None,
+                 image_profile: str | None = None,
                  transients_per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD,
                  supply_pattern: str | None = None,
                  in_job_workers: int = MEASURED_IN_JOB_WORKERS):
         self._pdk = pdk
         self._spiceinit = Path(spiceinit)
-        # Exactly one analysis spec names the dumps a unit promises.
-        self._spec = cp_spec if cp_spec is not None else measure_spec
-        if self._spec is None:
-            raise CpBatchError("the batch route needs a `cp` or transient `measure` block")
+        # Exactly one analysis spec names the dumps a unit promises; a bare
+        # plumbing deck promises none, which `plumbing=True` says explicitly
+        # so that "no spec" without it stays a wiring bug.
+        self.spec = cp_spec if cp_spec is not None else (
+            measure_spec if measure_spec is not None else ac_spec)
+        #: True for a bare deck: no control block is injected and no output
+        #: is declared; the unit is judged on the returned simulator log.
+        self.plumbing = self.spec is None and plumbing
+        if self.spec is None and not plumbing:
+            raise CpBatchError(
+                "the batch route needs a `cp`, transient `measure` or `ac` block, "
+                "or plumbing=True for a bare deck")
         self._environ = os.environ if environ is None else environ
         self.klt = resolve_klt(klt, environ=self._environ)
         self.runner = runner or subprocess.run  # injectable for tests
         self._log = log
         self.capacity_retries, self.capacity_wait_s = capacity_retries, capacity_wait_s
         self._sleep = sleep
-        # The `measure` route's explicit pool (`min(jobs, 2)` from
-        # `executor.build`). A `cp` point ignores it and asks for
-        # `min(shards, FLEET_PHYSICAL_CORES)` decks at once (`_stage_cp_point`).
+        # Worker-pool width for unsharded sets (`--jobs` from `executor.build`).
+        # A `cp` point ignores it and asks for `min(shards, FLEET_PHYSICAL_CORES)`
+        # decks at once (`_stage_cp_point`).
         self.max_workers = None if max_workers is None else max(1, int(max_workers))
+        #: Fleet profile the job asks for (`sim`/`simlong`), `None` for default.
+        self.image_profile = image_profile
         self.transients_per_shard = int(transients_per_shard)
         #: The pool the fleet's runner is assumed to give a `cp` point's
         #: request: what its whole-job bound is stated from. The measured
@@ -439,7 +470,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
     def is_cp(self) -> bool:
         from . import cpmeasure as cp_mod
 
-        return isinstance(self._spec, cp_mod.CpSpec)
+        return isinstance(self.spec, cp_mod.CpSpec)
 
     # -- preflight ------------------------------------------------------- #
 
@@ -493,25 +524,28 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         timeout_s = max(u.timeout_s for u in units)
         req = build_request(
             units, pdk_variant=self._pdk.variant,
-            outputs_for=lambda u: unit_outputs(self._spec, u.corner_id),
+            outputs_for=lambda u: unit_outputs(self.spec, u.corner_id),
             timeout_s=timeout_s, max_workers=self.max_workers,
+            image_profile=self.image_profile,
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
-        self._log(f"run_corners.py: submitting {len(units)} cp deck(s) to the batch fleet "
+        self._log(f"run_corners.py: submitting {len(units)} deck(s) to the batch fleet "
                   f"(klt {version or 'version unknown'})")
         report = self._submit(bdir, timeout_s * len(units) + 3600)
         self._ingest(report, units, bdir)
         # The dumps and logs now live beside each unit (where the reducer and
         # judge read them); the collected tree would only duplicate them.
         shutil.rmtree(bdir / "out", ignore_errors=True)
-        self.jobs.append(_job_record(report, version, deck_count=len(units)))
+        self.jobs.append(_job_record(
+            report, version, deck_count=len(units), max_workers=self.max_workers,
+        ))
 
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
         shards, ship each as its own deck, state the job's wall bound, and
         refuse the point before anything is written or billed when that
         bound cannot fit the fleet's ceiling."""
-        spec = self._spec
+        spec = self.spec
         prefix = f"{unit.corner_id}-"
         plan = shard_plan(spec, self.transients_per_shard)
         job_timeout_s = estimate_job_timeout_s(spec, plan, workers=self.in_job_workers)
@@ -550,6 +584,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             outputs_for=lambda d: d.shard.outputs(spec, prefix),
             timeout_s=unit.timeout_s,
             max_workers=requested_workers,
+            image_profile=self.image_profile,
             job_timeout_s=job_timeout_s, job_ceiling_check=JOB_CEILING_CHECK,
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
@@ -560,7 +595,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self._ingest_cp_point(report, unit, bdir, plan)
         shutil.rmtree(bdir / "out", ignore_errors=True)
         self.jobs.append(_job_record(
-            report, version, deck_count=len(plan), sharding={
+            report, version, deck_count=len(plan), max_workers=requested_workers, sharding={
                 "shards_per_point": len(plan),
                 "transients_per_shard": self.transients_per_shard,
                 "transient_count": len(spec.vctrl_fractions) * len(spec.phase_offsets_s),
@@ -635,7 +670,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             unit.log_path.write_text(log_text)
             unit.spice_path.write_text((bdir / f"{unit.corner_id}.spice").read_text())
             missing = set(entry.get("missing_outputs") or [])
-            for name in unit_outputs(self._spec, unit.corner_id):
+            for name in unit_outputs(self.spec, unit.corner_id):
                 src = udir / name
                 if name not in missing and src.is_file():
                     shutil.copy2(src, unit.work_dir / name)
@@ -673,7 +708,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                         + _read_stream(udir, entry.get("stdout"))
                         + _read_stream(udir, entry.get("stderr")))
             missing = set(entry.get("missing_outputs") or [])
-            for name in shard.outputs(self._spec, prefix):
+            for name in shard.outputs(self.spec, prefix):
                 src = udir / name
                 if name not in missing and src.is_file():
                     shutil.copy2(src, unit.work_dir / name)
@@ -741,15 +776,35 @@ def _error_for_envelope(error: dict) -> CpBatchError:
     return CpBatchError(f"klt refused the request: {code or 'error'}: {message}")
 
 
-def _job_record(report: dict, version, *, deck_count: int, sharding: dict | None = None) -> dict:
+def _job_record(report: dict, version, *, deck_count: int, max_workers=None,
+                sharding: dict | None = None) -> dict:
     """One request's execution facts, as the record's execution note and the
     provenance read them."""
     env = report.get("environment") or {}
     remote = env.get("remote") or {}
+    durations = sorted(
+        float(u["duration_s"]) for u in report.get("units", [])
+        if isinstance(u.get("duration_s"), (int, float))
+    )
+    ceiling_s, ceiling_source = _reported_ceiling(remote)
     job = {
         "job_id": remote.get("job_id"),
         "instance_type": remote.get("instance_type"),
         "lifecycle": remote.get("lifecycle"),
+        # What the fleet reports the job ran under (`sim` when unset).
+        "image_profile": remote.get("image_profile") or "sim",
+        # The whole-job ceiling the client `klt` assessed the job against
+        # and where it resolved it from (`fleet_config`/`request`/`env`/
+        # `default`), both `None` when the report carries no assessment.
+        "ceiling_s": ceiling_s,
+        "ceiling_source": ceiling_source,
+        "max_workers": max_workers,
+        # The pool width the fleet reports the deck list ran on
+        # (`environment.max_workers`), `None` when the report does not
+        # say: the request's width is not evidence of what ran (issue #674).
+        "observed_max_workers": _pool_width(env.get("max_workers")),
+        "pool_diagnostic": _pool_diagnostic(remote.get("pool_diagnostic")),
+        "longest_deck_s": durations[-1] if durations else None,
         "runner_klt_version": remote.get("runner_klt_version"),
         "client_klt_version": remote.get("client_klt_version") or version,
         "installed_klt_version": version,
@@ -758,9 +813,6 @@ def _job_record(report: dict, version, *, deck_count: int, sharding: dict | None
         "dir": BATCH_DIR,
     }
     if sharding is not None:
-        durations = sorted(
-            float(u["duration_s"]) for u in report.get("units", []) if u.get("duration_s") is not None
-        )
         job["sharding"] = {
             **sharding,
             "max_workers": env.get("max_workers"),
@@ -783,6 +835,7 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
     ids = [j["job_id"] for j in jobs if j.get("job_id")]
     types = sorted({j["instance_type"] for j in jobs if j.get("instance_type")})
     cycles = sorted({j["lifecycle"] for j in jobs if j.get("lifecycle")})
+    longest_vals = [j["longest_deck_s"] for j in jobs if isinstance(j.get("longest_deck_s"), (int, float))]
     rollup = {
         "job_id": ids[0] if one else None,
         "job_ids": ids,
@@ -790,6 +843,13 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
         "instance_types": types,
         "lifecycle": first["lifecycle"] if one else None,
         "lifecycles": cycles,
+        "image_profile": first.get("image_profile") or "sim",
+        "ceiling_s": first.get("ceiling_s") if one else None,
+        "ceiling_source": first.get("ceiling_source") if one else None,
+        "max_workers": first.get("max_workers") if one else None,
+        "observed_max_workers": first.get("observed_max_workers") if one else None,
+        "pool_diagnostic": first.get("pool_diagnostic") if one else None,
+        "longest_deck_s": max(longest_vals) if longest_vals else None,
         "runner_klt_version": first["runner_klt_version"],
         "client_klt_version": first["client_klt_version"],
         "installed_klt_version": first["installed_klt_version"],
@@ -835,8 +895,110 @@ def _looks_like_decks_unsupported(text: str) -> bool:
                                or "netlist" in low)
 
 
+def _reported_ceiling(remote: dict) -> tuple:
+    """``(max_job_seconds, max_job_seconds_source)`` from a report's
+    ``environment.remote.job_ceiling`` -- the client `klt`'s own pre-submit
+    assessment of the job against the fleet's whole-job ceiling -- or
+    ``(None, None)`` when the report carries none."""
+    assessment = remote.get("job_ceiling")
+    if not isinstance(assessment, dict):
+        return None, None
+    return assessment.get("max_job_seconds"), assessment.get("max_job_seconds_source")
+
+
+def _ceiling_number(value):
+    """`value` as a printable whole-job ceiling, or `None` when it is not a
+    positive finite number (a report this code does not understand is not a
+    ceiling to write into a record)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return value
+
+
+def _pool_width(value):
+    """The worker-pool width the fleet reports the deck list ran on
+    (`environment.max_workers`), or `None` when the report does not carry a
+    positive integer there. The request's own width is never substituted: a
+    record states what ran, and only the fleet's report says."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
+def _pool_diagnostic(value):
+    """The fleet's `environment.remote.pool_diagnostic` (`code` and `message`),
+    `None` when the report carries none."""
+    if not isinstance(value, dict):
+        return None
+    return {"code": value.get("code"), "message": value.get("message")}
+
+
+def _seconds(value) -> str:
+    f = float(value)
+    return str(int(f)) if f.is_integer() else f"{f:g}"
+
+
+def _pool_note(job: dict) -> str:
+    """The concurrency clause: the pool width the fleet reports the job ran
+    on, against the one requested. A report that does not say is stated as
+    not reported -- never the request restated as the fact (issue #674) --
+    and the fleet's own `pool_diagnostic`, when it carried one, is quoted."""
+    requested = job.get("max_workers")
+    observed = job.get("observed_max_workers")
+    if observed is None:
+        note = (f"{requested} deck(s) requested at a time; the pool width the fleet ran "
+                "was not reported")
+    elif observed == requested:
+        note = f"{observed} deck(s) at a time"
+    else:
+        note = (f"{requested} deck(s) requested at a time but the fleet ran {observed} "
+                "at a time")
+    diag = job.get("pool_diagnostic") or {}
+    code, message = diag.get("code"), diag.get("message")
+    if code or message:
+        label = f"fleet pool diagnostic `{code}`" if code else "fleet pool diagnostic"
+        note += f"; {label}" + (f": {message}" if message else "")
+    return note
+
+
 def execution_note(prov: dict) -> str:
     job = prov.get("job") or {}
+    sharding = job.get("sharding")
+    if not sharding:
+        profile = job.get("image_profile") or "sim"
+        concurrency = _pool_note(job)
+        longest = job.get("longest_deck_s")
+        reported = _ceiling_number(job.get("ceiling_s"))
+        if reported is not None:
+            source = job.get("ceiling_source")
+            ceiling = (f"whole-job ceiling {_seconds(reported)} s, reported by klt"
+                       + (f": max_job_seconds from {source}" if source else ""))
+        else:
+            # The report carried no ceiling: this repo's own figure for the
+            # profile, which it believes about the fleet and cannot check against
+            # it (the source lives in another repo). A direct lookup: a profile
+            # without a ceiling is a bug to raise on, never a `?` in a record.
+            configured = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[profile]
+            ceiling = (f"whole-job ceiling {_seconds(configured)} s, "
+                       "this repo's configured figure for the profile, not a reported one")
+        return (
+            "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
+            f"contract), {job.get('unit_count', '?')} deck(s) in one job, job_id: "
+            f"`{job.get('job_id')}`, instance_type: `{job.get('instance_type')}`, "
+            f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` ({ceiling}), "
+            f"{concurrency}, "
+            + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
+            + f"ngspice {job.get('engine_version')}, "
+            f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
+            f"(installed `klt --version`: {job.get('installed_klt_version')}). Each PVT point is one "
+            "caller-composed deck run byte-for-byte as `ngspice -b` on the fleet; the only difference "
+            "from the local netlist is this host's absolute PDK root rewritten to `$PDK_ROOT`, which "
+            "the fleet resolves from its own image (the model identity is the image's, not the local "
+            "pinned install). The returned dump files are reduced and the returned log judged by "
+            "exactly the code a local unit uses."
+        )
     ids = job.get("job_ids") or ([job["job_id"]] if job.get("job_id") else [])
     identity = (
         f"job_id: `{ids[0]}`, instance_type: `{job.get('instance_type')}`, "
@@ -851,20 +1013,8 @@ def execution_note(prov: dict) -> str:
         f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
         f"(installed `klt --version`: {job.get('installed_klt_version')}). "
     )
-    sharding = job.get("sharding")
     n_jobs = int(job.get("job_count", 1) or 1)
     jobs_phrase = "one job" if n_jobs == 1 else f"{n_jobs} job(s)"
-    if not sharding:
-        return (
-            "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
-            f"contract), {job.get('deck_count', job.get('unit_count', '?'))} deck(s) in "
-            f"{jobs_phrase}, " + identity + versions +
-            "Each PVT point is one caller-composed deck run byte-for-byte as `ngspice -b` on the "
-            "fleet; the only difference from the local netlist is this host's absolute PDK root "
-            "rewritten to `$PDK_ROOT`, which the fleet resolves from its own image (the model "
-            "identity is the image's, not the local pinned install). The returned dump files are "
-            "reduced and the returned log judged by exactly the code a local unit uses."
-        )
     n = sharding.get("transients_per_shard")
     workers = sharding.get("max_workers") or []
     requested = sharding.get("requested_max_workers")

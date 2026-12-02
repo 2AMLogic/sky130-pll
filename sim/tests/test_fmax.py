@@ -394,6 +394,23 @@ class LocalGuards(unittest.TestCase):
             C.main(["divider-fmax", "--executor", "remote"])
         self.assertNotEqual(cm.exception.code, 0)
 
+    def test_run_batch_and_run_campaign_return_none(self):
+        backend = FakeBackend(lambda n, c: 1500e6)
+        grid = F.grid(SPEC.search)
+        netlists = {25: NETLIST}
+        with tempfile.TemporaryDirectory() as tmp:
+            ret = C.run_batch([(make_cells()[0], 0, grid[0])], manifest=MANIFEST, spec=SPEC,
+                              netlists=netlists, work_dir=Path(tmp), backend=backend,
+                              jobs=1, stage_no=0, log=lambda *_: None)
+            self.assertIsNone(ret)
+            ret = C.run_campaign(make_cells(), grid, manifest=MANIFEST, spec=SPEC,
+                                 netlists=netlists, work_dir=Path(tmp), backend=backend,
+                                 jobs=1, log=lambda *_: None)
+        self.assertIsNone(ret)
+
+    def test_fallback_era_note_wrapper_is_gone(self):
+        self.assertFalse(hasattr(C, "_note"))
+
     def test_dry_run_plans_without_a_pdk(self):
         rc = C.main(["divider-fmax", "--dry-run", "--moduli", "25", "--corners", "tt"])
         self.assertEqual(rc, 0)

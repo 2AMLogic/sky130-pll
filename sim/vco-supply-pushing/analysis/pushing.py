@@ -45,6 +45,7 @@ if str(_SIM_DIR) not in sys.path:
     sys.path.insert(0, str(_SIM_DIR))
 
 from analysis_common import AnalysisError, parse_hz, parse_swept_table  # noqa: E402
+from harness.measure_spec import format_hz  # noqa: E402
 
 SECTION_MARKER = "- **Derived supply-pushing analysis**"
 
@@ -117,19 +118,6 @@ def derive(rows: list[dict]) -> list[dict]:
     return derived
 
 
-def _fmt_hz(value: float | None) -> str:
-    """Same 4-significant-digit convention `sim/harness/measure.py` renders with."""
-    if value is None:
-        return "-"
-    if value >= 1e9:
-        return f"{value / 1e9:.4g} GHz"
-    if value >= 1e6:
-        return f"{value / 1e6:.4g} MHz"
-    if value >= 1e3:
-        return f"{value / 1e3:.4g} kHz"
-    return f"{value:.4g} Hz"
-
-
 def render_section(derived: list[dict], record_id: str) -> str:
     if not derived:
         raise AnalysisError("nothing to derive: no (corner, temp, VCTRL) triple found")
@@ -198,7 +186,7 @@ def render_section(derived: list[dict], record_id: str) -> str:
     for e in derived:
         row = f"  | {e['corner']} | {e['temp_c']:g} | {e['vctrl_v']:.3f} |"
         for v in supplies:
-            row += f" {_fmt_hz(e['freqs'].get(v))} |"
+            row += f" {format_hz(e['freqs'].get(v))} |"
         for v_a, v_b in seg_pairs:
             match = next(
                 (s for s in e["segments"] if (s["v_a"], s["v_b"]) == (v_a, v_b)), None

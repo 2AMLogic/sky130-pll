@@ -14,10 +14,15 @@ sim/harness/
   montecarlo.py  build the Monte Carlo trial matrix from a manifest + CLI overrides
   runner.py      xschem-netlist once, patch per point/trial, run ngspice, judge pass/fail
   checkpoint.py  crash-safe per-point progress, and the --resume path's guards
-  measure.py     reduce a transient to frequency / duty / lock time / period jitter
+  measure.py     reduce a transient to frequency / duty / lock time / period jitter (public entry point; re-exports the two below)
+  measure_spec.py     `measure` manifest schema, SPICE literals, formatters, ngspice `.control` stimulus
+  measure_waveform.py pure `wrdata` parsing and waveform primitives (edges, frequency, duty, lock, jitter)
   acmeasure.py   reduce an AC sweep to loop bandwidth / phase margin / gain margin
   cpmeasure.py   charge-pump current/charge analysis (`cp` block): control generation + reducers
-  report.py      render the append-only records/<record-id>.md evidence record
+  report.py      render the append-only records/<record-id>.md evidence record (public entry point; re-exports the three below)
+  report_measure.py   transient `measure`-block criteria and per-point / MC-trial / ripple / sweep / quadrature tables
+  report_ac.py   AC loop-response criteria, loop-gain + PVT tables, PVT extremes
+  report_cp.py   charge-pump sweep criteria and operating-point / compliance / phase tables
   cli.py         argparse glue: --check-env / --print-env / --list / <slug> [--mc]
 ```
 
@@ -220,7 +225,7 @@ evidence record are identical for every backend.
 | Executor | Runs units | Dependencies |
 |---|---|---|
 | `local` (default) | as subprocesses on this host | stdlib only |
-| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route for `cp`") | `klt` |
+| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)") | `klt` |
 
 ```sh
 python3 sim/run_corners.py divider --executor local           # default; today's behaviour
@@ -713,7 +718,7 @@ three and names exactly that part's dumps. Every shard keeps the whole
 point's header, `save` set and completion marker and every transient keeps
 its dump name, so a point cut into such blocks reduces exactly as one deck
 -- which is how the batch route cuts a point into the shard decks of one
-job ("Batch-fleet route for `cp`"). `reduce_cp_sweep` consumes a
+job ("Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)"). `reduce_cp_sweep` consumes a
 `{filename: text}` mapping and returns a `CpSweepResult`; a missing, short,
 non-finite or malformed dump yields an *unavailable* result that keeps its
 sweep coordinates and a reason string. Nothing is silently defaulted.
@@ -754,7 +759,7 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `cp` block's. Local execution runs that deck as-is. The batch route cuts
   the same deck into shard decks (`cp.timeout_s` bounds one shard there)
   and judges and reduces the returned files with the same code ("Batch-fleet
-  route for `cp`"). Dumps are named
+  route (`cp`, `measure`, `ac`, bare plumbing)"). Dumps are named
   `<corner-id>-cp*.raw`, so `purge_unit_artifacts` (local) and
   `CpBatchBackend.stage` (batch) clear a previous attempt's files first and
   the collected dumps land where the local run writes them.
@@ -774,7 +779,14 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `spec_rows`/`spec_rows_note` supply the (mechanism-only) row citation that
   `measurements/aggregate.py` discovers without any aggregator change.
 
-### Batch-fleet route for `cp`: `--executor batch` (issue #290)
+### Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing): `--executor batch` (issue #290)
+
+The deck-list route carries four kinds of manifest: a `cp` block, a transient
+`measure` block, an `ac` block, and a bare-analysis **plumbing** manifest
+whose schematic carries its own analysis card and so has no analysis block at
+all. Each ships every PVT point's patched netlist as one `decks[]` entry and
+brings the unit's artifacts back beside it, so `runner.judge` and the
+unchanged reducers read them exactly as for a local run.
 
 `klt sim` corner requests own the deck's single `.control` block and cannot
 `alter` a PULSE source, so a `cp` manifest cannot be a corner request. It
@@ -853,12 +865,18 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   1830 s, about 25 min, and `--batch-in-job-workers 8` submits it. The
   record's execution note carries the shard count, both knobs, the stated
   bound, the pool the job's report shows and the shard durations.
-- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp`
-  manifest with no `--executor`/`"executor"` key resolves to `batch`
-  (`executor.resolve_name`). `--executor remote` is **refused** (retired, #425), and
-  `--executor batch` for a manifest with neither a `cp` nor a transient
-  `measure` block is refused. An explicit
-  `--executor local` is still honoured (a single debug point).
+- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
+  `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
+  (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
+  grid never runs locally there) applies to them without launching a job the
+  whole-job ceiling will kill. A `measure` manifest and a bare plumbing
+  manifest use the route only when asked for: a `measure` deck can outlast the
+  ceiling (below), and "no analysis block" is not a positive identification of
+  a deck the route knows how to carry, so a plumbing manifest is admitted only
+  with a `schematic` (one the PVT runner can run). `--executor remote` is
+  **refused** (retired, #425), and so is `--executor batch` for anything else
+  (`{}`; the Fmax driver's `search` manifest, which owns its own route, #417).
+  An explicit `--executor local` is still honoured (a single debug point).
 - **No fallback, ever**: a submit failure, a capacity refusal (retried by waiting
   and resubmitting the same job, never by running locally), a `klt` or fleet
   runner that does not accept `decks[]` (`DecksUnsupported`), a point the
@@ -874,10 +892,32 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   executing host); the record states this and carries the job id, instance type,
   lifecycle, ngspice version and runner/client `klt` versions. The model library
   is the fleet image's, not the local pinned install.
+- **Pool width and fleet profile**: `--jobs N` is the fleet job's worker-pool
+  width (`options.max_workers`): N decks run at once on the job instance, as N
+  units would locally, so keep N at or below the instance's physical cores
+  (8 on the 16-vCPU rows). A manifest's `"batch_image_profile"` key selects the
+  fleet profile the job launches under -- `"simlong"` for the opt-in 7200 s
+  whole-job ceiling instead of the default `sim`'s 3600 s (`executor.
+  batch_image_profile`; anything else is refused before a submit). The record's
+  Execution bullet carries the profile the fleet reported, the pool width the
+  fleet reported the job ran (`environment.max_workers`), the longest deck's
+  duration and any `environment.remote.pool_diagnostic` the report carried.
+  The width is stated as what ran, never as the request restated as fact: a
+  report whose width differs from `--jobs` reads "N deck(s) requested at a
+  time but the fleet ran M at a time", one with no `environment.max_workers`
+  reads "requested ...; the pool width the fleet ran was not reported" (both
+  land in the provenance as `job.observed_max_workers`, `None` when absent,
+  beside the requested `job.max_workers`; issue #674). Its whole-job ceiling
+  is the one the client `klt` reported in the job's
+  `environment.remote.job_ceiling` (with the source it resolved it from) when
+  the report carries one, else this repo's configured figure for the profile
+  (`executor.BATCH_IMAGE_PROFILE_CEILING_S`, the one mapping the profile names
+  are the keys of), labelled as such: a record must not state a configured
+  belief as a reported fact (issue #639).
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
   `sim/loop-ripple` take the same route with `--executor batch`, unsharded:
-  the whole pending set is one `klt sim` request (one job, an explicit pool
-  of `min(jobs, 2)` workers) and each point's
+  the whole pending set is one `klt sim` request (one job, `--jobs` decks at
+  a time) and each point's
   patched deck (manifest-owned `tran` window plus `wrdata` dumps) is one
   `decks[]` entry; `outputs` are `measure.waveform_names` (`<corner_id>-pointNNN.raw`),
   copied back beside the unit so the unchanged `measure` reducer and judge read
@@ -893,7 +933,46 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   gives -- the returned dump is byte-identical to the local run's. The smoke
   starts warm because from DR-005's discharged loop filter `CLK` is flat for
   the first ~20 us (see `sim/pll-lock-smoke/README.md`).
-- **Tests**: `sim/tests/test_cp_klt.py`, `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
+- **`ac` campaigns (issue #653)**: `sim/loop-ac` takes the same route. The
+  harness already composes the whole deck (`acmeasure.build_ac_control_block`:
+  one `alter` of the source's acmag + one `ac dec` + one `wrdata` per swept
+  loop-gain point, ending in the block's own completion marker), so the deck
+  ships as is and `outputs` are `acmeasure.waveform_names`
+  (`<corner_id>-ac000..NNN.raw`), copied back beside the unit for the
+  unchanged `acmeasure` reducer. An `ac` manifest **is** auto-routed on a
+  `KLT_SIM_BACKEND=batch` host, like `cp`: its decks are cheap (seconds), so
+  there is no ceiling to outlast. Same failure policy.
+- **Bare-analysis plumbing campaigns (issue #653)**: a manifest with no
+  `cp`/`measure`/`ac` block (`sim/pll`: the schematic carries its own
+  `.tran 50p 200n` plus the `.print` that makes it run in batch mode) ships
+  its patched netlist **unchanged** -- the harness injects no `.control` block
+  -- and the `decks[]` entry declares **no output**. The unit is judged on the
+  returned simulator log alone: the unchanged `runner.judge` requires ngspice's
+  exit 0, no `Error:` line, and ngspice's **own** `Total analysis time` banner
+  (`runner.COMPLETION_MARKER`) in the collected stdout+stderr. The harness never
+  echoes that marker and no file's existence is ever completion evidence, so a
+  run that exits 0 without finishing fails as `did not print 'Total analysis
+  time' (run did not finish)`. That the fleet accepts an output-less deck is
+  **measured, not assumed** -- route (a) of issue #653 shipped because the
+  smoke selected it: `sim/pll-smoke/records/20261201-022811-5fe81cc.md` (job
+  `klt-sim-14759c167d3f`, `c7i.4xlarge` spot, ngspice 47, unit 9.6 s, PASS).
+  The request went out with `"outputs": []`, the fleet ran it
+  (`exit_code` 0, `missing_outputs` `[]`), and the returned log carried the
+  native banner, which is what `runner.judge` read (see `sim/pll-smoke/README.md`).
+  Plumbing manifests are **not** auto-routed: pass `--executor batch`
+  explicitly. There is no "refuse before submit" outcome and no local fallback
+  for them.
+- **Fleet status of the `ac` route (2026-12-01)**: proven end to end.
+  `sim/loop-ac-smoke/records/20261201-022246-ef7ae8d.md` (job
+  `klt-sim-d02e92cd68d4`, `c7i.4xlarge` spot, ngspice 47, longest deck 3.9 s,
+  PASS): the fleet ran the harness-composed AC sweep set byte-for-byte, returned
+  the four declared dumps, and the unchanged judge and reducer read the nominal
+  point to the same crossover and phase margin a local run of the same deck
+  gives (`sim/loop-ac/records/20260904-204534-3fcd920.md`, tt/27 degC:
+  452.3 kHz / 56.0 deg, 219.4 kHz / 49.0 deg, 303.9 kHz / 53.7 deg,
+  678.6 kHz / 53.8 deg).
+- **Tests**: `sim/tests/test_cp_klt.py` (`cp`, `ac` and bare decks: mocked
+  `klt`, stdlib only), `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
   with `klt` 0.9.0) accepts `decks[]`, runs the caller-composed deck
   byte-for-byte, returns every declared dump, and the unchanged judge and
@@ -924,7 +1003,20 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   per PVT point either -- `--executor batch` on those manifests mints no
   record as they stand (the grid, #218, needs a point split across decks or a
   longer ceiling). Size a `measure` deck to the ceiling, as
-  `sim/pll-lock-smoke/` does.
+  `sim/pll-lock-smoke/` does. A deck-list job is one job: it cannot be
+  sharded, so its wall time is `ceil(n_decks / --jobs) x (longest deck)`, and
+  that product -- not the per-deck `timeout_s` -- has to fit the profile's
+  ceiling. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
+  spot, `simlong`, `--jobs 6`): six 50 us cold-start decks of the
+  `pll-lock-mc` DUT at `tt`/125 degC under `reltol=1e-4` (the negative
+  control's campaign, `sim/pll-lock-mc-negative-control/`) did **not**
+  finish inside the longest ceiling the fleet has (7200 s) and came back
+  `batch_job_timeout`, nothing recovered. So the warm 1 us smoke's 83 s/µs
+  does not extend to a cold start (it would have put a 50 µs draw near 70
+  minutes): a 50 us cold-start deck, and a fortiori a 100 us `pll-lock`
+  point, needs a longer ceiling than any profile offers today (issue #629's
+  decision); `simlong` with every deck at once is necessary for such a
+  campaign but not sufficient.
 
 ## Monte Carlo (`--mc`)
 

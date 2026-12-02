@@ -2,6 +2,10 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-09-30
+
+- **PR #82**: fix(ratification): remove unwrapped private-repo reference from market-key/SKILL.md
+
 ### 2026-09-27
 
 - **PR #217**: measurements: regenerate the stale characterization report and guard against a repeat

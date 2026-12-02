@@ -1,34 +1,35 @@
 {
   "provenance": {
     "generated_by": "sim/pll-lock-mc/analysis/yield_evidence.py",
-    "source_record": "sim/pll-lock-mc/records/20260924-222341-a9375a5.md",
+    "source_record": "sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md",
     "source_manifest": "sim/pll-lock-mc/testbench/tb.json",
     "spec_row": 9,
     "spec_row_status": "RATIFIED (DR-006)",
     "sampling_point": "tt_mm_125c_1.80v",
     "seeds_with_a_measurement": [
+      1,
       2,
       3,
+      4,
       5
     ],
-    "seeds_censored_no_lock": [
-      1,
-      4
-    ],
+    "seeds_censored_no_lock": [],
     "censored_draw_mapping": "errored",
     "sample_precision_pp": 0.0005,
-    "note": "Derived, not measured: every value restates sim/pll-lock-mc/records/20260924-222341-a9375a5.md at the precision that record prints. No target_yield is declared -- spec row 9 states a jitter bound, not a yield target."
+    "note": "Derived, not measured: every value restates sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md at the precision that record prints. No target_yield is declared -- spec row 9 states a jitter bound, not a yield target."
   },
   "measurements": [
     {
       "name": "period_jitter_rms_pct",
       "unit": "%",
       "samples": [
-        1.584,
-        1.851,
-        3.073
+        0.554,
+        0.669,
+        0.717,
+        0.633,
+        0.6
       ],
-      "errored": 2,
+      "errored": 0,
       "failed_unmeasurable": 0,
       "limits": {
         "max": 1.0
