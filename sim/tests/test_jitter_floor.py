@@ -303,6 +303,37 @@ def write_mc_record(
     return path
 
 
+def synthetic_mc(*draws: tuple[float, float]) -> dict:
+    """A parsed MC record from (frequency in Hz, fractional jitter) pairs."""
+    return {
+        "record_id": "synthetic",
+        "path": Path("sim/pll-lock-mc/records/synthetic.md"),
+        "draws": [
+            {
+                "trial": trial,
+                "seed": trial,
+                "verdict": "FAIL",
+                "freq_hz": freq_hz,
+                "jitter_frac": jitter_frac,
+                "cycles": 500,
+            }
+            for trial, (freq_hz, jitter_frac) in enumerate(draws, start=1)
+        ],
+    }
+
+
+class _FloorScratchTestCase(unittest.TestCase):
+    def fresh_dir(self) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return Path(directory.name)
+
+    def setUp(self) -> None:
+        self.tmp = self.fresh_dir()
+        self.floor_exp = self.tmp / "jitter-floor"
+        self.cal_exp = self.tmp / "jitter-calibration"
+
+
 class CommittedEvidenceTests(unittest.TestCase):
     """The committed restatement must still be what the committed records say."""
 
@@ -520,7 +551,7 @@ class CommittedEvidenceTests(unittest.TestCase):
             )
 
 
-class ParseMcRecordTests(unittest.TestCase):
+class ParseMcRecordTests(_FloorScratchTestCase):
     """A locked trial's post-lock frequency is read through the shared
     `analysis_common.parse_hz`, so it is accepted in every unit
     `sim/harness/measure.format_hz` renders -- not only the `MHz` the one
@@ -528,9 +559,8 @@ class ParseMcRecordTests(unittest.TestCase):
     same trial-specific refusal it always was."""
 
     def _parse(self, freq_cells: list[str]) -> dict:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = write_mc_record(Path(tmp) / "pll-lock-mc", freq_cells=freq_cells)
-            return jitter_floor.parse_mc_record(path)
+        path = write_mc_record(self.fresh_dir() / "pll-lock-mc", freq_cells=freq_cells)
+        return jitter_floor.parse_mc_record(path)
 
     def test_every_unit_the_harness_renders_is_accepted(self):
         mc = self._parse(["250.3 MHz", "1.023 GHz", "999.4 kHz", "500.0 Hz"])
@@ -606,11 +636,10 @@ class TableRowsTests(unittest.TestCase):
         )
 
 
-class EmitDocumentTests(unittest.TestCase):
+class EmitDocumentTests(_FloorScratchTestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.output = Path(tmp.name) / "nested" / "report.md"
+        super().setUp()
+        self.output = self.tmp / "nested" / "report.md"
         self.display_path = analysis_common.repo_rel(self.output)
         self.text = "derived report"
 
@@ -723,51 +752,43 @@ class SpiceLiteralTests(unittest.TestCase):
                     analysis_common.spice_literal(text)
 
 
-class RefusalTests(unittest.TestCase):
+class RefusalTests(_FloorScratchTestCase):
     def test_a_floor_record_without_a_variant_line_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                variant_line="DUT: an ideal pulse source. (no variant declared)",
-            )
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                analysis_common.parse_floor_records(experiment)
-            self.assertIn("VARIANT", str(ctx.exception))
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000000-abcdef0",
+            variant_line="DUT: an ideal pulse source. (no variant declared)",
+        )
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            analysis_common.parse_floor_records(self.floor_exp)
+        self.assertIn("VARIANT", str(ctx.exception))
 
     def test_floor_records_at_two_different_grids_are_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0", step="200p")
-            write_floor_record(
-                experiment, record_id="20260101-000001-abcdef0", variant="D", step="20p"
-            )
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                analysis_common.parse_floor_records(experiment)
-            self.assertIn("one dump grid", str(ctx.exception))
+        write_floor_record(self.floor_exp, record_id="20260101-000000-abcdef0", step="200p")
+        write_floor_record(
+            self.floor_exp, record_id="20260101-000001-abcdef0", variant="D", step="20p"
+        )
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            analysis_common.parse_floor_records(self.floor_exp)
+        self.assertIn("one dump grid", str(ctx.exception))
 
     def test_a_draw_with_no_floor_variant_at_its_period_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            # The only variant runs at 3.9170 ns; the draw below ran at 4.9 ns.
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0")
-            floors = analysis_common.parse_floor_records(experiment)
-            draw = {"trial": 1, "freq_hz": 204.08e6, "jitter_frac": 0.02}
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.match_floor(draw, floors)
-            self.assertIn("too far", str(ctx.exception))
+        # The only variant runs at 3.9170 ns; the draw below ran at 4.9 ns.
+        write_floor_record(self.floor_exp, record_id="20260101-000000-abcdef0")
+        floors = analysis_common.parse_floor_records(self.floor_exp)
+        draw = {"trial": 1, "freq_hz": 204.08e6, "jitter_frac": 0.02}
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.match_floor(draw, floors)
+        self.assertIn("too far", str(ctx.exception))
 
     def test_a_floor_record_with_no_committed_netlist_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0")
-            (experiment / "corners" / "20260101-000000-abcdef0" / "tt_27c_1.80v.spice").unlink()
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                analysis_common.parse_floor_records(experiment)
-            # Refused either way: with no committed netlist the record's own
-            # text is the only place the cards could be stated, and it states none.
-            self.assertIn("no `VCLK ... pulse(...)` card", str(ctx.exception))
+        write_floor_record(self.floor_exp, record_id="20260101-000000-abcdef0")
+        (self.floor_exp / "corners" / "20260101-000000-abcdef0" / "tt_27c_1.80v.spice").unlink()
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            analysis_common.parse_floor_records(self.floor_exp)
+        # Refused either way: with no committed netlist the record's own
+        # text is the only place the cards could be stated, and it states none.
+        self.assertIn("no `VCLK ... pulse(...)` card", str(ctx.exception))
 
     def test_a_calibration_population_mismatch_is_refused(self):
         """The calibration record's population check, shared with the curve.
@@ -780,41 +801,35 @@ class RefusalTests(unittest.TestCase):
         in `analysis_common.parse_calibration_point` now, so both must refuse
         the mismatched population before deriving a floor from it.
         """
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            write_calibration_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                cycles=300,
-                detail_cycles=299,
-            )
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.parse_calibration_records(experiment)
-            self.assertIn("same population", str(ctx.exception))
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000000-abcdef0",
+            cycles=300,
+            detail_cycles=299,
+        )
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.parse_calibration_records(self.cal_exp)
+        self.assertIn("same population", str(ctx.exception))
 
     def test_a_floor_record_at_a_grid_the_experiment_lacks_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0", step="200p")
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                analysis_common.parse_floor_records(experiment, step_s=20e-12)
-            self.assertIn("holds no record at the 20 ps dump grid", str(ctx.exception))
-            self.assertIn("families are at 200 ps", str(ctx.exception))
+        write_floor_record(self.floor_exp, record_id="20260101-000000-abcdef0", step="200p")
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            analysis_common.parse_floor_records(self.floor_exp, step_s=20e-12)
+        self.assertIn("holds no record at the 20 ps dump grid", str(ctx.exception))
+        self.assertIn("families are at 200 ps", str(ctx.exception))
 
 
-class StatedCardTests(unittest.TestCase):
+class StatedCardTests(_FloorScratchTestCase):
     """A floor record minted after DR-012: no netlist in git, so the record's
     own "as run" block is the committed statement of its cards -- read with the
     same two card regexes the netlist path uses, and cross-checked against the
     harness-rendered identity line."""
 
     def _parse(self, **overrides):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_stated_floor_record(
-                experiment, record_id="20260101-000000-abcdef0", **overrides
-            )
-            return analysis_common.parse_floor_records(experiment, step_s=20e-12)[0]
+        write_stated_floor_record(
+            self.floor_exp, record_id="20260101-000000-abcdef0", **overrides
+        )
+        return analysis_common.parse_floor_records(self.floor_exp, step_s=20e-12)[0]
 
     def test_the_stated_cards_read_back_as_the_netlist_cards_would(self):
         f = self._parse()
@@ -852,24 +867,23 @@ class StatedCardTests(unittest.TestCase):
         self.assertIn("symmetric edge", str(ctx.exception))
 
 
-class McAnalysisTests(unittest.TestCase):
+class McAnalysisTests(_FloorScratchTestCase):
     """The measured record's dump grid and reltol, read from its own trials'
     committed decks -- and refused when they cannot be read or disagree."""
 
     DECK = "** synthetic trial deck\n.control\n{tran}\nlinearize v(CLK)\n.endc\n.end\n"
 
     def _mc(self, decks: list[str], identity: str | None = None) -> dict:
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "pll-lock-mc"
-            path = write_mc_record(experiment, freq_cells=["250.3 MHz"] * len(decks), trial_decks=decks)
-            if identity is not None:
-                path.write_text(
-                    path.read_text().replace(
-                        "- **Methodology / criteria / limitations**:",
-                        identity + "\n- **Methodology / criteria / limitations**:",
-                    )
+        experiment = self.fresh_dir() / "pll-lock-mc"
+        path = write_mc_record(experiment, freq_cells=["250.3 MHz"] * len(decks), trial_decks=decks)
+        if identity is not None:
+            path.write_text(
+                path.read_text().replace(
+                    "- **Methodology / criteria / limitations**:",
+                    identity + "\n- **Methodology / criteria / limitations**:",
                 )
-            return jitter_floor.mc_analysis(jitter_floor.parse_mc_record(path))
+            )
+        return jitter_floor.mc_analysis(jitter_floor.parse_mc_record(path))
 
     def test_grid_and_reltol_are_read_from_every_trial_and_must_agree(self):
         decks = [
@@ -903,33 +917,29 @@ class McAnalysisTests(unittest.TestCase):
         self.assertEqual(analysis["reltol"], 1e-4)
 
     def test_a_record_with_neither_decks_nor_an_identity_line_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = write_mc_record(Path(tmp) / "pll-lock-mc", freq_cells=["250.3 MHz"])
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.mc_analysis(jitter_floor.parse_mc_record(path))
-            self.assertIn("neither a `**Analysis identity**` line nor a committed", str(ctx.exception))
+        path = write_mc_record(self.tmp / "pll-lock-mc", freq_cells=["250.3 MHz"])
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.mc_analysis(jitter_floor.parse_mc_record(path))
+        self.assertIn("neither a `**Analysis identity**` line nor a committed", str(ctx.exception))
 
 
-class IntegratorSelectionTests(unittest.TestCase):
+class IntegratorSelectionTests(_FloorScratchTestCase):
     """`select_integrator_record` picks the variant at the measured record's own
     grid and tolerance from the experiment's records, and refuses none or
     several -- so a floor at other settings is never silently applied."""
 
-    def _experiment(self, tmp: str, variants: list[tuple[str, str | None, str]]):
-        experiment = Path(tmp) / "integrator-floor"
-        for record_id, reltol, tran in variants:
-            cards = ""
-            if reltol is not None:
-                cards += f".options reltol={reltol}\n"
-            cards += tran + "\n"
-            netlist = f"** synthetic ring deck\n{cards}.control\nlinearize v(CLK)\n.endc\n.end\n"
-            (experiment / "corners" / record_id).mkdir(parents=True, exist_ok=True)
-            (experiment / "corners" / record_id / "tt_125c_1.80v.spice").write_text(netlist)
-        return experiment
-
-    def _record(
-        self, experiment: Path, record_id: str, variant: str, pct: float, *, supersedes=None
+    def _write_variant(
+        self, experiment: Path, record_id: str, variant: str, pct: float, *,
+        reltol: str | None = "1e-4",
+        tran: str = "tran 20p 10u 0 200p",
+        supersedes: str | None = None,
     ) -> None:
+        options = f".options reltol={reltol}\n" if reltol is not None else ""
+        corners = experiment / "corners" / record_id
+        corners.mkdir(parents=True, exist_ok=True)
+        (corners / "tt_125c_1.80v.spice").write_text(
+            f"** synthetic ring deck\n{options}{tran}\n.control\nlinearize v(CLK)\n.endc\n.end\n"
+        )
         text = FLOOR_RECORD_TEMPLATE.format(
             record_id=record_id,
             variant_line=f"THIS RECORD'S VARIANT: {variant} -- synthetic.",
@@ -945,24 +955,20 @@ class IntegratorSelectionTests(unittest.TestCase):
         (experiment / "records" / f"{record_id}.md").write_text(text)
 
     def test_selects_by_grid_and_reltol_together(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._experiment(
-                tmp,
-                [
-                    ("20260101-000000-abcdef0", None, "tran 200p 10u"),
-                    ("20260101-000001-abcdef0", "1e-4", "tran 200p 10u"),
-                    ("20260101-000002-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                ],
-            )
-            self._record(experiment, "20260101-000000-abcdef0", "D", 1.543)
-            self._record(experiment, "20260101-000001-abcdef0", "T", 0.658)
-            self._record(experiment, "20260101-000002-abcdef0", "G", 0.005)
-            g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertEqual((g["variant"], g["floor_frac"]), ("G", 0.005e-2))
-            d = jitter_floor.select_integrator_record(experiment, 200e-12, None)
-            self.assertEqual((d["variant"], d["floor_frac"]), ("D", 1.543e-2))
-            t = jitter_floor.select_integrator_record(experiment, 200e-12, 1e-4)
-            self.assertEqual(t["variant"], "T")
+        experiment = self.tmp / "integrator-floor"
+        self._write_variant(
+            experiment, "20260101-000000-abcdef0", "D", 1.543, reltol=None, tran="tran 200p 10u"
+        )
+        self._write_variant(
+            experiment, "20260101-000001-abcdef0", "T", 0.658, tran="tran 200p 10u"
+        )
+        self._write_variant(experiment, "20260101-000002-abcdef0", "G", 0.005)
+        g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertEqual((g["variant"], g["floor_frac"]), ("G", 0.005e-2))
+        d = jitter_floor.select_integrator_record(experiment, 200e-12, None)
+        self.assertEqual((d["variant"], d["floor_frac"]), ("D", 1.543e-2))
+        t = jitter_floor.select_integrator_record(experiment, 200e-12, 1e-4)
+        self.assertEqual(t["variant"], "T")
 
     def test_a_superseded_record_at_the_settings_is_set_aside(self):
         # A variant re-qualified at the same settings (#297) leaves the record
@@ -973,29 +979,21 @@ class IntegratorSelectionTests(unittest.TestCase):
             ("20260101-000000-abcdef0", "20260101-000009-abcdef0"),
             ("20260101-000009-abcdef0", "20260101-000000-abcdef0"),
         ):
-            with self.subTest(newer=newer), tempfile.TemporaryDirectory() as tmp:
-                experiment = self._experiment(
-                    tmp,
-                    [
-                        (older, "1e-4", "tran 20p 10u 0 200p"),
-                        (newer, "1e-4", "tran 20p 10u 0 200p"),
-                    ],
-                )
-                self._record(experiment, older, "G", 0.005)
-                self._record(experiment, newer, "G", 0.006, supersedes=older)
+            with self.subTest(newer=newer):
+                experiment = self.fresh_dir() / "integrator-floor"
+                self._write_variant(experiment, older, "G", 0.005)
+                self._write_variant(experiment, newer, "G", 0.006, supersedes=older)
                 g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
                 self.assertEqual(g["record_id"], newer)
                 self.assertEqual(g["floor_frac"], 0.006e-2)
 
-    def _three_at_the_settings(self, tmp: str, supersedes: str | None) -> Path:
+    def _three_at_the_settings(self, supersedes: str | None) -> Path:
         a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
                    "20260101-000002-abcdef0")
-        experiment = self._experiment(
-            tmp, [(rid, "1e-4", "tran 20p 10u 0 200p") for rid in (a, b, c)]
-        )
-        self._record(experiment, a, "G", 0.005)
-        self._record(experiment, b, "G2", 0.006)
-        self._record(experiment, c, "G3", 0.007, supersedes=supersedes)
+        experiment = self.fresh_dir() / "integrator-floor"
+        self._write_variant(experiment, a, "G", 0.005)
+        self._write_variant(experiment, b, "G2", 0.006)
+        self._write_variant(experiment, c, "G3", 0.007, supersedes=supersedes)
         return experiment
 
     def test_a_record_superseding_two_on_one_line_is_selected(self):
@@ -1004,20 +1002,18 @@ class IntegratorSelectionTests(unittest.TestCase):
         # set aside and it alone is current (issue #696).
         a, b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
                    "20260101-000002-abcdef0")
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._three_at_the_settings(tmp, f"{a}, {b}")
-            g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertEqual(g["record_id"], c)
-            self.assertAlmostEqual(g["floor_frac"], 0.007 / 100.0, places=15)
-            # An independently current record at the settings is still a
-            # refusal: the list sets aside exactly the ids it names.
-            self._experiment(tmp, [("20260101-000003-abcdef0", "1e-4", "tran 20p 10u 0 200p")])
-            self._record(experiment, "20260101-000003-abcdef0", "G4", 0.008)
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn("holds 2 record(s)", str(ctx.exception))
-            self.assertIn("2 superseded record(s) at these settings set aside", str(ctx.exception))
-            self.assertIn("exactly one current record", str(ctx.exception))
+        experiment = self._three_at_the_settings(f"{a}, {b}")
+        g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertEqual(g["record_id"], c)
+        self.assertAlmostEqual(g["floor_frac"], 0.007 / 100.0, places=15)
+        # An independently current record at the settings is still a
+        # refusal: the list sets aside exactly the ids it names.
+        self._write_variant(experiment, "20260101-000003-abcdef0", "G4", 0.008)
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn("holds 2 record(s)", str(ctx.exception))
+        self.assertIn("2 superseded record(s) at these settings set aside", str(ctx.exception))
+        self.assertIn("exactly one current record", str(ctx.exception))
 
     def test_every_supersedes_form_the_guard_accepts_is_read(self):
         # The field's syntax is `records_guard.supersedes_ids`'s (issue #686):
@@ -1031,8 +1027,8 @@ class IntegratorSelectionTests(unittest.TestCase):
             (a, 2, 1),
             (f"`{a}`, `{b}`", 1, 2),
         ):
-            with self.subTest(supersedes=supersedes), tempfile.TemporaryDirectory() as tmp:
-                experiment = self._three_at_the_settings(tmp, supersedes)
+            with self.subTest(supersedes=supersedes):
+                experiment = self._three_at_the_settings(supersedes)
                 if current == 1:
                     g = jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
                     self.assertEqual(g["record_id"], c)
@@ -1049,130 +1045,90 @@ class IntegratorSelectionTests(unittest.TestCase):
         # Only the `Supersedes` field sets a record aside: the same id in the
         # record's own prose has no effect, so both records stay current.
         a, c = "20260101-000000-abcdef0", "20260101-000002-abcdef0"
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._three_at_the_settings(tmp, None)
-            path = experiment / "records" / f"{c}.md"
-            path.write_text(path.read_text().replace(
-                "- **Result**:",
-                f"- **Methodology note**: re-qualifies the variant {a} measured.\n- **Result**:",
-                1,
-            ))
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn("holds 3 record(s)", str(ctx.exception))
+        experiment = self._three_at_the_settings(None)
+        path = experiment / "records" / f"{c}.md"
+        path.write_text(path.read_text().replace(
+            "- **Result**:",
+            f"- **Methodology note**: re-qualifies the variant {a} measured.\n- **Result**:",
+            1,
+        ))
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn("holds 3 record(s)", str(ctx.exception))
 
     def test_a_malformed_supersedes_token_is_refused(self):
         # A token that is not a record id is refused, never dropped: dropped,
         # it would leave a re-measured record current.
         a, _b, c = ("20260101-000000-abcdef0", "20260101-000001-abcdef0",
                     "20260101-000002-abcdef0")
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._three_at_the_settings(tmp, f"{a}, bad-token")
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn(f"{experiment / 'records' / (c + '.md')}", str(ctx.exception))
-            self.assertIn("'bad-token' is not a record id", str(ctx.exception))
+        experiment = self._three_at_the_settings(f"{a}, bad-token")
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn(f"{experiment / 'records' / (c + '.md')}", str(ctx.exception))
+        self.assertIn("'bad-token' is not a record id", str(ctx.exception))
 
     def test_setting_one_aside_does_not_hide_a_second_current_one(self):
         # Three records at the settings, one of them superseded: two current
         # ones remain, and the refusal still counts those -- the set-aside
         # never turns a genuinely ambiguous pair into a selection.
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._experiment(
-                tmp,
-                [
-                    ("20260101-000000-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                    ("20260101-000001-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                    ("20260101-000002-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                ],
-            )
-            self._record(experiment, "20260101-000000-abcdef0", "G", 0.005)
-            self._record(experiment, "20260101-000001-abcdef0", "G2", 0.006)
-            self._record(
-                experiment, "20260101-000002-abcdef0", "G3", 0.007, supersedes="20260101-000000-abcdef0"
-            )
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn("holds 2 record(s)", str(ctx.exception))
-            self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
-            self.assertIn("exactly one current record", str(ctx.exception))
+        experiment = self._three_at_the_settings("20260101-000000-abcdef0")
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn("holds 2 record(s)", str(ctx.exception))
+        self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
+        self.assertIn("exactly one current record", str(ctx.exception))
 
     def test_a_superseded_record_is_still_set_aside_when_the_count_is_wrong(self):
         # The none-at-these-settings refusal counts current records too, and
         # names how many superseded ones it set aside.
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._experiment(
-                tmp,
-                [
-                    ("20260101-000000-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                    ("20260101-000001-abcdef0", None, "tran 200p 10u"),
-                ],
-            )
-            self._record(experiment, "20260101-000000-abcdef0", "G", 0.005)
-            self._record(
-                experiment, "20260101-000001-abcdef0", "D", 1.543, supersedes="20260101-000000-abcdef0"
-            )
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn("holds 0 record(s) at a 20 ps dump grid", str(ctx.exception))
-            self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
+        experiment = self.tmp / "integrator-floor"
+        older = "20260101-000000-abcdef0"
+        self._write_variant(experiment, older, "G", 0.005)
+        self._write_variant(
+            experiment, "20260101-000001-abcdef0", "D", 1.543,
+            reltol=None, tran="tran 200p 10u", supersedes=older,
+        )
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn("holds 0 record(s) at a 20 ps dump grid", str(ctx.exception))
+        self.assertIn("1 superseded record(s) at these settings set aside", str(ctx.exception))
 
     def test_no_variant_at_the_settings_is_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._experiment(
-                tmp, [("20260101-000000-abcdef0", None, "tran 200p 10u")]
-            )
-            self._record(experiment, "20260101-000000-abcdef0", "D", 1.543)
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, None)
-            self.assertIn("holds 0 record(s) at a 20 ps dump grid", str(ctx.exception))
+        experiment = self.tmp / "integrator-floor"
+        self._write_variant(
+            experiment, "20260101-000000-abcdef0", "D", 1.543, reltol=None, tran="tran 200p 10u"
+        )
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, None)
+        self.assertIn("holds 0 record(s) at a 20 ps dump grid", str(ctx.exception))
 
     def test_several_variants_at_the_settings_are_refused(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = self._experiment(
-                tmp,
-                [
-                    ("20260101-000000-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                    ("20260101-000001-abcdef0", "1e-4", "tran 20p 10u 0 200p"),
-                ],
-            )
-            self._record(experiment, "20260101-000000-abcdef0", "G", 0.005)
-            self._record(experiment, "20260101-000001-abcdef0", "G2", 0.006)
-            with self.assertRaises(jitter_floor.AnalysisError) as ctx:
-                jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
-            self.assertIn("holds 2 record(s)", str(ctx.exception))
+        experiment = self.tmp / "integrator-floor"
+        self._write_variant(experiment, "20260101-000000-abcdef0", "G", 0.005)
+        self._write_variant(experiment, "20260101-000001-abcdef0", "G2", 0.006)
+        with self.assertRaises(jitter_floor.AnalysisError) as ctx:
+            jitter_floor.select_integrator_record(experiment, 20e-12, 1e-4)
+        self.assertIn("holds 2 record(s)", str(ctx.exception))
 
 
-class QuadratureTests(unittest.TestCase):
+class QuadratureTests(_FloorScratchTestCase):
     """The restatement arithmetic itself, on synthetic inputs."""
 
     def _restate(
-        self, *, measured_frac: float, floor_pct: float, freq_hz: float, cal_records=None
-    ):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                pct=floor_pct,
-                period=f"{1e9 / (freq_hz / 1e9) / 1e9:.4f}n",
-            )
-            floors = analysis_common.parse_floor_records(experiment)
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": freq_hz,
-                        "jitter_frac": measured_frac,
-                        "cycles": 500,
-                    }
-                ],
-            }
-            return jitter_floor.restate(mc, floors, cal_records or [])["rows"][0]
+        self, *, measured_frac: float, floor_pct: float, freq_hz: float,
+        cal_records: list[dict] | None = None,
+        integrator: dict | None = None,
+    ) -> dict:
+        experiment = self.fresh_dir() / "jitter-floor"
+        write_floor_record(
+            experiment,
+            record_id="20260101-000000-abcdef0",
+            pct=floor_pct,
+            period=f"{1e9 / freq_hz:.4f}n",
+        )
+        floors = analysis_common.parse_floor_records(experiment)
+        mc = synthetic_mc((freq_hz, measured_frac))
+        return jitter_floor.restate(mc, floors, cal_records or [], integrator)["rows"][0]
 
     def test_a_floor_well_below_the_measurement_barely_moves_it(self):
         # 2.0 % measured against a 0.2 % floor: sqrt(2.0^2 - 0.2^2) = 1.99 %.
@@ -1195,342 +1151,240 @@ class QuadratureTests(unittest.TestCase):
         # sqrt(2.0^2 + 1.5^2) = 2.5 %, and 4.0 % measured leaves
         # sqrt(4.0^2 - 2.5^2) = 3.122 % -- never the grid's share alone, and
         # never an arithmetic sum.
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0", pct=2.0)
-            floors = analysis_common.parse_floor_records(experiment)
-            period_s = 3.9170e-9  # the synthetic floor record's own period
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": 1.0 / period_s,
-                        "jitter_frac": 0.04,
-                        "cycles": 500,
-                    }
-                ],
-            }
-            integrator = {"floor_frac": 0.015}
-            row = jitter_floor.restate(mc, floors, [], integrator)["rows"][0]
-            self.assertAlmostEqual(row["grid_s"], 0.02 * period_s, places=15)
-            self.assertAlmostEqual(row["integrator_s"], 0.015 * period_s, places=15)
-            self.assertAlmostEqual(row["floor_s"], 0.025 * period_s, places=15)
-            self.assertAlmostEqual(row["residual_frac"], math.sqrt(0.04**2 - 0.025**2), places=9)
-            # Without an integrator figure the removal is the grid's alone.
-            bare = jitter_floor.restate(mc, floors, [])["rows"][0]
-            self.assertAlmostEqual(bare["residual_frac"], math.sqrt(0.04**2 - 0.02**2), places=9)
+        period_s = 3.9170e-9
+        row = self._restate(
+            measured_frac=0.04, floor_pct=2.0, freq_hz=1.0 / period_s,
+            integrator={"floor_frac": 0.015},
+        )
+        self.assertAlmostEqual(row["grid_s"], 0.02 * period_s, places=15)
+        self.assertAlmostEqual(row["integrator_s"], 0.015 * period_s, places=15)
+        self.assertAlmostEqual(row["floor_s"], 0.025 * period_s, places=15)
+        self.assertAlmostEqual(row["residual_frac"], math.sqrt(0.04**2 - 0.025**2), places=9)
+        # Without an integrator figure the removal is the grid's alone.
+        bare = self._restate(measured_frac=0.04, floor_pct=2.0, freq_hz=1.0 / period_s)
+        self.assertAlmostEqual(bare["residual_frac"], math.sqrt(0.04**2 - 0.02**2), places=9)
 
     def test_the_integrators_share_can_make_a_figure_not_separable(self):
         # Measured 2.0 %, grid 1.0 %, integrator 1.8 %: the quadrature floor
         # sqrt(1.0^2 + 1.8^2) = 2.06 % exceeds the measurement, so no
         # residual is reported at all -- not a jitter of zero.
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-floor"
-            write_floor_record(experiment, record_id="20260101-000000-abcdef0", pct=1.0)
-            floors = analysis_common.parse_floor_records(experiment)
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": 1.0 / 3.9170e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    }
-                ],
-            }
-            row = jitter_floor.restate(mc, floors, [], {"floor_frac": 0.018})["rows"][0]
-            self.assertIsNone(row["residual_s"])
-            self.assertIsNone(row["residual_frac"])
+        row = self._restate(
+            measured_frac=0.02, floor_pct=1.0, freq_hz=1.0 / 3.9170e-9,
+            integrator={"floor_frac": 0.018},
+        )
+        self.assertIsNone(row["residual_s"])
+        self.assertIsNone(row["residual_frac"])
 
 
-class CalibrationCoverageTests(unittest.TestCase):
+class CalibrationCoverageTests(_FloorScratchTestCase):
     """The Decline resolution (issue #193): period coverage is checked, never
     used to correct a residual -- so `restate` must carry the coverage flag
     per draw, and the quadrature residual must not change with it."""
 
     def test_calibration_schedule_reads_back_the_synthetic_period_and_edge(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            write_calibration_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                period_s=3.9170e-9,
-                edge_s=20e-12,
-                cycles=5,
-            )
-            cal = jitter_floor.parse_calibration_records(experiment)
-            self.assertEqual(len(cal), 1)
-            self.assertAlmostEqual(cal[0]["period_s"], 3.9170e-9, places=12)
-            self.assertAlmostEqual(cal[0]["edge_s"], 20e-12, places=15)
-            self.assertEqual(cal[0]["cycles"], 5)
-            self.assertEqual(cal[0]["variant"], "J05a")
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000000-abcdef0",
+            period_s=3.9170e-9,
+            edge_s=20e-12,
+            cycles=5,
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        self.assertEqual(len(cal), 1)
+        self.assertAlmostEqual(cal[0]["period_s"], 3.9170e-9, places=12)
+        self.assertAlmostEqual(cal[0]["edge_s"], 20e-12, places=15)
+        self.assertEqual(cal[0]["cycles"], 5)
+        self.assertEqual(cal[0]["variant"], "J05a")
 
     def test_calibration_variants_at_matches_only_the_shared_period(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            write_calibration_record(
-                experiment, record_id="20260101-000000-abcdef0", period_s=3.9170e-9
-            )
-            cal = jitter_floor.parse_calibration_records(experiment)
-            # Trial 5's own period (3.9170 ns): a match.
-            self.assertEqual(len(jitter_floor.calibration_variants_at(3.9170e-9, cal)), 1)
-            # Trial 2's own period (3.9952 ns): no calibration variant there --
-            # an empty list, not a refusal, per this script's Decline decision.
-            self.assertEqual(jitter_floor.calibration_variants_at(3.9952e-9, cal), [])
+        write_calibration_record(
+            self.cal_exp, record_id="20260101-000000-abcdef0", period_s=3.9170e-9
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        # Trial 5's own period (3.9170 ns): a match.
+        self.assertEqual(len(jitter_floor.calibration_variants_at(3.9170e-9, cal)), 1)
+        # Trial 2's own period (3.9952 ns): no calibration variant there --
+        # an empty list, not a refusal, per this script's Decline decision.
+        self.assertEqual(jitter_floor.calibration_variants_at(3.9952e-9, cal), [])
 
     def test_restate_flags_calibration_coverage_without_changing_the_residual(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            floor_experiment = Path(tmp) / "jitter-floor"
-            cal_experiment = Path(tmp) / "jitter-calibration"
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000000-abcdef0",
-                pct=0.5,
-                period="3.9170n",
-            )
-            write_calibration_record(
-                cal_experiment, record_id="20260101-000001-abcdef0", period_s=3.9170e-9
-            )
-            floors = analysis_common.parse_floor_records(floor_experiment)
-            cal = jitter_floor.parse_calibration_records(cal_experiment)
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": 1.0 / 3.9170e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    },
-                    {
-                        "trial": 2,
-                        "seed": 2,
-                        "verdict": "FAIL",
-                        # A period the synthetic calibration family never ran.
-                        "freq_hz": 1.0 / 5.0e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    },
-                ],
-            }
-            # Both draws need a floor variant of their own too -- give trial 2
-            # one at its period so only the calibration coverage differs.
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000002-abcdef0",
-                variant="D",
-                pct=0.5,
-                period="5.0000n",
-            )
-            floors = analysis_common.parse_floor_records(floor_experiment)
-            derived = jitter_floor.restate(mc, floors, cal)
-            covered, uncovered = derived["rows"]
-            self.assertTrue(covered["has_calibration"])
-            self.assertFalse(uncovered["has_calibration"])
-            self.assertEqual(covered["calibration_other_grid"], [])
-            self.assertEqual(uncovered["calibration_other_grid"], [])
-            # The quadrature residual is identical arithmetic either way --
-            # this script declines to let calibration coverage touch it.
-            self.assertAlmostEqual(
-                covered["residual_frac"], uncovered["residual_frac"], places=9
-            )
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000000-abcdef0",
+            pct=0.5,
+            period="3.9170n",
+        )
+        write_calibration_record(
+            self.cal_exp, record_id="20260101-000001-abcdef0", period_s=3.9170e-9
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        mc = synthetic_mc(
+            (1.0 / 3.9170e-9, 0.02),
+            (1.0 / 5.0e-9, 0.02),  # Outside the calibration family's period coverage.
+        )
+        # Both draws need a floor variant of their own too -- give trial 2
+        # one at its period so only the calibration coverage differs.
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000002-abcdef0",
+            variant="D",
+            pct=0.5,
+            period="5.0000n",
+        )
+        floors = analysis_common.parse_floor_records(self.floor_exp)
+        derived = jitter_floor.restate(mc, floors, cal)
+        covered, uncovered = derived["rows"]
+        self.assertTrue(covered["has_calibration"])
+        self.assertFalse(uncovered["has_calibration"])
+        self.assertEqual(covered["calibration_other_grid"], [])
+        self.assertEqual(uncovered["calibration_other_grid"], [])
+        # The quadrature residual is identical arithmetic either way --
+        # this script declines to let calibration coverage touch it.
+        self.assertAlmostEqual(
+            covered["residual_frac"], uncovered["residual_frac"], places=9
+        )
 
 
-class CalibrationBracketTests(unittest.TestCase):
+class CalibrationBracketTests(_FloorScratchTestCase):
     """The residual bracket over a period-matched family's whole measured
     range (issue #205) -- distinct from the single-value correction this
     script still declines to make (see the module docstring)."""
 
     def test_bracket_is_none_without_a_period_matched_variant(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            write_calibration_record(
-                experiment, record_id="20260101-000000-abcdef0", period_s=3.9170e-9
-            )
-            cal = jitter_floor.parse_calibration_records(experiment)
-            # 5.0 ns is a period this synthetic family never ran.
-            self.assertIsNone(jitter_floor.calibration_bracket(5.0e-9, 0.05e-9, cal))
+        write_calibration_record(
+            self.cal_exp, record_id="20260101-000000-abcdef0", period_s=3.9170e-9
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        # 5.0 ns is a period this synthetic family never ran.
+        self.assertIsNone(jitter_floor.calibration_bracket(5.0e-9, 0.05e-9, cal))
 
     def test_bracket_excludes_a_partially_resolved_edge(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            # step defaults to 200p; a 150p edge is above the 0.5*step cut
-            # `calibration.py` scores against, so this period-matched variant
-            # still yields no bracket.
-            write_calibration_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                period_s=3.9170e-9,
-                edge_s=150e-12,
-                pct=1.0,
-            )
-            cal = jitter_floor.parse_calibration_records(experiment)
-            period_s = cal[0]["period_s"]
-            self.assertIsNone(jitter_floor.calibration_bracket(period_s, 0.05e-9, cal))
+        # step defaults to 200p; a 150p edge is above the 0.5*step cut
+        # `calibration.py` scores against, so this period-matched variant
+        # still yields no bracket.
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000000-abcdef0",
+            period_s=3.9170e-9,
+            edge_s=150e-12,
+            pct=1.0,
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        period_s = cal[0]["period_s"]
+        self.assertIsNone(jitter_floor.calibration_bracket(period_s, 0.05e-9, cal))
 
     def test_bracket_spans_a_separable_and_a_not_separable_point(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            experiment = Path(tmp) / "jitter-calibration"
-            # Two fully-unresolved (edge <= 0.5*step) variants at one shared
-            # period, at different reported magnitudes. This fixture's PWL
-            # schedule is exactly periodic (`_pwl_points` injects no jitter),
-            # so the re-derived injected figure is ~0 and the implied floor
-            # is (to float precision) the reported figure itself.
-            write_calibration_record(
-                experiment,
-                record_id="20260101-000000-abcdef0",
-                variant="K05a",
-                period_s=3.9170e-9,
-                edge_s=20e-12,
-                pct=0.5,
-            )
-            write_calibration_record(
-                experiment,
-                record_id="20260101-000001-abcdef0",
-                variant="K20a",
-                period_s=3.9170e-9,
-                edge_s=20e-12,
-                pct=2.0,
-            )
-            cal = jitter_floor.parse_calibration_records(experiment)
-            period_s = cal[0]["period_s"]
-            # 1.0 % of the period: between the two implied floors (0.5 % and
-            # 2.0 %), so separable against the smaller and not against the
-            # larger -- exactly the shape trial 2's own bracket has.
-            measured_s = 0.01 * period_s
-            bracket = jitter_floor.calibration_bracket(period_s, measured_s, cal)
-            self.assertIsNotNone(bracket)
-            points = {p["variant"]: p for p in bracket["points"]}
-            self.assertEqual(set(points), {"K05a", "K20a"})
-            self.assertIsNotNone(points["K05a"]["residual_s"])
-            self.assertIsNone(points["K20a"]["residual_s"])
-            expected_residual_frac = math.sqrt(0.01**2 - 0.005**2)
-            self.assertAlmostEqual(
-                points["K05a"]["residual_frac"], expected_residual_frac, places=6
-            )
+        # Two fully-unresolved (edge <= 0.5*step) variants at one shared
+        # period, at different reported magnitudes. This fixture's PWL
+        # schedule is exactly periodic (`_pwl_points` injects no jitter),
+        # so the re-derived injected figure is ~0 and the implied floor
+        # is (to float precision) the reported figure itself.
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000000-abcdef0",
+            variant="K05a",
+            period_s=3.9170e-9,
+            edge_s=20e-12,
+            pct=0.5,
+        )
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000001-abcdef0",
+            variant="K20a",
+            period_s=3.9170e-9,
+            edge_s=20e-12,
+            pct=2.0,
+        )
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        period_s = cal[0]["period_s"]
+        # 1.0 % of the period: between the two implied floors (0.5 % and
+        # 2.0 %), so separable against the smaller and not against the
+        # larger -- exactly the shape trial 2's own bracket has.
+        measured_s = 0.01 * period_s
+        bracket = jitter_floor.calibration_bracket(period_s, measured_s, cal)
+        self.assertIsNotNone(bracket)
+        points = {p["variant"]: p for p in bracket["points"]}
+        self.assertEqual(set(points), {"K05a", "K20a"})
+        self.assertIsNotNone(points["K05a"]["residual_s"])
+        self.assertIsNone(points["K20a"]["residual_s"])
+        expected_residual_frac = math.sqrt(0.01**2 - 0.005**2)
+        self.assertAlmostEqual(
+            points["K05a"]["residual_frac"], expected_residual_frac, places=6
+        )
 
     def test_a_family_at_another_grid_is_not_coverage(self):
         """A calibration family at the draw's period but on another grid is
         named, not counted: its implied floors are that grid's regime."""
-        with tempfile.TemporaryDirectory() as tmp:
-            floor_experiment = Path(tmp) / "jitter-floor"
-            cal_experiment = Path(tmp) / "jitter-calibration"
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000000-abcdef0",
-                pct=0.2,
-                period="3.9952n",
-                step="20p",
-            )
-            # The calibration family ran the same period at the 200 ps grid.
-            write_calibration_record(
-                cal_experiment,
-                record_id="20260101-000002-abcdef0",
-                variant="K05a",
-                period_s=3.9952e-9,
-                edge_s=20e-12,
-                pct=0.5,
-                step="200p",
-            )
-            floors = analysis_common.parse_floor_records(floor_experiment)
-            cal = jitter_floor.parse_calibration_records(cal_experiment)
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": 1.0 / 3.9952e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    }
-                ],
-            }
-            row = jitter_floor.restate(mc, floors, cal)["rows"][0]
-            self.assertFalse(row["has_calibration"])
-            self.assertEqual(row["calibration_variants"], [])
-            self.assertIsNone(row["calibration_bracket"])
-            self.assertEqual([c["variant"] for c in row["calibration_other_grid"]], ["K05a"])
-            # The same family IS coverage once the floors are at its own grid.
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000001-abcdef0",
-                variant="Z",
-                pct=0.2,
-                period="3.9952n",
-                step="200p",
-            )
-            floors_200 = analysis_common.parse_floor_records(floor_experiment, step_s=200e-12)
-            row = jitter_floor.restate(mc, floors_200, cal)["rows"][0]
-            self.assertTrue(row["has_calibration"])
-            self.assertIsNotNone(row["calibration_bracket"])
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000000-abcdef0",
+            pct=0.2,
+            period="3.9952n",
+            step="20p",
+        )
+        # The calibration family ran the same period at the 200 ps grid.
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000002-abcdef0",
+            variant="K05a",
+            period_s=3.9952e-9,
+            edge_s=20e-12,
+            pct=0.5,
+            step="200p",
+        )
+        floors = analysis_common.parse_floor_records(self.floor_exp)
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        mc = synthetic_mc((1.0 / 3.9952e-9, 0.02))
+        row = jitter_floor.restate(mc, floors, cal)["rows"][0]
+        self.assertFalse(row["has_calibration"])
+        self.assertEqual(row["calibration_variants"], [])
+        self.assertIsNone(row["calibration_bracket"])
+        self.assertEqual([c["variant"] for c in row["calibration_other_grid"]], ["K05a"])
+        # The same family IS coverage once the floors are at its own grid.
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000001-abcdef0",
+            variant="Z",
+            pct=0.2,
+            period="3.9952n",
+            step="200p",
+        )
+        floors_200 = analysis_common.parse_floor_records(self.floor_exp, step_s=200e-12)
+        row = jitter_floor.restate(mc, floors_200, cal)["rows"][0]
+        self.assertTrue(row["has_calibration"])
+        self.assertIsNotNone(row["calibration_bracket"])
 
     def test_restate_attaches_a_bracket_only_where_the_period_matches(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            floor_experiment = Path(tmp) / "jitter-floor"
-            cal_experiment = Path(tmp) / "jitter-calibration"
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000000-abcdef0",
-                pct=0.1,
-                period="3.9170n",
-            )
-            write_floor_record(
-                floor_experiment,
-                record_id="20260101-000001-abcdef0",
-                variant="D",
-                pct=0.1,
-                period="5.0000n",
-            )
-            write_calibration_record(
-                cal_experiment,
-                record_id="20260101-000002-abcdef0",
-                period_s=3.9170e-9,
-                edge_s=20e-12,
-                pct=0.5,
-            )
-            floors = analysis_common.parse_floor_records(floor_experiment)
-            cal = jitter_floor.parse_calibration_records(cal_experiment)
-            mc = {
-                "record_id": "synthetic",
-                "path": Path("sim/pll-lock-mc/records/synthetic.md"),
-                "draws": [
-                    {
-                        "trial": 1,
-                        "seed": 1,
-                        "verdict": "FAIL",
-                        "freq_hz": 1.0 / 3.9170e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    },
-                    {
-                        "trial": 2,
-                        "seed": 2,
-                        "verdict": "FAIL",
-                        # A period the synthetic calibration family never ran.
-                        "freq_hz": 1.0 / 5.0e-9,
-                        "jitter_frac": 0.02,
-                        "cycles": 500,
-                    },
-                ],
-            }
-            derived = jitter_floor.restate(mc, floors, cal)
-            covered, uncovered = derived["rows"]
-            self.assertIsNotNone(covered["calibration_bracket"])
-            self.assertIsNone(uncovered["calibration_bracket"])
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000000-abcdef0",
+            pct=0.1,
+            period="3.9170n",
+        )
+        write_floor_record(
+            self.floor_exp,
+            record_id="20260101-000001-abcdef0",
+            variant="D",
+            pct=0.1,
+            period="5.0000n",
+        )
+        write_calibration_record(
+            self.cal_exp,
+            record_id="20260101-000002-abcdef0",
+            period_s=3.9170e-9,
+            edge_s=20e-12,
+            pct=0.5,
+        )
+        floors = analysis_common.parse_floor_records(self.floor_exp)
+        cal = jitter_floor.parse_calibration_records(self.cal_exp)
+        mc = synthetic_mc(
+            (1.0 / 3.9170e-9, 0.02),
+            (1.0 / 5.0e-9, 0.02),  # Outside the calibration family's period coverage.
+        )
+        derived = jitter_floor.restate(mc, floors, cal)
+        covered, uncovered = derived["rows"]
+        self.assertIsNotNone(covered["calibration_bracket"])
+        self.assertIsNone(uncovered["calibration_bracket"])
 
 
 if __name__ == "__main__":
