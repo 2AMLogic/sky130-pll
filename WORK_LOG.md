@@ -9,14 +9,27 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-02
+
+- **PR #739**: refactor: dedupe signoff readme check stderr reports and test setup
+- **PR #730**: refactor: read bracket_floor's own step through analysis_common.stated_cards
+- **Issue #738** (closed): Deduplicate stderr reporting in signoff/readme-manifest-consistency.py and test-repo scaffolding in signoff/tests/test_readme_manifest_consistency.py
+- **Issue #720** (closed): Remove private _ANALYSIS_IDENTITY_TRAN_RE in bracket_floor.py; reuse analysis_common.stated_cards
+
 ### 2026-12-01
 
+- **PR #734**: refactor: share scan_summary and test tree helpers in measurements
+- **PR #732**: refactor: drop dead remote-backend plumbing from fmax_cli.py
+- **PR #731**: refactor: reuse harness format_hz in supply-pushing analysis instead of a private copy
 - **PR #733**: refactor: share superseded_ids in analysis_common for both floor analyses
 - **PR #725**: test: assert lockdet-timing index manifests carry sim/pdk.json's open_pdks pin
 - **PR #723**: docs: record accepted superseding of pending main push CI runs
 - **PR #722**: test: assert no gated CI check reads a housekeeping path
 - **PR #717**: sim: regenerate lockdet-timing index manifests under the f6eeac7 pin
 - **PR #714**: refactor: dedupe lockdet-timing generator helpers into harness/locktiming
+- **Issue #729** (closed): Deduplicate scan_summary in measurements/aggregate.py and record-tree scaffolding in measurements/tests/test_aggregate.py
+- **Issue #728** (closed): Remove dead post-#425 remote-backend plumbing in sim/harness/fmax_cli.py
+- **Issue #724** (closed): Deduplicate _fmt_hz in sim/vco-supply-pushing/analysis/pushing.py via harness.measure_spec.format_hz
 - **Issue #727** (closed): Share superseded_ids in sim/analysis_common.py; remove duplicate loop from jitter_floor.py and bracket_floor.py
 - **Issue #726** (closed): lockdet-timing pin guard passes vacuously if a live index loses its pdk_pin key
 - **Issue #721** (closed): CI: record the pull_request concurrency cancel on the first PR that receives a second push (#699 follow-up)
