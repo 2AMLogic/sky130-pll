@@ -1,19 +1,18 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-01T13:24:00Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T07:08:08Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote *(held: champion merge-risk hold)*
 
 ## Very Important
 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
 - **#215**: sim(pll-lock-mc-negative-control): draw the six-trial control campaign and grade it with klt yield *(held)*
-- **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(held)*
 
 ## Important
 
@@ -23,7 +22,8 @@ _None._
 - **#244**: sim: record divider Fmax boundaries across PVT for digital T1 characterization *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
-- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(held)*
+- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling
+- **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(held)*
 
 ## Ready
 
@@ -41,19 +41,19 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#297**: Re-qualify cited sim reference records under open_pdks f6eeac7 (part of #295)
+- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#678**: docs(design): move the loop-ac, pll and pfd-cp-resolution citations to their f6eeac7 records
+- **#635**: feat(sim): shard a cp PVT point across the decks of one batch job and refuse it over the fleet's ceiling at the measured pool
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote — closes #736 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -70,13 +70,14 @@ Issues carrying `loom:curated`.
 - **#233**: sim: no sky130 power measurement exists, so spec row 12 cannot be re-budgeted *(curated)* *(held)*
 - **#239**: Guard: recognize bounded explicit /tmp mktemp templates while preserving containment *(curated)* *(held)*
 - **#244**: sim: record divider Fmax boundaries across PVT for digital T1 characterization *(curated)* *(held)*
-- **#259**: design: characterize LOCK timing primitives and watchdog over PVT *(curated)* *(held)*
-- **#297**: Re-qualify cited sim reference records under open_pdks f6eeac7 (part of #295) *(curated)*
+- **#297**: Re-qualify cited sim reference records under open_pdks f6eeac7 (part of #295) *(curated)* *(held)*
 - **#298**: Re-qualify cited layout reference records under open_pdks f6eeac7 (part of #295) *(curated)* *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(curated)* *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
-- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
+- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)*
+- **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
 - **#636**: sim(jitter-floor): measure the null-control floor at the 20 ps grid so the current pll-lock-mc record can be restated *(curated)* *(held)*
+- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -94,15 +95,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
-| Very important | 2 |
-| Important | 5 |
+| Operator merge-risk holds | 1 |
+| Very important | 1 |
+| Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 14 |
 | PRs awaiting review | 1 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 18 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 19 |
 | Architect / Hermit proposals | 5 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
