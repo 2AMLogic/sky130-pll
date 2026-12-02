@@ -222,7 +222,7 @@ class DividerFamilySiblingManifestTests(unittest.TestCase):
     regex fields is checked against an actual patched-netlist expectation.
     `measure.lock` -- not swept sim/vco-style characterization -- is the
     interesting surface here; the lock block's own parsing is covered by
-    sim/tests/test_measure.py."""
+    sim/tests/test_measure_spec.py."""
 
     # (slug, N, expected target_hz = f_CLK/N)
     SIBLINGS = (

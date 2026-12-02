@@ -8,7 +8,7 @@ is the public compatibility façade and orchestrator over them (`render` /
 `render_mc`, the provenance and digest helpers, the shared header/footer).
 Every helper that lived in `report.py` before the split is still importable
 from it, and is the *same object* its sibling defines -- so the
-`report._accuracy_line` call in `test_measure.py` and the
+`report._accuracy_line` call in `test_measure_spec.py` and the
 `report._render_sweep_tables` pointer in `records_guard.py` keep working.
 
 These tests pin that contract and the one-way dependency it rests on: each

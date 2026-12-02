@@ -8,8 +8,9 @@ DUT ran at, whether a loop locked, or how asymmetric the output clock was.
 This module is the missing measurement layer.
 
 Two halves, deliberately separated so the arithmetic is testable without a
-simulator (`sim/tests/test_measure.py` drives every function below from
-synthetic traces):
+simulator (`sim/tests/test_measure.py` drives the reduction below from
+synthetic traces; `sim/tests/test_measure_spec.py` the manifest schema and
+the stimulus):
 
 1. **Stimulus** -- `build_control_block` composes the ngspice `.control`
    section the runner injects into each patched netlist: initial conditions,
