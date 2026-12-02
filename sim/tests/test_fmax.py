@@ -264,9 +264,6 @@ class FakeBackend:
     def stage(self, units):
         pass
 
-    def provenance(self):
-        return None
-
     def execute(self, unit):
         self.executed.append(unit.corner_id)
         text = unit.netlist_text

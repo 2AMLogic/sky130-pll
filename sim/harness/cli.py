@@ -192,23 +192,6 @@ def _iter_unit_results(units, *, jobs: int, run_one, announce):
         pool.shutdown(wait=False)
 
 
-def _executor_note(provenance: dict | None) -> str | None:
-    """The executor half of the `**Execution**` bullet (issue #146).
-
-    `None` for a plain `--executor local` run -- that is deliberate, and is
-    what keeps such a record byte-for-byte identical to every record minted
-    before this seam existed. A `batch` run always says so.
-    """
-    if not provenance:
-        return None
-    executor = provenance.get("executor", "local")
-    if executor == "batch":
-        from . import cp_klt  # lazy: stdlib-only, but only a batch run needs it
-
-        return cp_klt.execution_note(provenance)
-    return f"executor: `{executor}`."
-
-
 def _execution_note(
     *, segments, jobs: int, unit_noun: str, record_id: str, executor_note: str | None = None
 ) -> str | None:
@@ -703,6 +686,7 @@ def _run_experiment(
                 return 1
 
             try:
+                provenance = backend.provenance()
                 record_md = render_record(
                     manifest=manifest,
                     slug=slug,
@@ -718,7 +702,7 @@ def _run_experiment(
                         jobs=jobs,
                         unit_noun=unit_noun,
                         record_id=record_id,
-                        executor_note=_executor_note(backend.provenance()),
+                        executor_note=cp_klt_mod.execution_note(provenance) if provenance else None,
                     ),
                 )
                 evidence = evidence_store_mod.stage_files(

@@ -39,11 +39,6 @@ def manifest(product="p1"):
     }
 
 
-def edge_wave(t0, t1, rising=True, t_end=2.1e-6):
-    lo, hi = (0.0, 1.8) if rising else (1.8, 0.0)
-    return {"t": [0.0, t0, t1, t_end], "v": [lo, lo, hi, hi]}
-
-
 def clock(period, t_end=2.1e-6):
     t, v, x = [0.0], [0.0], 0.0
     while x < t_end:
