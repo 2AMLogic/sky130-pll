@@ -11,6 +11,7 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-02
 
+- **Issue #259** (closed): design: characterize LOCK timing primitives and watchdog over PVT
 - **PR #739**: refactor: dedupe signoff readme check stderr reports and test setup
 - **PR #730**: refactor: read bracket_floor's own step through analysis_common.stated_cards
 - **Issue #738** (closed): Deduplicate stderr reporting in signoff/readme-manifest-consistency.py and test-repo scaffolding in signoff/tests/test_readme_manifest_consistency.py
@@ -506,8 +507,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #221**: Consolidate duplicated C1/C2 variant generator mechanics
 - **Issue #220** (closed): Consolidate duplicated C1/C2 variant generator mechanics
-
-### 2026-10-02
-
-- **Issue #195** (closed): sim(pll-lock-mc): T1 item 6's negative control needs a degraded *design* variant, which this repo has none of
 
