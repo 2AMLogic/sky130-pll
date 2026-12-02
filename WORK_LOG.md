@@ -11,6 +11,15 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-02
 
+- **PR #753**: test: split waveform and SPICE time tests by measurement layer
+- **PR #751**: fix: cite the measured pre-fix DRC run in PLL records
+- **PR #750**: Bump Repo Skills 0.26.1 -> 0.27.3
+- **PR #749**: test: move manifest and stimulus tests into test_measure_spec.py
+- **PR #746**: refactor: inline batch record notes and consolidate measurement imports
+- **Issue #752** (closed): Split the 46 waveform-primitive tests out of test_measure.py into test_measure_waveform.py
+- **Issue #610** (closed): Stop recomputing historical DRC violations from the current PLL layout
+- **Issue #748** (closed): Group the 38 manifest and stimulus tests in a dedicated measurement suite
+- **Issue #744** (closed): Remove dead post-#425 executor-note wrapper, redundant lazy imports in cp_klt.py, and unused sim/harness helpers
 - **PR #743**: test: share jitter-floor fixtures across simulation tests
 - **Issue #742** (closed): Deduplicate floor-record fixtures, synthetic MC dicts, and scratch-dir setup across sim/tests/test_jitter_floor.py and sim/tests/test_vco_clk_transition.py
 - **PR #635**: feat(sim): shard a cp PVT point across the decks of one batch job and refuse it over the fleet's ceiling at the measured pool
