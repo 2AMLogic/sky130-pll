@@ -59,7 +59,6 @@ if str(_BIN_DIR) not in sys.path:
     sys.path.insert(0, str(_BIN_DIR))
 
 from pll_layout import (  # noqa: E402
-    LI1_MIN_SPACE_UM,
     MIM_AREA_CAP_F_UM2,
     MIM_PERIM_CAP_F_UM,
     MOS_MODELS,
@@ -373,43 +372,20 @@ def _check_top_hierarchy(cells_top: dict[str, Any], plan: dict[str, Any]) -> tup
     )
 
 
-def _min_length_device_count(plan: dict[str, Any]) -> int:
-    """How many devices in `plan` fired `li1.space.1` under issue #46's pin.
-
-    One per MOS device whose gate length is below the deck's minimum li1
-    spacing (see `LI1_MIN_SPACE_UM`). The violation is gone since issue #17's
-    pin bump, so this is purely the historical count the record cites -- and
-    it is derived from the plan, never typed in, so every statement of it in
-    a given record agrees (issue #443; the same lesson as issue #304's block
-    count). Both the DRC check and the "What this layout is not" DRC-clean
-    bullet state it, so both read it from here.
-    """
-    return sum(
-        group["count"]
-        for block in plan["blocks"]
-        for group in block["groups"]
-        if group["kind"] == "mos_array" and group["params"]["l_um"] < LI1_MIN_SPACE_UM
+def _drc_is_clean(drc: dict[str, Any]) -> bool:
+    return (
+        drc.get("status") == "clean"
+        and drc.get("violation_count") == 0
+        and not drc.get("rule_counts")
     )
 
 
-def _check_drc(plan: dict[str, Any], drc: dict[str, Any]) -> tuple[str, bool, str]:
-    # Through issue #46's pin this could only ever report the single
-    # documented klayout-tools#1187 workaround signature (one `li1.space.1`
-    # per minimum-gate-length device); issue #17 bumped `klt` past the fix
-    # (klayout-tools#1201 / commit `bd5c7f4`) and confirmed the deck now
-    # comes back genuinely clean, so this asserts that bar directly rather
-    # than special-casing a violation count that no longer occurs.
-    min_length_devices = _min_length_device_count(plan)
-    rule_counts = drc.get("rule_counts", {})
-    drc_ok = drc.get("status") == "clean" and not rule_counts
+def _check_drc(drc: dict[str, Any]) -> tuple[str, bool, str]:
     return (
-        "DRC is clean -- zero violations (previously "
-        f"{min_length_devices} `li1.space.1` violations, one per "
-        "minimum-gate-length device, traced to klayout-tools#1187 and "
-        "fixed upstream by klayout-tools#1201)",
-        drc_ok,
+        "DRC on the shipped layout",
+        _drc_is_clean(drc),
         f"status={drc.get('status')}, violation_count={drc.get('violation_count')}, "
-        f"rule_counts={rule_counts}",
+        f"rule_counts={drc.get('rule_counts', {})}",
     )
 
 
@@ -433,7 +409,7 @@ def _build_checks(
     checks.extend(device_checks)
     checks.extend(_check_stdcell(out_dir, plan))
     checks.append(_check_top_hierarchy(cells_top, plan))
-    checks.append(_check_drc(plan, drc))
+    checks.append(_check_drc(drc))
     return checks, device_rows
 
 
@@ -610,7 +586,7 @@ def _render_layout_is(a: Any, plan: dict[str, Any], build: dict[str, Any], out_d
 
 
 def _render_layout_is_not(
-    a: Any, plan: dict[str, Any], build: dict[str, Any], drc: dict[str, Any]
+    a: Any, build: dict[str, Any], drc: dict[str, Any]
 ) -> None:
     a("## What this layout is not")
     a("")
@@ -624,22 +600,13 @@ def _render_layout_is_not(
         "between them. See the routing spot-check below for why."
     )
     violation_count = drc.get("violation_count")
-    if drc.get("status") == "clean" and not violation_count:
-        a(
-            "- **DRC-clean.** 0 violations (see the DRC check above) -- "
-            "issue #17. Through issue #46's `klt` pin this reported "
-            f"{_min_length_device_count(plan)} `li1.space.1` violations, one "
-            "per minimum-gate-length device, traced to a documented "
-            "`klt gen` limitation (klayout-tools#1187); issue #17 bumped the "
-            "pin past the upstream fix (klayout-tools#1201) and the "
-            "violation is gone."
-        )
-    else:
-        a(
-            "- **Not DRC-clean.** "
-            f"{violation_count} violations (see the DRC check above); "
-            "DRC-clean closure is issue #17."
-        )
+    verdict = "DRC-clean" if _drc_is_clean(drc) else "Not DRC-clean"
+    unit = "violation" if violation_count == 1 else "violations"
+    a(
+        f"- **{verdict}.** {violation_count} {unit} on the shipped layout. "
+        "See the [August DRC result](../20260821-080803-b0c10bd/drc.json) for "
+        "the `li1.space.1` measurement before the klayout-tools#1201 fix."
+    )
     a(
         "- **Not LVS-clean.** The shipped stream carries no routing, so no "
         "`klt lvs` run is attempted against it (a foregone mismatch is not "
@@ -1080,7 +1047,7 @@ def main() -> int:
     _render_header(a, args, netlist_display)
     _render_verdict(a, checks, all_pass)
     _render_layout_is(a, plan, build, out_dir)
-    _render_layout_is_not(a, plan, build, drc)
+    _render_layout_is_not(a, build, drc)
     if spot:
         _render_routing_spotcheck(a, spot, build, drc, extract_top)
         if levers_rows:
