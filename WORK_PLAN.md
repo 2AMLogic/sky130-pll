@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T07:08:08Z (snapshot; compare against live labels)_
+_Generated: 2026-12-02T12:38:57Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -22,7 +22,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 - **#244**: sim: record divider Fmax boundaries across PVT for digital T1 characterization *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
-- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling
+- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(held)*
 
 ## Ready
@@ -42,12 +42,13 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps
+- **#744**: Remove dead post-#425 executor-note wrapper, redundant lazy imports in cp_klt.py, and unused sim/harness helpers
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#635**: feat(sim): shard a cp PVT point across the decks of one batch job and refuse it over the fleet's ceiling at the measured pool
+- **#746**: refactor: inline batch record notes and consolidate measurement imports
 
 ## Approved (Awaiting Merge)
 
@@ -74,7 +75,7 @@ Issues carrying `loom:curated`.
 - **#298**: Re-qualify cited layout reference records under open_pdks f6eeac7 (part of #295) *(curated)* *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(curated)* *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
-- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)*
+- **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
 - **#636**: sim(jitter-floor): measure the null-control floor at the 20 ps grid so the current pll-lock-mc record can be restated *(curated)* *(held)*
 - **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps *(curated)*
@@ -99,7 +100,7 @@ _None._
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 14 |
 | PRs awaiting review | 1 |
 | Approved PRs awaiting merge | 1 |
