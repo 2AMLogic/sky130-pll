@@ -44,7 +44,7 @@ render = load_module(
 _COMMITTED_RECORD = REPO_ROOT / "layout/pll/reports/20260924-041509-c53e7c4"
 
 #: A `"..."` / newline / `"..."` implicit-concatenation seam, as the renderer's
-#: prose is written (same collapse as `test_render_derived_drc_count.py`).
+#: prose is written.
 #: Collapsing these is what lets the source grep below see a count and its
 #: `schematic instances` subject as the adjacent tokens they render as, even
 #: when the author split them across source lines.
@@ -168,8 +168,7 @@ class StdcellInstanceCount(unittest.TestCase):
     def test_sentence_and_coverage_row_agree_in_one_record(self) -> None:
         """The two statements of the count must move together: the coverage
         row's `drawn` tally and the sentence's instance count are the same
-        `sum(group["count"])` expression over the same plan (issue #451 AC 6,
-        mirroring `test_render_derived_drc_count`'s DRC twin)."""
+        `sum(group["count"])` expression over the same plan (issue #451 AC 6)."""
         for counts in ((29,), (20, 22), (41, 1)):
             plan = _stdcell_plan(*counts)
             expected = sum(counts)
