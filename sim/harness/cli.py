@@ -380,6 +380,12 @@ def _run_experiment(
     if jobs < 1:
         print("run_corners.py: --jobs must be at least 1", file=sys.stderr)
         return 1
+    if getattr(args, "batch_transients_per_shard", None) is not None and args.batch_transients_per_shard < 1:
+        print("run_corners.py: --batch-transients-per-shard must be at least 1", file=sys.stderr)
+        return 1
+    if getattr(args, "batch_in_job_workers", None) is not None and args.batch_in_job_workers < 1:
+        print("run_corners.py: --batch-in-job-workers must be at least 1", file=sys.stderr)
+        return 1
     try:
         executor_name = executor_mod.resolve_name(
             getattr(args, "executor", None), manifest
@@ -596,24 +602,31 @@ def _run_experiment(
             jobs=jobs,
             manifest=manifest,
             log=print,
+            transients_per_shard=getattr(args, "batch_transients_per_shard", None),
+            in_job_workers=getattr(args, "batch_in_job_workers", None),
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
-            try:
-                backend.stage(
-                    [
-                        prepare_unit(manifest, netlist_text, unit, corners_dir)
-                        for unit in pending
-                    ]
-                )
-            except cp_klt_mod.CpBatchError as e:
-                # A refused or failed batch submit is a failed run, never a
-                # local one (host rule); no record is written.
-                print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
-                return 1
+            if ckpt is not None:
+                backend.restore_jobs(ckpt.jobs)
+            if not backend.stages_per_unit:
+                try:
+                    backend.stage(
+                        [
+                            prepare_unit(manifest, netlist_text, unit, corners_dir)
+                            for unit in pending
+                        ]
+                    )
+                except cp_klt_mod.CpBatchError as e:
+                    # A refused or failed batch submit is a failed run, never a
+                    # local one (host rule); no record is written.
+                    print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
+                    return 1
             execute_kwargs = {"execute": backend.execute}
 
         def run_one(unit):
+            if backend.stages_per_unit:
+                backend.stage_unit(prepare_unit(manifest, netlist_text, unit, corners_dir))
             try:
                 return run_unit(
                     pdk,
@@ -629,18 +642,25 @@ def _run_experiment(
                 # failure surfaces from a worker thread.
                 raise runner_mod.NetlistError(f"{unit.corner_id}: {e}") from e
 
+        loop_jobs = 1 if backend.stages_per_unit else jobs
         try:
             for unit, result in _iter_unit_results(
-                pending, jobs=jobs, run_one=run_one, announce=announce
+                pending, jobs=loop_jobs, run_one=run_one, announce=announce
             ):
                 collected[unit.corner_id] = result
                 if ckpt is not None:
-                    ckpt.record(unit.corner_id, result)
+                    ckpt.record(unit.corner_id, result, job=backend.job_for(unit.corner_id))
                 with console:
                     print(
                         f"  {unit.corner_id}: {'PASS' if result.passed else 'FAIL'}: {result.reason}",
                         flush=True,
                     )
+        except cp_klt_mod.CpBatchError as e:
+            # A refused or failed batch submit is a failed run, never a
+            # local one (host rule); completed earlier points stay in the
+            # checkpoint, and no record is written.
+            print(f"run_corners.py: batch submit failed: {e}", file=sys.stderr)
+            return 1
         except runner_mod.NetlistError as e:
             print(f"run_corners.py: {e}", file=sys.stderr)
             return 1
@@ -939,12 +959,47 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "where each unit's ngspice process runs: `local` (default -- this "
             "host, today's behaviour, stdlib-only) or `batch` (`cp`, transient "
-            "`measure`, `ac` and bare-analysis plumbing manifests: one `klt sim` "
-            "decks[] request per run on the Spot batch fleet, never a local "
-            "fallback; chosen automatically for a `cp` or `ac` manifest when "
-            "KLT_SIM_BACKEND=batch). A manifest may opt in "
+            "`measure`, `ac` and bare-analysis plumbing manifests: `klt sim` "
+            "decks[] request(s) on the Spot batch fleet -- a `cp` point as one "
+            "job of shard decks per point, other manifests as one request per "
+            "run -- never a local fallback; chosen automatically for a `cp` or "
+            "`ac` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
             "permanently with an `\"executor\"` key, which this flag overrides. "
             "`remote` was retired (issue #425); see sim/harness/README.md"
+        ),
+    )
+    p.add_argument(
+        "--batch-transients-per-shard",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "with --executor batch on a `cp` manifest: at most N transients per "
+            "shard deck of a PVT point (issue #625). The point's transients are "
+            "cut into contiguous shards of one job, so that the decks can run "
+            "concurrently inside the fleet's whole-job ceiling; default "
+            f"{cp_klt_mod.DEFAULT_TRANSIENTS_PER_SHARD} (the 135-transient pfd-cp point "
+            "is 27 shards of about 6 fleet minutes). The value is recorded in the "
+            "record's execution note. Ignored by the local executor"
+        ),
+    )
+    p.add_argument(
+        "--batch-in-job-workers",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "with --executor batch on a `cp` manifest: the N shard decks the "
+            "fleet's runner is assumed to run at once inside a point's job, "
+            "which the job's whole-job bound is stated from (issue #625). "
+            f"Default {cp_klt_mod.MEASURED_IN_JOB_WORKERS}, the pool the fleet's "
+            "runner gave a deck-list request on 2026-11-30 whatever "
+            "`options.max_workers` asked for; at that pool the 135-transient "
+            "pfd-cp point is bound over the fleet's ceiling and is refused. "
+            "Pass the pool the runner gives once it honours the request "
+            "(8 on the fleet's smallest instance) and the point is submitted. "
+            "The value is recorded in the record's execution note. Ignored by "
+            "the local executor and by non-`cp` manifests"
         ),
     )
     p.add_argument(

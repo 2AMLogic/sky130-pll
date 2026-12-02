@@ -44,6 +44,7 @@ record, or none.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 import re
@@ -288,7 +289,7 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
 class Checkpoint:
     """Live, crash-safe progress for one record-id's campaign."""
 
-    def __init__(self, path: Path, record_id: str, slug: str, fp: dict, *, segments=None, results=None):
+    def __init__(self, path: Path, record_id: str, slug: str, fp: dict, *, segments=None, results=None, jobs=None):
         self.path = Path(path)
         self.record_id = record_id
         self.slug = slug
@@ -299,6 +300,10 @@ class Checkpoint:
         # by the manifest's unit list so a parallel run's record is
         # byte-identical in ordering to a serial one's.
         self.results = dict(results or {})
+        # Optional per-unit job provenance (e.g. a sharded `cp` point's fleet
+        # job record) persisted alongside completed units so a `--resume`
+        # carries the earlier segment's job IDs and durations into the record.
+        self.jobs = {k: copy.deepcopy(v) for k, v in (jobs or {}).items()}
 
     # -- lifecycle -------------------------------------------------------
 
@@ -306,14 +311,21 @@ class Checkpoint:
         self.segments.append({"started_utc": _now(), "jobs": int(jobs), "repo_commit": repo_commit})
         self.save()
 
-    def record(self, unit_id: str, result) -> None:
-        """Persist one completed unit. Atomic: a kill during this call leaves
-        either the previous state or this one."""
+    def record(self, unit_id: str, result, *, job: dict | None = None) -> None:
+        """Persist one completed unit (and its optional job provenance).
+        Atomic: a kill during this call leaves either the previous state or
+        this one."""
         if unit_id_of(result) != unit_id:
             raise CheckpointError(
                 f"refusing to checkpoint a result for {unit_id_of(result)!r} under {unit_id!r}"
             )
+        if job is not None and not isinstance(job, dict):
+            raise CheckpointError(
+                f"refusing to checkpoint non-dict job provenance for {unit_id!r}"
+            )
         self.results[unit_id] = result
+        if job is not None:
+            self.jobs[unit_id] = copy.deepcopy(job)
         self.save()
 
     def save(self) -> None:
@@ -328,16 +340,19 @@ class Checkpoint:
     # -- serialization ---------------------------------------------------
 
     def as_payload(self) -> dict:
+        completed = []
+        for unit_id, result in self.results.items():
+            entry = {"unit_id": unit_id, "result": _encode(result)}
+            if unit_id in self.jobs:
+                entry["job"] = copy.deepcopy(self.jobs[unit_id])
+            completed.append(entry)
         return {
             "schema_version": SCHEMA_VERSION,
             "record_id": self.record_id,
             "slug": self.slug,
             "fingerprint": self.fingerprint,
             "segments": self.segments,
-            "completed": [
-                {"unit_id": unit_id, "result": _encode(result)}
-                for unit_id, result in self.results.items()
-            ],
+            "completed": completed,
         }
 
 
@@ -396,6 +411,7 @@ def load(path: Path) -> tuple[dict, dict]:
         raise CheckpointError(f"checkpoint {path} has a malformed completed list")
 
     results: dict = {}
+    jobs: dict = {}
     for entry in payload["completed"]:
         if not isinstance(entry, dict) or "unit_id" not in entry or "result" not in entry:
             raise CheckpointError(f"checkpoint {path} has a malformed completed entry")
@@ -412,12 +428,19 @@ def load(path: Path) -> tuple[dict, dict]:
                 f"{unit_id!r} -- refusing to resume"
             )
         results[unit_id] = result
+        if "job" in entry and entry["job"] is not None:
+            if not isinstance(entry["job"], dict):
+                raise CheckpointError(
+                    f"checkpoint {path} has malformed job provenance for {unit_id!r}"
+                )
+            jobs[unit_id] = copy.deepcopy(entry["job"])
 
     header = {
         "record_id": payload["record_id"],
         "slug": payload["slug"],
         "fingerprint": payload["fingerprint"],
         "segments": payload.get("segments") or [],
+        "jobs": jobs,
         "schema_version": version,
     }
     return header, results
@@ -484,4 +507,12 @@ def resume(
             f"({', '.join(sorted(stray))}) -- refusing to resume"
         )
 
-    return Checkpoint(path, record_id, slug, fp, segments=header["segments"], results=results)
+    return Checkpoint(
+        path,
+        record_id,
+        slug,
+        fp,
+        segments=header["segments"],
+        results=results,
+        jobs=header.get("jobs"),
+    )

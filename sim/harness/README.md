@@ -711,7 +711,14 @@ of the charge throughput (the remedy is a new record with a longer window).
 the OP (REF = DIV = 0 via flat pulses, clamp at 0.5 VDD) to its own
 `<prefix>cp_op.raw`, then one transient per VCTRL x phase coordinate to
 `<prefix>cp_v<VV>_p<PP>.raw`, then the finer-grid diagnostic transients to
-`<prefix>cpdiag_v<VV>_p<PP>.raw`. `reduce_cp_sweep` consumes a
+`<prefix>cpdiag_v<VV>_p<PP>.raw`. `coordinates=` (a list of `(vi, pj)`
+pairs of `sweep_coordinates(spec)`), `include_op=` and `include_diagnostic=`
+restrict the block to part of the point; `waveform_names` takes the same
+three and names exactly that part's dumps. Every shard keeps the whole
+point's header, `save` set and completion marker and every transient keeps
+its dump name, so a point cut into such blocks reduces exactly as one deck
+-- which is how the batch route cuts a point into the shard decks of one
+job ("Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)"). `reduce_cp_sweep` consumes a
 `{filename: text}` mapping and returns a `CpSweepResult`; a missing, short,
 non-finite or malformed dump yields an *unavailable* result that keeps its
 sweep coordinates and a reason string. Nothing is silently defaulted.
@@ -747,9 +754,16 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `cp` manifest has no Monte Carlo mode: `--mc` refuses it instead of running
   it as a plumbing-only check.
 - **Preparation / execution**: the unit's control block is
-  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`; the
-  completion marker and per-point timeout are the `cp` block's. Local and
-  batch execution share this preparation and the same judge. Dumps are named
+  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`, the whole
+  point in one deck; the completion marker and whole-point local timeout
+  (`cp.timeout_s`) are the `cp` block's. Local execution runs that deck
+  as-is with `cp.timeout_s`. The batch route cuts the same deck into shard
+  decks (`cp.shard_timeout_s`, or `cp.timeout_s` capped at
+  `cp_klt.DEFAULT_SHARD_TIMEOUT_S`, bounds one shard deck there), judges
+  every shard's completion individually, checkpoints each completed point
+  and its job provenance before submitting the next point, and reduces the
+  returned files with the same code ("Batch-fleet route (`cp`, `measure`,
+  `ac`, bare plumbing)"). Dumps are named
   `<corner-id>-cp*.raw`, so `purge_unit_artifacts` (local) and
   `CpBatchBackend.stage` (batch) clear a previous attempt's files first and
   the collected dumps land where the local run writes them.
@@ -782,19 +796,86 @@ unchanged reducers read them exactly as for a local run.
 `alter` a PULSE source, so a `cp` manifest cannot be a corner request. It
 travels as a `klt sim` **deck-list request** (`decks[]`) instead, which runs a
 caller-composed deck byte-for-byte on the Spot batch fleet. `sim/harness/cp_klt.py`
-(`CpBatchBackend`, an `ExecutionBackend`) submits the whole pending unit set as
-one request: one `decks[]` entry per PVT point, `deck` = that point's patched
-netlist, `inputs` = `sim/spiceinit` as `.spiceinit`, `outputs` = every dump the
-control block writes (`cpmeasure.waveform_names`). The returned dumps land in
-each unit's own working directory and the returned streams become its log, so
+(`CpBatchBackend`, an `ExecutionBackend`) submits one request per PVT point:
+one `decks[]` entry per **shard** of the point (issue #625, below), `deck` =
+that shard's patched netlist, `inputs` = `sim/spiceinit` as `.spiceinit`,
+`outputs` = the dumps that shard's control block writes
+(`cpmeasure.waveform_names` over its coordinates). The returned dumps land in
+the unit's own working directory and the returned streams become its log, so
 `runner.judge` and the unchanged `cpmeasure` reducer read them exactly as for a
 local run.
 
 ```
 python3 sim/run_corners.py pfd-cp --executor batch      # explicit
 KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically for cp
+python3 sim/run_corners.py pfd-cp --executor batch --batch-transients-per-shard 5  # the default, explicit
+python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8       # once the runner honours the pool
 ```
 
+- **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
+  the fleet's whole-job ceiling (`BATCH_MAX_JOB_SECONDS`, 3600 s on the
+  default `sim` profile; a job the fleet kills there returns every unit
+  `batch_job_timeout` and recovers nothing). The route therefore cuts a
+  point's transients, in execution order, into contiguous shards of at most
+  `--batch-transients-per-shard` (default `cp_klt.DEFAULT_TRANSIENTS_PER_SHARD`
+  = 5; `pfd-cp`'s 135 transients are 27 shards), the operating point riding in
+  the first and the finer-grid diagnostic re-runs in the last. Every shard is
+  the point's own patched netlist with only its share of the `.control` block
+  (`cpmeasure.build_cp_control_block(..., coordinates=...)`; the supply is read
+  back from the deck through the manifest's `supply_pattern`, so the `alter`
+  lines are byte-identical), and the shards travel in **one job** per point,
+  where they can run concurrently. The CLI stages, judges, reduces and
+  checkpoints one PVT point (result and job provenance) before submitting
+  the next, so an interrupted multi-point campaign resumes at the next
+  pending point without re-submitting earlier ones; `_ingest_cp_point` maps
+  every shard back to its unit (dumps beside it under their own names,
+  shard streams concatenated into its log, and per-shard outcomes checked
+  individually by `runner.judge` so a missing completion marker, nonzero
+  exit or timeout in any shard fails the point naming that shard ID).
+  `cp.timeout_s` stays the whole-point local timeout (21600 s for
+  `pfd-cp`); `cp.shard_timeout_s` (1800 s for `pfd-cp`, or `cp.timeout_s`
+  capped at `cp_klt.DEFAULT_SHARD_TIMEOUT_S` when omitted) is the
+  **per-shard-deck** budget on this route.
+- **What the fleet does with the shards (measured 2026-11-30)**: the fleet's
+  deck-list runner (image `klt` 0.9.0) ran every request with a **pool of 2**
+  whatever `options.max_workers` said -- asked for 8, ran 2 (job
+  `klt-sim-b78c29874f2a`); asked for 1, ran 2 (`klt-sim-dbbb3d157038`); each
+  job's report says `max_workers: 2` -- and a 3.2 us / 5 ps transient costs
+  about **72 s** on that pool (71-77 s per one-transient deck;
+  `cp_klt.FLEET_TRANSIENT_S`). So the 27 shards of `pfd-cp`'s nominal point
+  are about 85 min in one job, and three submitted runs (jobs
+  `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`, `klt-sim-3be9f3d53e97`) were
+  each killed at the 3600 s ceiling with 20 of 27 shards done and every unit
+  `batch_job_timeout`. Two things that did **not** matter: the thread count
+  (pinning each deck to one thread made it 90 s instead of 72 s, job
+  `klt-sim-f9dccabaf0ee`, so the route ships the repo's `.spiceinit`
+  untouched) and `options.ngspice_init` (ignored by that runner for a deck
+  unit: a job declaring it ran with ngspice's defaults, no `hsa`, SPARSE not
+  KLU, job `klt-sim-b78c29874f2a`; a unit-staged `.spiceinit` input is the
+  one init it honours, and is what this route ships).
+- **A bound from the measured pool, refused by the harness**: the point's
+  whole-job bound schedules its indivisible shard decks (at 72 s per
+  transient) onto at most `min(--batch-in-job-workers, options.max_workers)`
+  concurrent workers (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), then
+  applies x1.25 plus 300 s to the scheduled makespan: **6600 s** for
+  `pfd-cp`'s nominal point (27 shards over 2 workers: 14 shards on the
+  busier worker). Over the fleet's ceiling
+  (`cp_klt.FLEET_JOB_CEILING_S`), and the route **refuses the point itself**
+  -- `CpBatchError` naming the bound, the ceiling and the knob, before any
+  deck is written or anything is billed, never a local run. It does not lean
+  on `klt` for this: `klt` assesses and enforces its ceiling on the corner
+  path only, and a deck-list request is launched whatever
+  `batch.job_ceiling_check` says (a probe stating a 6420 s bound under
+  `enforce` was submitted and ran, job `klt-sim-bed1d405999d`). The request
+  still states the bound under `enforce`, and still asks for
+  `options.max_workers` = `min(shards, cp_klt.FLEET_PHYSICAL_CORES)` (8 being
+  the physical-core count of the fleet's smallest `sim` instance), for a
+  runner that acts on them: with that pool the nominal point is bound at
+  2100 s (4 waves of 360 s), about 25 min, and `--batch-in-job-workers 8`
+  submits it. Passing an override above `options.max_workers` is capped at
+  the pool the request actually asks for. The record's execution note
+  carries the shard count, both knobs, the stated bound, the pool the job's
+  report shows and the shard durations.
 - **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
   `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
   (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
@@ -809,11 +890,14 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   An explicit `--executor local` is still honoured (a single debug point).
 - **No fallback, ever**: a submit failure, a capacity refusal (retried by waiting
   and resubmitting the same job, never by running locally), a `klt` or fleet
-  runner that does not accept `decks[]` (`DecksUnsupported`), or a job-level
-  `batch_*` diagnostic raises `CpBatchError`; the CLI prints the exact error,
-  exits nonzero and writes no record. A unit that ran but returned a nonzero
-  exit, timed out or lacked a declared output (`missing_outputs`) is a failed
-  unit through the ordinary judge/reducer.
+  runner that does not accept `decks[]` (`DecksUnsupported`), a point the
+  harness refuses because its stated bound exceeds the fleet's ceiling, a
+  request `klt` itself refuses before launch, a shard missing from the
+  report, or a job-level `batch_*` diagnostic raises `CpBatchError`; the CLI
+  prints the exact error, exits nonzero and writes no record. A unit that ran
+  but returned a nonzero exit, timed out or lacked a declared output
+  (`missing_outputs`) -- in any of its shards -- is a failed unit through the
+  ordinary judge/reducer.
 - **Deck difference**: this host's absolute PDK root is rewritten to `$PDK_ROOT`
   in the shipped deck (a deck-list request leaves `$VAR` targets to the
   executing host); the record states this and carries the job id, instance type,
@@ -842,7 +926,9 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   are the keys of), labelled as such: a record must not state a configured
   belief as a reported fact (issue #639).
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
-  `sim/loop-ripple` take the same route with `--executor batch`. Each point's
+  `sim/loop-ripple` take the same route with `--executor batch`, unsharded:
+  the whole pending set is one `klt sim` request (one job, `--jobs` decks at
+  a time) and each point's
   patched deck (manifest-owned `tran` window plus `wrdata` dumps) is one
   `decks[]` entry; `outputs` are `measure.waveform_names` (`<corner_id>-pointNNN.raw`),
   copied back beside the unit so the unchanged `measure` reducer and judge read
@@ -912,13 +998,16 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
 - **Whole-job ceiling**: the fleet kills a job at `BATCH_MAX_JOB_SECONDS`
   (3600 s on the default `sim` profile, 7200 s on `simlong`; 2am
   `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
-  recovering nothing. `klt sim`'s ceiling check only warns by default, so an
-  over-long deck is launched and then lost. On the fleet a `cp` transient
-  (3.2 us at 5 ps) takes about 60 s; a whole `cp` point is 135 of them, about
-  2.3 h, and cannot be the one deck this route submits per PVT point --
-  `pfd-cp --executor batch` mints no record as it stands (issue #625, to
-  split a point across the decks of one job). Size a `cp` deck to the
-  ceiling, as `sim/pfd-cp-smoke/` does. A transient `measure` deck is bound
+  recovering nothing. `klt sim`'s ceiling check only warns by default, and
+  for a deck-list request it does not even do that (above), so an over-long
+  deck is launched and then lost. On the fleet a `cp` transient (3.2 us at
+  5 ps) takes about 72 s; a whole `cp` point is 135 of them, about 2.7 h in
+  one engine and about 85 min as the 27 shards of one job at the runner's
+  measured pool of 2 -- over the ceiling either way, so `pfd-cp --executor
+  batch` refuses the point and mints no record until the runner gives the
+  request the pool it asks for (issue #625; see "What the fleet does with
+  the shards"). Size a `cp` deck to the ceiling, as `sim/pfd-cp-smoke/`
+  does. A transient `measure` deck is bound
   the same way: on the fleet 1 us of the oscillating closed loop costs about
   83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
   is about 1.9 h in one engine and cannot be the one deck this route submits

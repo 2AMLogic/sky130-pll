@@ -16,19 +16,22 @@ Backends
   ``ngspice -b`` as a subprocess on this host. It is byte-for-byte the code
   path every record in `sim/` was minted by, and it is stdlib-only.
 - The ``batch`` backend (``--executor batch``, `sim/harness/cp_klt.py`, issue
-  #290) submits the unit set to the Spot batch fleet as one `klt sim`
-  ``decks[]`` request. It takes the charge-pump (`cp`) analysis, transient
-  ``measure`` manifests (issue #365), ``ac`` manifests and bare-analysis
-  plumbing manifests (issue #653). Only `cp` and `ac` are auto-routed to it
-  on a host that exports ``KLT_SIM_BACKEND=batch``: both are cheap decks, so
-  the dispatch-host rule (a grid never runs locally there) applies to them
-  without launching a job the whole-job ceiling will kill. A `measure`
-  manifest uses it only when asked for (issue #366), and so does a plumbing
-  manifest -- "no analysis block" is not a positive identification of a deck
-  the route knows how to carry. The backend **never falls back to local**: a
-  refused or failed submit raises. ``--jobs`` is the fleet job's worker-pool
-  width, and a manifest's ``"batch_image_profile"`` key (``sim``/``simlong``)
-  selects the fleet profile, i.e. the whole-job ceiling the job is killed at.
+  #290) submits the unit set to the Spot batch fleet as `klt sim`
+  ``decks[]`` requests: a ``cp`` point as one request of shard decks per
+  point (issue #625; one deck per point outruns the fleet's whole-job
+  ceiling), and transient ``measure`` (issue #365), ``ac`` and bare-analysis
+  plumbing manifests (issue #653) as one request for the whole set. Only
+  `cp` and `ac` are auto-routed to it on a host that exports
+  ``KLT_SIM_BACKEND=batch``: both are cheap decks, so the dispatch-host rule
+  (a grid never runs locally there) applies to them without launching a job
+  the whole-job ceiling will kill. A `measure` manifest uses it only when
+  asked for (issue #366), and so does a plumbing manifest -- "no analysis
+  block" is not a positive identification of a deck the route knows how to
+  carry. The backend **never falls back to local**: a refused or failed
+  submit raises. ``--jobs`` is the fleet job's worker-pool width for
+  unsharded manifests, and a manifest's ``"batch_image_profile"`` key
+  (``sim``/``simlong``) selects the fleet profile, i.e. the whole-job ceiling
+  the job is killed at.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
 SSH-fleet ``RemoteBackend`` of issue #146, its ``SKY130_PLL_REMOTE_*``
@@ -92,7 +95,12 @@ class NgspiceOutcome:
     """What a backend hands back: the raw material the judge reads.
 
     Deliberately *not* a verdict -- `runner.judge` turns this into
-    (passed, reason), identically for every backend.
+    (passed, reason), identically for every backend. When a point was split
+    across several shard decks (`cp` on the batch route), `shards` holds one
+    `NgspiceOutcome` per shard so the judge applies the ordinary completion
+    check to every shard individually rather than letting one shard's marker
+    mask another's failure; `timeout_s` carries a shard's own per-deck budget
+    when it differs from the whole-point budget.
     """
 
     corner_id: str
@@ -101,6 +109,8 @@ class NgspiceOutcome:
     log_path: Path
     spice_path: Path
     timed_out: bool = False
+    shards: tuple[NgspiceOutcome, ...] = ()
+    timeout_s: int | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -114,6 +124,11 @@ class ExecutionBackend(abc.ABC):
     #: What actually ran the units (`"local"`/`"batch"`).
     name: str = "local"
 
+    #: True when each unit is submitted as its own fleet job (`cp` sharding):
+    #: the CLI stages, judges, reduces and checkpoints each unit before
+    #: submitting the next one instead of staging the whole grid up front.
+    stages_per_unit: bool = False
+
     def stage(self, units: list[NgspiceUnit]) -> None:
         """Prepare the whole unit set before any of it is judged.
 
@@ -122,6 +137,18 @@ class ExecutionBackend(abc.ABC):
         fleet in one shot, because provisioning is per-campaign, not
         per-unit.
         """
+
+    def stage_unit(self, unit: NgspiceUnit) -> None:
+        """Stage one unit on demand (used when `stages_per_unit` is True)."""
+        self.stage([unit])
+
+    def job_for(self, corner_id: str) -> dict | None:
+        """Per-unit job provenance recorded alongside a checkpointed unit, or
+        `None` when the backend has none to persist per unit."""
+        return None
+
+    def restore_jobs(self, jobs: dict) -> None:
+        """Reload per-unit job provenance persisted in a resumed checkpoint."""
 
     @abc.abstractmethod
     def execute(self, unit: NgspiceUnit) -> NgspiceOutcome:
@@ -230,9 +257,18 @@ def batch_admits(manifest: dict) -> bool:
 
 
 def build(
-    name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print
+    name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
+    transients_per_shard: int | None = None, in_job_workers: int | None = None,
 ) -> ExecutionBackend:
-    """Construct the backend `name` names. Never touches the network."""
+    """Construct the backend `name` names. Never touches the network.
+
+    A `cp` manifest hands the backend the manifest's `supply_pattern`, which
+    the shards' control blocks are rebuilt through, sizes the worker pool it
+    asks for itself (`cp_klt.FLEET_PHYSICAL_CORES`), and takes the pool the
+    job's bound is stated from (`in_job_workers`, the measured
+    `cp_klt.MEASURED_IN_JOB_WORKERS` unless given). `--jobs` is the
+    worker-pool width (`max(1, int(jobs))`) for unsharded manifests, and
+    `batch_image_profile` selects the fleet profile."""
     if name == "local":
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
@@ -241,10 +277,26 @@ def build(
         from . import cpmeasure as cp_mod
         from . import measure as measure_mod
 
+        cp_spec = cp_mod.CpSpec.from_manifest(manifest)
+        extra: dict = {}
+        if cp_spec is not None:
+            # A `cp` point sizes its own request pool (one worker per shard,
+            # capped at the fleet instance's physical cores) in `_stage_cp_point`.
+            extra = dict(
+                supply_pattern=manifest.get("supply_pattern"),
+                transients_per_shard=(
+                    cp_klt.DEFAULT_TRANSIENTS_PER_SHARD if transients_per_shard is None
+                    else int(transients_per_shard)
+                ),
+                in_job_workers=(
+                    cp_klt.MEASURED_IN_JOB_WORKERS if in_job_workers is None
+                    else int(in_job_workers)
+                ),
+            )
         return cp_klt.CpBatchBackend(
             pdk=pdk,
             spiceinit=spiceinit,
-            cp_spec=cp_mod.CpSpec.from_manifest(manifest),
+            cp_spec=cp_spec,
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),
             ac_spec=ac_mod.AcSpec.from_manifest(manifest),
             # A bare deck promises no dump; the backend says so explicitly
@@ -257,6 +309,7 @@ def build(
             # is not stretched over `ceil(n / 2)` serial waves.
             max_workers=max(1, int(jobs)),
             image_profile=batch_image_profile(manifest),
+            **extra,
         )
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")
 
