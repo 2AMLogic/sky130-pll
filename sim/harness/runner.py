@@ -386,6 +386,20 @@ def judge(
     manifest's completion marker, and emitted no `Error:` line. Only the
     text a FAIL carries is read further (`_fail_reason`).
     """
+    if outcome.shards:
+        failures = []
+        for shard in outcome.shards:
+            shard_timeout = timeout_s if shard.timeout_s is None else shard.timeout_s
+            ok, why = judge(shard, completion_marker, shard_timeout)
+            if not ok:
+                failures.append(f"{shard.corner_id}: {why}")
+        if failures:
+            summary = "; ".join(failures[:3])
+            if len(failures) > 3:
+                summary += f" (+{len(failures) - 3} more shard(s))"
+            return False, summary
+        return True, "ok"
+
     if outcome.timed_out:
         return (
             False,
