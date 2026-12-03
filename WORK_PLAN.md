@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-02T23:10:56Z (snapshot; compare against live labels)_
+_Generated: 2026-12-03T00:42:19Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -41,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#755**: Remove dead leftovers in pushing.py and test_executor.py; dedupe fake_put and split-guard AST helpers
 
 ## PRs Awaiting Review
 
@@ -54,6 +54,7 @@ _None._
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote — closes #736 *(held: champion merge-risk hold)*
+- **#756**: refactor: share simulation test helpers and simplify pushing analysis — closes #755
 
 ## Proposed
 
@@ -98,10 +99,10 @@ _None._
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 14 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
+| Approved PRs awaiting merge | 2 |
 | Curated | 19 |
 | Architect / Hermit proposals | 4 |
 | Active epics | 0 |
