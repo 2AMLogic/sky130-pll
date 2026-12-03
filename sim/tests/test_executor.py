@@ -73,16 +73,6 @@ NETLIST = (
 )
 
 GOOD_LOG = "ngspice-46\nTotal analysis time (seconds) = 0.5\n"
-ERROR_LOG = "ngspice-46\nError: singular matrix\nTotal analysis time = 0.1\n"
-
-
-# --------------------------------------------------------------------------- #
-# A fake klayout_tools, faithful to the real push/run/pull contract
-# --------------------------------------------------------------------------- #
-
-
-
-# --------------------------------------------------------------------------- #
 
 
 class _Harness:

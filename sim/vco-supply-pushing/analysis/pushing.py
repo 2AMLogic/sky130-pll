@@ -44,7 +44,7 @@ _SIM_DIR = Path(__file__).resolve().parents[2]
 if str(_SIM_DIR) not in sys.path:
     sys.path.insert(0, str(_SIM_DIR))
 
-from analysis_common import AnalysisError, parse_hz, parse_swept_table  # noqa: E402
+from analysis_common import AnalysisError, parse_swept_table  # noqa: E402
 from harness.measure_spec import format_hz  # noqa: E402
 
 SECTION_MARKER = "- **Derived supply-pushing analysis**"
@@ -254,10 +254,6 @@ def render_section(derived: list[dict], record_id: str) -> str:
     return "\n".join(out) + "\n"
 
 
-def _record_id(path: Path) -> str:
-    return path.stem
-
-
 def _split_existing(text: str) -> tuple[str, str | None]:
     """Return `(body_before_section, existing_section_or_None)`."""
     idx = text.find(SECTION_MARKER)
@@ -280,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
     text = args.record.read_text()
     body, existing = _split_existing(text)
     try:
-        section = render_section(derive(parse_swept_table(body)), _record_id(args.record))
+        section = render_section(derive(parse_swept_table(body)), args.record.stem)
     except AnalysisError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
