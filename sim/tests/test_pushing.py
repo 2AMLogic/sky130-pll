@@ -29,8 +29,11 @@ from io import StringIO
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+for path in (REPO_ROOT, REPO_ROOT / "sim"):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import analysis_common  # noqa: E402
 
 from scripts.test_support import load_module  # noqa: E402
 
@@ -82,20 +85,20 @@ def swept_table(rows: list[tuple]) -> str:
 
 class ParseHzTests(unittest.TestCase):
     def test_parses_units(self):
-        self.assertAlmostEqual(pushing.parse_hz("318.1 MHz"), 318.1e6)
-        self.assertAlmostEqual(pushing.parse_hz("1.8 GHz"), 1.8e9)
-        self.assertAlmostEqual(pushing.parse_hz("500 kHz"), 500e3)
-        self.assertAlmostEqual(pushing.parse_hz("12 Hz"), 12.0)
+        self.assertAlmostEqual(analysis_common.parse_hz("318.1 MHz"), 318.1e6)
+        self.assertAlmostEqual(analysis_common.parse_hz("1.8 GHz"), 1.8e9)
+        self.assertAlmostEqual(analysis_common.parse_hz("500 kHz"), 500e3)
+        self.assertAlmostEqual(analysis_common.parse_hz("12 Hz"), 12.0)
 
     def test_dash_is_no_measurement(self):
-        self.assertIsNone(pushing.parse_hz("-"))
-        self.assertIsNone(pushing.parse_hz(""))
+        self.assertIsNone(analysis_common.parse_hz("-"))
+        self.assertIsNone(analysis_common.parse_hz(""))
 
     def test_rejects_garbage(self):
-        with self.assertRaises(pushing.AnalysisError):
-            pushing.parse_hz("not a frequency")
-        with self.assertRaises(pushing.AnalysisError):
-            pushing.parse_hz("12 Foo")
+        with self.assertRaises(analysis_common.AnalysisError):
+            analysis_common.parse_hz("not a frequency")
+        with self.assertRaises(analysis_common.AnalysisError):
+            analysis_common.parse_hz("12 Foo")
 
     def test_non_numeric_token_is_an_analysis_error(self):
         # `float()` raises a bare ValueError on these; a malformed cell is an
@@ -103,16 +106,16 @@ class ParseHzTests(unittest.TestCase):
         # catch AnalysisError (and nothing else) must see one.
         for text in ("abc MHz", "1.2.3 MHz", "3,1 MHz", ".. MHz"):
             with self.subTest(text=text):
-                with self.assertRaises(pushing.AnalysisError):
-                    pushing.parse_hz(text)
+                with self.assertRaises(analysis_common.AnalysisError):
+                    analysis_common.parse_hz(text)
 
     def test_non_positive_or_non_finite_value_is_an_analysis_error(self):
         # `float()` accepts every one of these; none is a frequency a record
         # can carry, and a zero would reach `1/f` downstream unchecked.
         for text in ("0 Hz", "-5 MHz", "nan MHz", "inf MHz", "-inf GHz"):
             with self.subTest(text=text):
-                with self.assertRaises(pushing.AnalysisError):
-                    pushing.parse_hz(text)
+                with self.assertRaises(analysis_common.AnalysisError):
+                    analysis_common.parse_hz(text)
 
 
 class FloorTests(unittest.TestCase):

@@ -197,14 +197,19 @@ def cp_execute(*, iup: float = 100e-6, drop=(), log: str = CP_LOG, rc: int = 0, 
 def fake_put(files, repo_root):
     """Stand-in for `klt artifact put`: hashes the files, stores nothing."""
     entries = []
+    empty = []
     for path, name in files:
         sha, size = evidence_store_mod.sha256_file_with_size(path)
+        if size == 0:
+            empty.append(name)
+            continue
         entries.append({
             "sha256": sha, "size": size, "kind": "evidence", "name": name,
             "producer": {"tool": "klt", "version": "t", "loom.repo": "o/r", "commit": None},
             "uri": f"artifact:evidence/o__r/{sha[:2]}/{sha}",
         })
-    return {"schema_version": 1, "entries": sorted(entries, key=lambda e: e["name"])}, []
+    entries.sort(key=lambda e: e["name"])
+    return {"schema_version": 1, "entries": entries}, sorted(empty)
 
 
 class _Harness:

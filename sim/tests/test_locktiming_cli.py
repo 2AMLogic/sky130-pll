@@ -23,6 +23,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 from harness import evidence_store as E  # noqa: E402
 from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
+from test_execution import fake_put  # noqa: E402
 from test_locktiming import manifest, waves  # noqa: E402
 
 NETLIST = "* f\nV1 VDD GND @VDD@\n.lib /x/sky130.lib.spice tt\n.end\n"
@@ -41,19 +42,6 @@ def wave_json(w, drop=(), nonuniform=False, truncate=False):
     if nonuniform:
         pts[2][0] = pts[1][0]
     return {"variables": [{"name": "time"}] + [{"name": f"v({n})"} for n in names], "points": pts}
-
-
-def fake_put(files, repo_root):
-    """Stands in for `klt artifact put`: a valid manifest, nothing stored."""
-    entries = []
-    for path, name in files:
-        sha, size = E.sha256_file_with_size(path)
-        if size:
-            entries.append({"name": name, "sha256": sha, "size": size, "kind": "evidence",
-                            "uri": f"artifact:evidence/{sha}",
-                            "producer": {"tool": "klt", "version": "t",
-                                         "loom.repo": "o/r", "commit": None}})
-    return {"schema_version": 1, "entries": entries}, []
 
 
 class FakeKlt:

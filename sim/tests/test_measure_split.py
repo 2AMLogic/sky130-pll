@@ -34,12 +34,16 @@ HARNESS_DIR = SIM_DIR / "harness"
 SIBLINGS = (measure_spec, measure_waveform)
 
 
+def _short(module) -> str:
+    return module.__name__.rsplit(".", 1)[-1]
+
+
 def _source_path(module) -> Path:
-    return HARNESS_DIR / f"{module.__name__.rsplit('.', 1)[-1]}.py"
+    return HARNESS_DIR / f"{_short(module)}.py"
 
 
-def _top_level_names(module) -> set:
-    """Public names `module` *defines* at top level (not what it imports)."""
+def _defined_names(module, *, include_private: bool = False) -> set:
+    """Names defined at module scope, optionally including private names."""
     names = set()
     for node in ast.parse(_source_path(module).read_text()).body:
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
@@ -48,7 +52,8 @@ def _top_level_names(module) -> set:
             names.update(t.id for t in node.targets if isinstance(t, ast.Name))
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             names.add(node.target.id)
-    return {n for n in names if not n.startswith("_")}
+    prefix = "__" if include_private else "_"
+    return {n for n in names if not n.startswith(prefix)}
 
 
 def _relative_imports(module) -> dict:
@@ -63,7 +68,7 @@ def _relative_imports(module) -> dict:
 class FacadeReexportTests(unittest.TestCase):
     def test_every_public_sibling_name_is_reexported_as_the_same_object(self):
         for mod in SIBLINGS:
-            public = _top_level_names(mod)
+            public = _defined_names(mod)
             self.assertTrue(public, f"{mod.__name__} defines no public names?")
             for name in sorted(public):
                 with self.subTest(module=mod.__name__, name=name):

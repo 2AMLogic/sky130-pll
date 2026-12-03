@@ -21,18 +21,17 @@ already-reduced results -- pulls in no reduction layer at all.
 
 from __future__ import annotations
 
-import ast
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
 SIM_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SIM_DIR))
+sys.path[:0] = [str(SIM_DIR), str(Path(__file__).resolve().parent)]
 
 from harness import report, report_ac, report_cp, report_measure  # noqa: E402
+from test_measure_split import _defined_names, _relative_imports, _short  # noqa: E402
 
-HARNESS_DIR = SIM_DIR / "harness"
 RENDERERS = (report_measure, report_ac, report_cp)
 
 #: The partition #656 names: every helper `report.py` rendered with before
@@ -77,41 +76,10 @@ CORE = (
 )
 
 
-def _short(module) -> str:
-    return module.__name__.rsplit(".", 1)[-1]
-
-
-def _source_path(module) -> Path:
-    return HARNESS_DIR / f"{_short(module)}.py"
-
-
-def _defined_names(module) -> set:
-    """Every top-level name `module` *defines* (not what it imports), private
-    names included -- the renderers' helpers are all `_`-prefixed."""
-    names = set()
-    for node in ast.parse(_source_path(module).read_text()).body:
-        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-            names.add(node.name)
-        elif isinstance(node, ast.Assign):
-            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            names.add(node.target.id)
-    return {n for n in names if not n.startswith("__")}
-
-
-def _relative_imports(module) -> dict:
-    """`{sibling module: {imported name, ...}}` for `from .x import y, z`."""
-    found = {}
-    for node in ast.parse(_source_path(module).read_text()).body:
-        if isinstance(node, ast.ImportFrom) and node.level == 1:
-            found[node.module] = {alias.name for alias in node.names}
-    return found
-
-
 class FacadeReexportTests(unittest.TestCase):
     def test_every_helper_a_renderer_defines_is_reexported_as_the_same_object(self):
         for mod in RENDERERS:
-            defined = _defined_names(mod)
+            defined = _defined_names(mod, include_private=True)
             self.assertTrue(defined, f"{mod.__name__} defines no names?")
             for name in sorted(defined):
                 with self.subTest(module=mod.__name__, name=name):
@@ -119,8 +87,8 @@ class FacadeReexportTests(unittest.TestCase):
                     self.assertIs(getattr(report, name), getattr(mod, name))
 
     def test_each_helper_the_split_names_lives_in_exactly_one_renderer(self):
+        defined = {_short(m): _defined_names(m, include_private=True) for m in RENDERERS}
         for short, helpers in SPLIT.items():
-            defined = {_short(m): _defined_names(m) for m in RENDERERS}
             for name in sorted(helpers):
                 with self.subTest(helper=name):
                     self.assertEqual({short}, {m for m, names in defined.items() if name in names})
