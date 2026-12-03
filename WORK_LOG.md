@@ -9,6 +9,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-03
+
+- **PR #737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote
+- **PR #756**: refactor: share simulation test helpers and simplify pushing analysis
+- **Issue #736** (closed): Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps
+- **Issue #755** (closed): Remove dead leftovers in pushing.py and test_executor.py; dedupe fake_put and split-guard AST helpers
+
 ### 2026-12-02
 
 - **PR #753**: test: split waveform and SPICE time tests by measurement layer
