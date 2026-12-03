@@ -1,12 +1,12 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-03T00:42:19Z (snapshot; compare against live labels)_
+_Generated: 2026-12-03T06:07:50Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote *(held: champion merge-risk hold)*
+_None._
 
 ## Very Important
 
@@ -35,13 +35,13 @@ _None._
 
 `loom:issue` issues an open linked PR already holds — native admission would refuse them (`OPEN_PR`); listed with the PR and its stage, not counted above.
 
-- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps — open PR #737 (held)
+_None._
 
 ## In Progress
 
 Issues currently being built (`loom:building`).
 
-- **#755**: Remove dead leftovers in pushing.py and test_executor.py; dedupe fake_put and split-guard AST helpers
+_None._
 
 ## PRs Awaiting Review
 
@@ -53,8 +53,7 @@ _None._
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-- **#737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote — closes #736 *(held: champion merge-risk hold)*
-- **#756**: refactor: share simulation test helpers and simplify pushing analysis — closes #755
+_None._
 
 ## Proposed
 
@@ -78,7 +77,6 @@ Issues carrying `loom:curated`.
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
 - **#636**: sim(jitter-floor): measure the null-control floor at the 20 ps grid so the current pll-lock-mc record can be restated *(curated)* *(held)*
-- **#736**: Retire remaining /repo:remote (repo-remote.sh) references; replace with runbook steps *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -95,15 +93,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 0 |
 | Held, no other bucket | 14 |
 | PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 2 |
-| Curated | 19 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 18 |
 | Architect / Hermit proposals | 4 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
