@@ -82,9 +82,12 @@ would otherwise have to discover for themselves:
   gets every shipped routing lever this generator can request (second
   plane, interior channels, per-net supply/fanout planes — issue #548, see
   the routing-lever measurement below) and still leaves most nets undrawn:
-  the residual is the router's order-dependent plane/track assignment
-  problem (klayout-tools#1962), not an unrequested capability. Each
-  record's routing spot-check carries the per-leg evidence.
+  the residual is not an unrequested capability. The router's
+  plane/track assignment problem (klayout-tools#1962) has since closed
+  upstream and was measured on this design (see the layer-suggestion
+  trial below): it does not close the residual, which is placement-
+  structural. Each record's routing spot-check carries the per-leg
+  evidence.
 - **DRC-clean (issue #17, 2026-09-05).** Through issue #46's `klt` pin, every
   violation was one instance of a single documented `klt gen` limitation (see
   "Friction") — one `li1.space.1` per minimum-gate-length device, 52 of them.
@@ -178,8 +181,8 @@ own internal rows/columns). That gap was filed upstream, generically, as
 and is **closed**: `mos_array` now reserves `interior_channel_um` gap bands
 (reported as `navigable_regions`, which `gen-compose` subtracts from the
 block's obstacle bbox), and issue #548's measurement (below) exercises it on
-this design. With every shipped lever enabled, what still blocks a routed
-stream is the router's order-dependent plane/track *assignment* problem —
+this design. With every shipped lever enabled, what blocked a routed
+stream was the router's order-dependent plane/track *assignment* problem —
 [klayout-tools#1962](https://github.com/2AMLogic/klayout-tools/issues/1962):
 legs are still declined one at a time as "crosses already-routed net" with no
 way to ask up front which set of assignments is mutually consistent — plus
@@ -438,6 +441,12 @@ The unrouted *shipped* stream is unchanged by all of it — the interior
 channel is applied to the routed spot-check build only, and the shipped
 build's DRC stays clean (asserted by the record).
 
+Two capabilities the `#46` pin bump makes available are deliberately **not yet adopted**,
+because adopting either changes drawn geometry and needs its own evidence:
+`klt gen cap_array` (#1117) in place of this flow's `klt draw` MiM plates, and
+block `orientation` (#1166), which the divider's single row does not need
+today.
+
 ### Layer-suggestion search trial (klayout-tools#1962's fix) — measured, adopts nothing
 
 [klayout-tools#1962](https://github.com/2AMLogic/klayout-tools/issues/1962)
@@ -446,7 +455,7 @@ closed upstream on 2026-12-05 (PR #7943, merge commit `7550d12766b9`):
 deterministic search over `connectivity[].layer_role` for the nets a caller
 leaves unpinned, each candidate checked by an ordinary compose pass. No PyPI
 release contains it as of that date — the newest, `v0.10.0` (published
-2026-12-05T04:29Z), sits 391 commits behind the fix (`gh api
+2026-12-05T04:30Z), sits 391 commits behind the fix (`gh api
 .../compare/v0.10.0...7550d127` → `status: ahead`) — so the pinned `0.8.0`
 cannot request it, and a commit pin would be the only way to. It was
 therefore measured in a throwaway venv at the fix commit (`klt
@@ -491,12 +500,16 @@ incomplete case the drawn geometry is the no-suggestion run's.
 An independent sweep through ordinary compose, pinning one net at a time to
 `metal3`, `metal4` and `metal5`, agrees. No single re-plane gains a fully
 routed net in `clk_buf` (9 moves), `loop_filter` (6) or `vco_ring5` (51). In
-`pfd_cp` (93 moves) 83 are flat, 4 lose a net and 4 gain one or two; the two
-best compose — `DNN` and `UPN` on `metal3` route 8 of the block's 35 nets in
-full, against 5 — which matches what the search's own closest trial closed
-above (`NB`, `REF`). That is the ceiling this avenue measures on this
-design: three more nets design-wide, out of 48 not fully routed, and no
-change to the LVS verdict.
+`pfd_cp` (31 searchable nets x 3 planes = 93 moves) the notes kept from the
+throwaway sweep classify 91: 83 flat, 4 that lose a net and 4 that gain one
+or two. The other 2 moves were not classified in those notes, and the sweep
+output was not committed, so this write-up does not assign them. Re-pinning
+`DNN` and `UPN` together on `metal3` is the best composition found: it routes
+8 of the block's 35 nets in full, against 5, a gain of three. That is a
+different set from the search's own closest trial above, which closed two
+more nets (`NB`, `REF`) in one candidate. The larger single-composition
+gain, three more nets design-wide out of 48 not fully routed, is the ceiling
+this avenue measures on this design, with no change to the LVS verdict.
 
 **Why the residual is not an assignment problem.** The declined legs are
 dominated by the supplies: `pfd_cp` names `VDD` (95) or `GND` (73) as the
@@ -548,12 +561,6 @@ what this trial isolates — a reference that resolves the standard cells and
 reads their sizes, device combination and named tap nets on the layout side,
 top-level connectivity, and a placement whose connected pins do not sit
 under each other's supply routes — none of it a plane assignment.
-
-Two capabilities the bump makes available are deliberately **not yet adopted**,
-because adopting either changes drawn geometry and needs its own evidence:
-`klt gen cap_array` (#1117) in place of this flow's `klt draw` MiM plates, and
-block `orientation` (#1166), which the divider's single row does not need
-today.
 
 ## Directory layout
 
