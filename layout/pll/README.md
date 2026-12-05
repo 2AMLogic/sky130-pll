@@ -130,7 +130,7 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | ~~`gen-compose`'s route-vs-route collision check misses two same-block self-nets: both compose `routed: true` with no warning, and extraction reads them back as one node~~ **Fixed upstream** (klayout-tools PR #1216, merged as `dd41d23f`) | [klayout-tools#1197](https://github.com/2AMLogic/klayout-tools/issues/1197) (closed) | Issue #17's DRC-motivated pin bump (`klayout-tools==0.4.0`) turned out to be a strict descendant of this fix too — a re-run of this design's routing spot-check confirmed 0 shorted nodes, down from 3. The current pin (`klayout-tools==0.6.0`, #157) is a descendant of `0.4.0` in turn, and the current record's spot-check still reads 0 shorted nodes. Still ships the unrouted stream regardless (most legs remain undrawn — see the routing-channel gap below), and the routed build stays as a spot-check under `route-spot-check/` |
 | ~~`mos_array` emits one opaque hierarchical cell with no internal routing channel reserved between rows/columns, and `gen-compose` treats every placed block as a solid obstacle with no notion of navigable space inside it — so a pin on any unit device not on the array's outermost reachable row/column is structurally unroutable, for any net, regardless of placement spacing~~ **Fixed upstream** (`mos_array` `interior_channel_um` + `navigable_regions`, and `gen-compose` subtracting those regions from the block's obstacle bbox) | [klayout-tools#1531](https://github.com/2AMLogic/klayout-tools/issues/1531) (closed) | The routed spot-check build now requests `interior_channel_um = 1.0` on every multi-unit matched array (routed build only — the shipped stream's geometry is unchanged); issue #548 measured the full lever ladder, see the routing-lever measurement section below and the newest record's own table. The row-channel split below stays (it is free, already shipped, and buys *placement* space the channel does not) |
 | ~~No per-net track/layer allocation between nets: one routing plane per request, so crossing nets on that plane are an unresolvable short~~ **Fixed upstream** (per-net track allocation inside a plane, and per-net `connectivity[].layer_role` / `legs[].layer_role` planes) | [klayout-tools#1467](https://github.com/2AMLogic/klayout-tools/issues/1467) (closed), [klayout-tools#1655](https://github.com/2AMLogic/klayout-tools/issues/1655) (closed) | The routed spot-check build puts the supplies on their own plane (ordered ahead of every signal net) and the highest-fanout signal nets on the next one up, both derived from the plan (issue #548) |
-| A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — **not in the pinned `klayout-tools==0.8.0`**: the newest release, `v0.9.2`, predates that merge, so the gap is still live for this flow; the family's open descendant is [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325)) | Not worked around: the second-plane lever stays on (it measurably helps), the newest record tabulates the shorted-node count and routed-build DRC per lever step, and the final configuration measures 0 shorted nodes — the supply plane removes the specific collision. Any stream cited downstream must keep that 0 |
+| A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — **not in the pinned `klayout-tools==0.8.0`**: `v0.10.0` (2026-12-05) is the first release past that merge (`gh api .../compare/v0.10.0...ca09759e` → `status: behind`), so the gap stays live for this flow until the pin moves (issue #645); the family's open descendant is [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325)) | Not worked around: the second-plane lever stays on (it measurably helps), the newest record tabulates the shorted-node count and routed-build DRC per lever step, and the final configuration measures 0 shorted nodes — the supply plane removes the specific collision. Any stream cited downstream must keep that 0 |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
 `main`** and reached this repo only through the PyPI pin
@@ -190,6 +190,12 @@ connectivity in this flow's composition. Distinct from the long-closed
 #1057/#1197 (route-vs-route shorting) and #1467 (inter-net track/layer
 allocation, also closed) — those were contention *between* nets; the
 residual is that no combination-level assignment exists over them.
+
+#1962 has since closed upstream (2026-12-05, PR #7943, merge commit
+`7550d127`) and was measured on this design the same day — see the
+layer-suggestion trial below. It is not what closes the residual: the search
+returns no assignment for any block, and the two blocks it can search
+exhaustively come back a tool-verified `conflict`.
 
 Issue #18 also tried a genuine floorplan change here, and it **did not
 work** — recorded because the reasoning behind it is plausible enough to be
@@ -317,8 +323,10 @@ DRC stays clean, and the device-set cross-check is unaffected. It is a real,
 verified negative result on the one lever this flow's own floorplan requests
 can pull directly against #1531, worth having on record precisely so the
 same idea is not re-spent. Closing this issue's LVS acceptance criterion
-still needs the router's assignment gap (#1962) closed upstream — not a
-floorplan-request change on this side.
+needed, at that point, the router's assignment gap (#1962) to close upstream
+rather than another floorplan-request change on this side; #1962 has since
+closed and the layer-suggestion trial below measures its fix here — it does
+not close the criterion either.
 `layout/tests/test_pll_layout_plan.py`'s
 `test_row_channel_groups_reconstruct_their_parent_near_square_grid` asserts
 the parity guard and the split shape, so a future change cannot silently
@@ -350,10 +358,11 @@ exactly on this host before any lever):
   at the cost of 4 routed-build `met3.space.1` violations from the
   per-net planes' via ladders — the ladder-footprint gap the #1962
   discussion records as rejections, surfacing here as drawn violations;
-- `klt lvs` still reports `mismatch` (1489), so issue #18 stays parked on
+- `klt lvs` still reports `mismatch` (1489), so issue #18 was parked on
   klayout-tools#1962 with this narrower, measured residual: with every
-  shipped lever enabled, what remains is the combination-level
-  plane/track assignment problem itself.
+  shipped lever enabled, what remained was the combination-level
+  plane/track assignment problem itself. That gap has since closed upstream;
+  the layer-suggestion trial below measures its fix on this design.
 
 #### Exclusive supply plane trial (issue #575) — rejected, not adopted
 
@@ -428,6 +437,117 @@ exclusive-plane variants remain possible but are not pursued here.
 The unrouted *shipped* stream is unchanged by all of it — the interior
 channel is applied to the routed spot-check build only, and the shipped
 build's DRC stays clean (asserted by the record).
+
+### Layer-suggestion search trial (klayout-tools#1962's fix) — measured, adopts nothing
+
+[klayout-tools#1962](https://github.com/2AMLogic/klayout-tools/issues/1962)
+closed upstream on 2026-12-05 (PR #7943, merge commit `7550d12766b9`):
+`klt gen-compose` gained an opt-in `routing.suggest_layers` mode, a bounded
+deterministic search over `connectivity[].layer_role` for the nets a caller
+leaves unpinned, each candidate checked by an ordinary compose pass. No PyPI
+release contains it as of that date — the newest, `v0.10.0` (published
+2026-12-05T04:29Z), sits 391 commits behind the fix (`gh api
+.../compare/v0.10.0...7550d127` → `status: ahead`) — so the pinned `0.8.0`
+cannot request it, and a commit pin would be the only way to. It was
+therefore measured in a throwaway venv at the fix commit (`klt
+0.10.1.dev391+g7550d12766b9`, KLayout `0.30.13` — the engine that build names
+as tested-against, where the pin carries `0.30.12`), on this design's own
+per-block compose requests, touching neither the pin nor `pll_layout.py`.
+Nothing here is a record: the flow was not re-run at a pin it does not have.
+
+The same request as the newest record (every lever on, no suggestion) at the
+two pins:
+
+| | `klayout-tools==0.8.0` (`20261121-015858-147252b9`) | fix commit `7550d127` |
+| --- | --- | --- |
+| Legs drawn | 111 / 365 | 116 / 374 |
+| Nets full / partial / none | 14 / 12 / 39 | 17 / 15 / 33 |
+| Shorted nodes | 0 | 0 |
+| Routed-build DRC | 4 (`met3.space.1`) | 0 |
+| `klt lvs` | `mismatch`, 1489 | `mismatch`, 1444 |
+
+The search on top of that — one `klt gen-compose` per block with
+`routing.suggest_layers` set. "Pins kept" is this flow's own request, the
+supplies and four fanout nets pinned by their levers; "no pins" strips every
+`layer_role`, so the search covers those nets too:
+
+| Block | Declared nets | Searchable nets (pins kept / no pins) | Candidate space (pins kept / no pins) | Budgets tried | Result (pins kept / no pins) | Nets the closest trial closed |
+| --- | --- | --- | --- | --- | --- | --- |
+| `clk_buf` | 5 | 3 / 5 | 216 / 7,776 | 32, 300 / 8,000 | `budget_exhausted`, `conflict` / `conflict` | none |
+| `loop_filter` | 4 | 2 / 4 | 36 / 1,296 | 32, 40 / 1,300 | `budget_exhausted`, `conflict` / `conflict` | none |
+| `vco_ring5` | 21 | 17 / 21 | 1.7e13 / 2.2e16 | 32, 400 / 400 | `budget_exhausted` / `budget_exhausted` | none / `SN4` |
+| `pfd_cp` | 35 | 31 | 1.3e24 | 32 | `budget_exhausted` | `NB`, `REF` |
+
+`conflict` is the tool's own verified verdict that every candidate was
+evaluated and none routed every net: the 300- and 8,000-budget `clk_buf`
+runs evaluated all 216 and all 7,776 candidates, the `loop_filter` runs all
+36 and all 1,296. So no plane assignment at all closes those two blocks —
+with this flow's pins kept, and again with nothing pinned. The larger two
+blocks are unchanged at the default budget, where `assignments` comes back
+empty and the saved layout is the original request's; a budget of 32 costs
+about 250 s on `pfd_cp` (roughly 8 s per compose evaluation). In every
+incomplete case the drawn geometry is the no-suggestion run's.
+
+An independent sweep through ordinary compose, pinning one net at a time to
+`metal3`, `metal4` and `metal5`, agrees. No single re-plane gains a fully
+routed net in `clk_buf` (9 moves), `loop_filter` (6) or `vco_ring5` (51). In
+`pfd_cp` (93 moves) 83 are flat, 4 lose a net and 4 gain one or two; the two
+best compose — `DNN` and `UPN` on `metal3` route 8 of the block's 35 nets in
+full, against 5 — which matches what the search's own closest trial closed
+above (`NB`, `REF`). That is the ceiling this avenue measures on this
+design: three more nets design-wide, out of 48 not fully routed, and no
+change to the LVS verdict.
+
+**Why the residual is not an assignment problem.** The declined legs are
+dominated by the supplies: `pfd_cp` names `VDD` (95) or `GND` (73) as the
+blocking net on 168 of 197 declined legs, `vco_ring5` on 37 of 52. The
+smallest exhaustive case shows the shape. In `clk_buf`, `N1` has six legs;
+the five it loses all end at one of two drain pads, each 0.67 um from a
+source pad whose supply route sets out across it (`via-drop landing pad
+(0.42um square at (11.56, 1) on layer (69, 20)) overlaps already-routed net
+'VDD' on that plane`), so the pin's landing pad sits under a supply on the
+fallback plane — and with every net free the search still returns
+`conflict`, so no plane choice separates them. In `loop_filter` the lost
+legs name causes of the same kind: a drawn MiM top plate (`capm`) the met1
+backbone cannot reach, and a path through another capacitor's interior.
+Both are properties of this flow's placement and cap drawing — devices
+shelf-packed in `(flavor, W, L)` order with no regard to connectivity,
+plates drawn with no via stack — not of which plane a net is given.
+
+**What the comparison itself still lacks.** The same run shows the LVS
+request could not come back clean against any layout. Its reference carries
+the 42 standard-cell instance calls but none of the library's definitions,
+so `klt lvs` reports 42 `reference.unresolved_subckt_call` — a category that
+forces `mismatch` by itself. Appending the PDK's own `sky130_fd_sc_hd.spice`
+and naming its two `sky130_fd_pr__special_*` device wrappers in
+`reference.device_map` (as the PDK defines them: one regular device each)
+clears that category at the fix commit and brings the reference to 749
+devices, equal to the layout's. None match: the flattened top-level compare
+fails as a whole while the analog blocks are unrouted, and independently the
+library's sizes are misread — it writes them in standard SI (`w=420000u`),
+which `klt lvs` reads as 420000 um, so a one-device compare with that
+spelling mismatches where `w=0.42u` matches (filed as
+[klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069);
+the wrapper names are
+[klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070)).
+One further category at the fix commit is absent at the pinned `0.8.0`:
+`device.unmerged_fingers` (19) asks for `options.combine_devices: true`. And
+`device.body_unverified` reports 372 NMOS and 44 PMOS bodies resolved against
+deck-synthesized nets, because no tap geometry carries a named net — the
+absence #156 records for the supply read.
+
+**Disposition: nothing adopted.** No pin bump: the fix is unreleased, the
+grader pin is #645's to move, and the request unchanged gains three nets and
+a clean routed-build DRC but no LVS movement. No `suggest-layers` lever in
+`pll_layout.py`: on this design it returns no assignment to replay (the
+search gives a caller nothing for a partial result —
+[klayout-tools#9071](https://github.com/2AMLogic/klayout-tools/issues/9071)).
+No typed-in planes for `DNN` and `UPN`: they are specific to this exact
+placement and do not change the verdict. Closing #18's LVS criterion needs
+what this trial isolates — a reference that resolves the standard cells and
+reads their sizes, device combination and named tap nets on the layout side,
+top-level connectivity, and a placement whose connected pins do not sit
+under each other's supply routes — none of it a plane assignment.
 
 Two capabilities the bump makes available are deliberately **not yet adopted**,
 because adopting either changes drawn geometry and needs its own evidence:
