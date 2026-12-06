@@ -9,6 +9,10 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-05
+
+- **PR #759**: docs(layout): measure the gen-compose layer-suggestion search on the PLL blocks
+
 ### 2026-12-03
 
 - **PR #737**: chore: refresh vendored Repo Skills to v0.27.3, retiring /repo:remote
