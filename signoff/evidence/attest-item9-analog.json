@@ -17,7 +17,7 @@
         "role": "testbench",
         "path": "sim/clk-output/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:d69f87ed8d7266f2bd67449f8d93f211491cc715e9e1c1819e71419a3398117d"
+        "content_hash": "sha256:e17df271cd1f69b6cf582f56356e92b904dc53d7ce601645fd4c7ae660281852"
       },
       {
         "check": "present",

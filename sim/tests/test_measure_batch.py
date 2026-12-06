@@ -192,6 +192,12 @@ DR008_CAMPAIGNS = {
     "pll-lock-1mhz": 1,
     "pll-lock-25mhz": 1,
 }
+#: The per-job overhead `klt` adds to a deck-list request's stated bound
+#: (`environment.remote.job_ceiling`: `job_bound_s` = `per_unit_timeout_s` x
+#: units + `overhead_s`), 120 s in the report of the #761 proof run (klt
+#: 0.10.1). A request whose bound exceeds its profile's ceiling is submitted
+#: with a warning and killed whole at the ceiling if it ever runs that long.
+KLT_JOB_OVERHEAD_S = 120
 
 
 def nominal_point(man: dict):
@@ -234,11 +240,29 @@ class BufferedClkCampaignTests(unittest.TestCase):
                 )
                 self.assertEqual(len(deck["outputs"]), n_dumps)
                 self.assertEqual(deck["timeout_s"], spec.timeout_s)
-                self.assertNotIn("image_profile", req["batch"])
+                self.assertEqual(req["batch"].get("image_profile"), man.get("batch_image_profile"))
                 self.assertNotIn(LOCAL_PDK, decks[point.corner_id])
                 self.assertIn("$PDK_ROOT", decks[point.corner_id])
                 for out in deck["outputs"]:
                     self.assertTrue((root / out).is_file(), out)
+
+    def test_a_nominal_point_request_fits_its_profile_ceiling_but_the_full_window_lock_point(self):
+        for name in DR008_CAMPAIGNS:
+            man = manifest(name)
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            profile = executor_mod.batch_image_profile(man) or "sim"
+            ceiling = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[profile]
+            bound = spec.timeout_s + KLT_JOB_OVERHEAD_S
+            with self.subTest(campaign=name):
+                if name == "pll-lock":
+                    # #629: the 100 us window's deck outlasts every ceiling
+                    # this repo can name, so the point waits on a longer profile.
+                    self.assertIsNone(man.get("batch_image_profile"))
+                    self.assertGreater(
+                        bound, max(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S.values())
+                    )
+                else:
+                    self.assertLessEqual(bound, ceiling)
 
     def test_a_returned_loaded_pin_dump_reduces_to_duty_levels_and_edges(self):
         man = manifest("clk-output")
