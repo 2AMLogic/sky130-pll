@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """PDK-free tests for the `klt sim` decks[] batch route of the transient `measure`
-campaigns (`sim/pll-lock`, `sim/loop-ripple`; issue #365).
+campaigns (`sim/pll-lock`, `sim/loop-ripple`; issue #365) and of DR-008's
+buffered-CLK campaigns (`sim/clk-output`, `sim/vco-buffered`, the loaded
+`pll-lock` runs; issue #761).
 
 The route is `harness/cp_klt.py`'s; these tests pin that a `measure` manifest is
 accepted, submits its patched deck with the `<corner_id>-pointNNN.raw` dumps as
@@ -23,9 +25,12 @@ sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
 from harness import cp_klt as K  # noqa: E402
+from harness import corners as corners_mod  # noqa: E402
 from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
-from test_cp_klt import ENV, PDK, FakeKlt, netlist  # noqa: E402
+from harness import runner as runner_mod  # noqa: E402
+from test_cp_klt import ENV, PDK, TB, FakeKlt, netlist  # noqa: E402
+from test_measure import square_wave  # noqa: E402
 
 # The smoke manifest (sim/pll-lock-smoke, the one-deck fleet smoke of the
 # route, issue #365) takes the same route as the campaigns it smoke-tests.
@@ -161,6 +166,116 @@ class SelectionTests(unittest.TestCase):
         be = executor_mod.build("batch", pdk=PDK, spiceinit=Path("x"), jobs=8,
                                 manifest=manifest("loop-ripple"))
         self.assertIsInstance(be, K.CpBatchBackend)
+
+
+class BufferedClkFakeKlt(MeasureFakeKlt):
+    """MeasureFakeKlt handing back one caller-supplied `wrdata` dump for every
+    waveform a deck declares, so the unchanged reducer can be run over what
+    "came back" from the fleet."""
+
+    def __init__(self, spec, dump: str):
+        super().__init__(spec)
+        self.dump = dump
+
+    def _dump(self, name):
+        return self.dump
+
+
+#: DR-008's buffered-CLK campaigns, each with the number of waveform dumps one
+#: PVT point of it declares (`measure.waveform_names`): the buffered-`CLK` pin
+#: measurement, the buffered half of the paired VCO sweep (six VCTRL values)
+#: and the three closed-loop runs that carry the load on `CLK`.
+DR008_CAMPAIGNS = {
+    "clk-output": 1,
+    "vco-buffered": 6,
+    "pll-lock": 1,
+    "pll-lock-1mhz": 1,
+    "pll-lock-25mhz": 1,
+}
+
+
+def nominal_point(man: dict):
+    """The manifest's tt / 27 degC / nominal-supply point, as `--corners tt
+    --temps 27 --supply-tol 0` selects it."""
+    return corners_mod.build_matrix(
+        man, PDK.process_corners,
+        corners_override=["tt"], temps_override=[27.0], supply_tol_override=0,
+    )[0]
+
+
+class BufferedClkCampaignTests(unittest.TestCase):
+    """DR-008's buffered-CLK campaigns travel the `measure` route (issue
+    #761): the request generator ships a PVT point as one deck whose declared
+    outputs are that manifest's dumps, and a returned loaded-pin dump reduces
+    -- through the unchanged `measure` reducer -- to the duty, settled
+    V_OH/V_OL and 10-90 % edge figures the pin campaign exists for."""
+
+    def test_each_dr008_point_ships_as_one_deck_with_its_manifests_dumps(self):
+        for name, n_dumps in DR008_CAMPAIGNS.items():
+            man = manifest(name)
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            point = nominal_point(man)
+            with self.subTest(campaign=name), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec)
+                be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=1,
+                                        manifest=man, log=lambda *_: None)
+                be.klt, be.runner, be._environ = "klt", klt, {
+                    "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
+                (root / "si").write_text("set ngbehavior=hsa\n")
+                be.stage([runner_mod.prepare_point(man, TB, point, root)])
+                (req, decks), = klt.requests
+                self.assertEqual(executor_mod.resolve_name("batch", man, ENV), "batch")
+                (deck,) = req["decks"]
+                self.assertEqual(deck["id"], point.corner_id)
+                self.assertEqual(
+                    deck["outputs"],
+                    measure_mod.waveform_names(spec, f"{point.corner_id}-"),
+                )
+                self.assertEqual(len(deck["outputs"]), n_dumps)
+                self.assertEqual(deck["timeout_s"], spec.timeout_s)
+                self.assertNotIn("image_profile", req["batch"])
+                self.assertNotIn(LOCAL_PDK, decks[point.corner_id])
+                self.assertIn("$PDK_ROOT", decks[point.corner_id])
+                for out in deck["outputs"]:
+                    self.assertTrue((root / out).is_file(), out)
+
+    def test_a_returned_loaded_pin_dump_reduces_to_duty_levels_and_edges(self):
+        man = manifest("clk-output")
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        point = nominal_point(man)
+        edge_s = 150e-12
+        times, values = square_wave(
+            freq_hz=250e6, duration_s=200e-9, step_s=10e-12, edge_s=edge_s,
+        )
+        dump = "".join(f"{t:.9e} {v:.9e}\n" for t, v in zip(times, values))
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = BufferedClkFakeKlt(spec, dump)
+            be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=1,
+                                    manifest=man, log=lambda *_: None)
+            be.klt, be.runner, be._environ = "klt", klt, {
+                "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
+            (root / "si").write_text("set ngbehavior=hsa\n")
+            be.stage([runner_mod.prepare_point(man, TB, point, root)])
+            result = runner_mod.run_point(
+                PDK, root / "si", man, TB, point, root, execute=be.execute,
+            )
+        self.assertTrue(result.passed, result.reason)
+        (m,) = result.measurements
+        self.assertAlmostEqual(m.freq_hz, 250e6, places=0)
+        self.assertAlmostEqual(m.duty_cycle, 0.5, places=6)
+        self.assertAlmostEqual(m.rise_time_s, 0.8 * edge_s, places=15)
+        self.assertAlmostEqual(m.fall_time_s, 0.8 * edge_s, places=15)
+        self.assertEqual((m.n_rise_edges, m.n_fall_edges), (35, 35))
+        self.assertAlmostEqual(m.v_oh, 1.8, places=6)
+        self.assertAlmostEqual(m.v_ol, 0.0, places=6)
+        self.assertIn("duty 50.0%", result.reason)
+        self.assertIn("10-90% transition time: rise 120 ps", result.reason)
+        self.assertIn("V_OH 1.8 V (meets", result.reason)
+        self.assertIn("V_OL 0", result.reason)
+        self.assertNotIn("MISSES", result.reason)
+        self.assertEqual(be.provenance()["job"]["job_id"], "job-1")
 
 
 class CeilingTests(unittest.TestCase):
