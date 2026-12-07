@@ -222,7 +222,7 @@ re-rendered tier report.
 ## Item 3 (met, both partitions), and what it does and does not say
 
 Item 3 cites
-`layout/pll/reports/20260924-041509-c53e7c4/drc.json` — the DRC envelope of
+`layout/pll/reports/20261020-164647-ba142d6/drc.json` — the DRC envelope of
 the record `layout/pll/reports/LATEST` currently names — with its input
 pinned, in the manifest's item-3 `content_hash`, to the SHA-256 of the
 `pll_top.gds` committed in that same record directory. This README does not
@@ -282,11 +282,11 @@ the expected direction of travel, not a regression to be argued away.
 This same record already carries evidence for exactly one of those 35 rules,
 and it complicates the forecast rather than simply confirming it. The
 record's own routed spot-check
-(`layout/pll/reports/20260924-041509-c53e7c4/route-spot-check/drc.json`)
+(`layout/pll/reports/20261020-164647-ba142d6/route-spot-check/drc.json`)
 reports `status: "clean"`, zero violations — but not because a full route
 passed `met1.space.1` clean. Per that same record's `record.md` ("Routing
 spot-check"), the router's spacing-aware collision check (new at `klt`
-0.6.0) declined 51 of the 923 undrawn two-pin legs specifically because
+0.6.0) declined 51 of the 929 undrawn two-pin legs specifically because
 drawing them would violate `met1.space.1`, which is exactly why the rule no
 longer appears in the spot-check's violation list. The zero reflects legs
 the router refused to draw, not legs it drew and that passed, so it does not
