@@ -40,24 +40,46 @@ group whose every corner failed at job level (`batch_*` diagnostics, a version
 refusal, a missing report) aborts the campaign with the exact diagnostic so no
 record full of non-evidence is minted. A single corner whose ngspice run
 errored or timed out is an INCONCLUSIVE probe, never an electrical FAIL.
+
+Portable cache (issue #765)
+---------------------------
+
+`klt sim` writes a submit receipt (`out/batch-receipt.json`) into a group
+directory right after its job launches and before it polls, bound to the
+request and the deck that were submitted. A directory that carries that
+receipt but no usable report is therefore not a cold miss: the backend
+re-collects the job with `klt sim --attach <job_id>`, which uploads and
+launches nothing. `write_handoff` packs exactly the receipt-bearing groups
+(request, netlist, receipt) so that another host's `--klt-cache` can do the
+same. The receipt is trusted only for the original saved inputs whose
+digests it records. For older caches, the saved deck may differ from the
+rebuilt deck in xschem path comments. After an attach
+attempt only a client-confirmed missing job falls through to a fresh
+submission. Every other attach failure is surfaced with the receipt intact:
+an interrupted or timed-out job may still be running on the fleet, and
+submitting it again would pay for it twice.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import subprocess
+import tarfile
 import threading
 import time
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 
+from . import checkpoint as checkpoint_mod
 from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
 from .klt_submit import preflight_batch, resolve_klt, submit_with_capacity_retry
-from .klt_waveform import read_klt_waveform
+from .klt_waveform import WaveformRowError, read_klt_waveform
 
 #: Executor name accepted by `run_fmax.py --executor`.
 BATCH_EXECUTOR = "batch"
@@ -104,6 +126,7 @@ REQUEST_NAME = "request.json"
 #: needed because the directory pairs the fingerprint with the request it
 #: was computed from.
 FINGERPRINT_LEN = 12
+_XSCHEM_PATH_COMMENT = re.compile(r"^\*\*[ \t]+(?:sch|sym)_path:[ \t]+\S.*$", re.M)
 
 
 def group_fingerprint(body: str, request_text: str) -> str:
@@ -117,6 +140,133 @@ def group_fingerprint(body: str, request_text: str) -> str:
         (report_mod.sha256_bytes(body.encode())
          + report_mod.sha256_bytes(request_text.encode())).encode()
     )
+
+
+#: `klt sim`'s submit receipt, written into the `-o` directory right after a
+#: launch succeeds and before the first poll, so it survives a client that
+#: dies while polling. It names the fleet job and binds it to the request
+#: and the deck that were submitted (issue #765).
+RECEIPT_NAME = "batch-receipt.json"
+#: A job id is one command-line token (`--attach <job_id>`).
+_JOB_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+#: `batch` request fields klt leaves out of a receipt's `request_sha256`
+#: because they never change what the job computes.
+_SUBMISSION_ONLY_BATCH_FIELDS = ("capacity_wait_s", "max_concurrent_jobs")
+#: Top-level `error.code` of `klt sim --attach` for a job id with no
+#: `job.json` in the bucket: never submitted, wrong bucket/profile/region, or
+#: expired. klt 0.10.0 reserved the code for that plain "not found" answer;
+#: older clients answered a credentials or throttling failure the same way,
+#: so on them it proves nothing (klt 0.10.0 changelog, its issue #5613).
+ATTACH_JOB_GONE_CODE = "batch_unknown_job"
+ATTACH_TRUSTED_KLT = (0, 10, 0)
+#: What the handoff archive carries per receipt-bearing group directory,
+#: relative to it: the inputs a re-attach validates, and the receipt that
+#: names the job. Reports and simulator outputs are re-collected, not carried.
+HANDOFF_MEMBERS = (REQUEST_NAME, NET_NAME, "out/" + RECEIPT_NAME)
+_UNPROBED = object()
+
+
+def receipt_request_sha256(request: dict) -> str:
+    """The digest `klt sim` records as a submit receipt's `request_sha256`:
+    canonical JSON (sorted keys, compact separators) of the request without
+    the submission-only `batch` fields."""
+    batch = request.get("batch")
+    if batch == {}:
+        request = {k: v for k, v in request.items() if k != "batch"}
+    elif isinstance(batch, dict) and any(k in batch for k in _SUBMISSION_ONLY_BATCH_FIELDS):
+        kept = {k: v for k, v in batch.items() if k not in _SUBMISSION_ONLY_BATCH_FIELDS}
+        request = ({**request, "batch": kept} if kept
+                   else {k: v for k, v in request.items() if k != "batch"})
+    return report_mod.sha256_bytes(
+        json.dumps(request, sort_keys=True, separators=(",", ":")).encode())
+
+
+def klt_version_tuple(text: str) -> tuple | None:
+    """The `x.y.z` in `klt --version`'s output, else None. A dev build's
+    suffix is ignored (`0.10.1.dev779+g2a47560fb31d` is 0.10.1)."""
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", text or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def error_envelope(text: str) -> dict | None:
+    """Read a complete JSON error document after klt's progress lines."""
+    start = re.search(r"(?m)^[ \t]*[\[{]", text or "")
+    if start is None:
+        return None
+    try:
+        doc = json.loads(text[start.start():])
+    except ValueError:
+        return None
+    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
+        return doc["error"]
+    return None
+
+
+def read_receipt(gdir: Path):
+    """klt's submit receipt in a group directory; None when it is absent,
+    unreadable or not a JSON object."""
+    try:
+        receipt = json.loads((gdir / "out" / RECEIPT_NAME).read_bytes())
+    except (OSError, ValueError):
+        return None
+    return receipt if isinstance(receipt, dict) else None
+
+
+def receipt_job_id(gdir: Path, body: str, request_text: str) -> tuple:
+    """Identify the job bound to these inputs, including on a local report hit."""
+    receipt = read_receipt(gdir)
+    if receipt is None:
+        return None, f"no readable submit receipt under out/{RECEIPT_NAME}"
+    job_id = receipt.get("job_id")
+    if not isinstance(job_id, str) or not _JOB_ID_RE.fullmatch(job_id):
+        return None, "the submit receipt names no job id"
+    if receipt.get("request_sha256") != receipt_request_sha256(json.loads(request_text)):
+        return None, "the submit receipt was not written for the saved request"
+    if receipt.get("netlist_sha256") != report_mod.sha256_bytes(body.encode()):
+        return None, "the submit receipt was not written for the saved netlist"
+    return job_id, ""
+
+
+def handoff_job_id(gdir: Path, body: str, request_text: str) -> tuple:
+    """Attach only with the exact files the job was submitted with."""
+    for name, text in ((REQUEST_NAME, request_text), (NET_NAME, body)):
+        try:
+            saved = (gdir / name).read_bytes()
+        except OSError:
+            return None, f"saved {name} is missing"
+        if saved != text.encode():
+            return None, f"saved {name} is not the group's current input"
+    return receipt_job_id(gdir, body, request_text)
+
+
+def handoff_groups(cache_dir: Path) -> list:
+    """`[(group directory, job id)]` for every group under a cache root whose
+    submit receipt names a job -- collected or not, since a collected job is
+    re-collected by the same attach. A group that never launched has no
+    receipt and cannot be re-collected."""
+    found = []
+    for gdir in sorted(p for p in Path(cache_dir).iterdir() if p.is_dir()):
+        job_id = (read_receipt(gdir) or {}).get("job_id")
+        if isinstance(job_id, str) and _JOB_ID_RE.fullmatch(job_id):
+            found.append((gdir.name, job_id))
+    return found
+
+
+def write_handoff(cache_dir: Path, dest: Path) -> list:
+    """Archive the receipt-bearing groups of `cache_dir` for another host
+    (see `HANDOFF_MEMBERS`), each under its path relative to the cache root,
+    so extracting the archive under a new `--klt-cache` root is the whole
+    handoff. -> `handoff_groups(cache_dir)`, the groups included."""
+    groups = handoff_groups(cache_dir)
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(dest.name + ".partial")
+    with tarfile.open(partial, "w:gz") as tar:
+        for name, _job_id in groups:
+            for member in HANDOFF_MEMBERS:
+                tar.add(Path(cache_dir) / name / member, arcname=f"{name}/{member}")
+    partial.replace(dest)
+    return groups
 
 
 class KltBatchError(RuntimeError):
@@ -324,12 +474,127 @@ def job_level_failure(report: dict) -> str | None:
     return None
 
 
+_SIMULATOR_TROUBLE = ("error", "inconclusive", "not_checked")
+_COMPLETED_CORNER = ("pass", "fail")
+
+
+def artifact_path(path, gdir: Path):
+    if not isinstance(path, str) or not path or "\0" in path:
+        return None
+    p = Path(path)
+    for base in (Path.cwd(), gdir, gdir / "out"):
+        candidate = base / p
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return None
+
+
+def validate_report(report, group: Group, gdir: Path, expected_job_id: str | None,
+                    *, for_reuse: bool = False) -> str | None:
+    """Raise for an incomplete collection or return the fleet failure diagnostic.
+    Freshly collected malformed samples can still be graded per corner (#602).
+    Re-collect them on a later run instead of reusing that report.
+    """
+    if not isinstance(report, dict) or not isinstance(report.get("corners"), list):
+        raise ValueError("expected a report object with a corners array")
+    environment = report.get("environment", {})
+    if not isinstance(environment, dict) or not isinstance(environment.get("remote", {}), dict):
+        raise ValueError("invalid report environment")
+    seen = set()
+    for corner in report["corners"]:
+        if not isinstance(corner, dict):
+            raise ValueError("expected a corner object")
+        process, temp = corner.get("process"), corner.get("temperature_c")
+        try:
+            valid_temp = type(temp) in (int, float) and math.isfinite(temp)
+        except OverflowError:
+            valid_temp = False
+        if not isinstance(process, str) or not valid_temp:
+            raise ValueError("invalid corner process or temperature")
+        if (process, temp) in seen:
+            raise ValueError(f"duplicate record for corner {process} {temp}C")
+        seen.add((process, temp))
+        status = corner.get("status")
+        if status not in _COMPLETED_CORNER + _SIMULATOR_TROUBLE:
+            raise ValueError(f"unsupported status {status!r} for corner {process} {temp}C")
+        diagnostics = corner.get("diagnostics", [])
+        if not isinstance(diagnostics, list) or any(not isinstance(d, dict) for d in diagnostics):
+            raise ValueError(f"invalid diagnostics for corner {process} {temp}C")
+        if not isinstance(corner.get("artifacts", {}), dict):
+            raise ValueError(f"invalid artifacts for corner {process} {temp}C")
+    if not report["corners"]:
+        raise ValueError("no corner records in report")
+    # Job-level failures can omit the id. Preserve their fleet diagnostics.
+    failure = job_level_failure(report)
+    reported_job = environment.get("remote", {}).get("job_id")
+    if not failure and expected_job_id is not None and reported_job != expected_job_id:
+        raise ValueError(f"report names job {reported_job!r}, expected {expected_job_id!r}")
+
+    for process, temp_c in sorted(group.needed):
+        corner = find_corner(report, process, temp_c)
+        where = f"corner {process} {temp_c:g}C"
+        if corner is None:
+            raise ValueError(f"no usable record for {where}")
+        if corner["status"] in _COMPLETED_CORNER:
+            complete = _check_corner_artifacts(corner.get("artifacts", {}), group, gdir, where)
+            if for_reuse and not complete:
+                raise ValueError(f"incomplete waveform samples for {where}")
+
+    return failure
+
+
+def _check_corner_artifacts(artifacts, group: Group, gdir: Path, where: str) -> bool:
+    log = artifact_path(artifacts.get("log"), gdir)
+    if log is None:
+        raise ValueError(f"missing log for {where}")
+    try:
+        with log.open("rb") as stream:
+            stream.read(1)
+    except OSError as exc:
+        raise ValueError(f"unreadable log for {where}: {exc}") from exc
+
+    wave = artifact_path(artifacts.get("waveform"), gdir)
+    if wave is None:
+        raise ValueError(f"missing waveform for {where}")
+    try:
+        names, points = read_klt_waveform(wave)
+        if names[:1] != ["time"]:
+            raise ValueError("missing time column")
+        columns = [0] + [names.index(f"v(fbclk_{k})") for k in group.freqs.values()]
+        if any(type(row[col]) not in (float, int) or not math.isfinite(row[col])
+               for row in points for col in columns):
+            raise ValueError("non-numeric or non-finite sample")
+        return bool(points)
+    except WaveformRowError:
+        # The reducer reports this corner as INCONCLUSIVE and grades its peers.
+        return False
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise ValueError(f"unreadable waveform for {where}: {exc}") from exc
+
+
+def save_collected_report(report, group: Group, gdir: Path, job_id: str | None,
+                          *, attached: bool) -> str | None:
+    source = f"klt sim --attach {job_id}" if attached else "klt sim"
+    try:
+        failure = validate_report(report, group, gdir, job_id)
+    except ValueError as exc:
+        raise KltBatchError(f"{gdir.name}: {source}: incomplete report, not cached: {exc}") from exc
+    if failure and attached:
+        raise KltBatchError(f"{gdir.name}: {source}: the job produced no usable "
+                            f"corner results: {failure}")
+    (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+    return failure
+
+
 def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.ProbeVerdict:
     """Verdict for DUT `k` in one corner's waveform: simulator trouble ->
     INCONCLUSIVE; a completed trace -> the per-period criterion."""
     if corner is None:
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, "corner missing from the report")
-    if corner.get("status") in ("error", "inconclusive", "not_checked"):
+    if corner.get("status") in _SIMULATOR_TROUBLE:
         diag = "; ".join(f"{d.get('code')}: {d.get('message', '')}"
                          for d in corner.get("diagnostics") or []) or corner.get("status")
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, f"simulator: {diag}")
@@ -373,14 +638,18 @@ class KltBatchBackend:
     """Runs [(cell, grid_index, freq)] request lists through `klt sim`."""
 
     name = BATCH_EXECUTOR
+    _artifact = staticmethod(artifact_path)  # also used by the lock-timing harness
 
     def __init__(self, *, spec, manifest, work_dir: Path, cache_dir: Path | None = None,
                  klt: str | None = None, runner=None, log=print, max_jobs: int = 2,
                  chunk_size: int = 4, capacity_retries: int = 30,
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
                  interrupt_retries: int = INTERRUPT_RETRIES,
-                 interrupt_wait_s: float = INTERRUPT_WAIT_S):
+                 interrupt_wait_s: float = INTERRUPT_WAIT_S, repo_root=None):
         self.spec, self.manifest = spec, manifest
+        #: The checkout root xschem's path comments are made relative to
+        #: before the deck is fingerprinted and submitted (issue #765).
+        self.repo_root = repo_root
         self.work_dir = Path(work_dir)
         self.cache_dir = Path(cache_dir) if cache_dir else self.work_dir / "klt"
         self.klt = resolve_klt(klt)
@@ -392,6 +661,7 @@ class KltBatchBackend:
         self.interrupt_retries, self.interrupt_wait_s = interrupt_retries, interrupt_wait_s
         self._lock = threading.Lock()
         self.jobs: list = []  # per-group provenance
+        self._client_version = _UNPROBED
 
     # -- preflight ------------------------------------------------------- #
 
@@ -432,6 +702,13 @@ class KltBatchBackend:
     # -- one group ------------------------------------------------------- #
 
     def _run_group(self, group: Group, netlist_text: str, stage_no: int) -> dict:
+        # xschem writes this checkout's absolute paths into `** sch_path:` /
+        # `** sym_path:` comments. They are not electrical, but they would
+        # otherwise reach the submitted deck and its cache key, so the same
+        # DUT from another checkout root would never match a handed-off
+        # receipt (issue #765). The comments are rewritten relative to the
+        # checkout, as the checkpoint fingerprint does.
+        netlist_text = checkpoint_mod.canonical_netlist_text(netlist_text, self.repo_root)
         body, plans = build_body(netlist_text, self.manifest, self.spec, group)
         stop = max(p.tran_stop_s for p in plans.values())
         crit = self.spec.criterion
@@ -452,69 +729,50 @@ class KltBatchBackend:
         # stamping it with the freshly rebuilt body's hash. Directories from
         # before the fingerprint (`s1_n25_1.80v_c0`) lack it, never match,
         # and keep their collected evidence on disk.
-        gkey = (f"s{stage_no}_{group.key}_"
-                f"{group_fingerprint(body, request_text)[:FINGERPRINT_LEN]}")
-        gdir = self.cache_dir / gkey
-        gdir.mkdir(parents=True, exist_ok=True)
-        (gdir / NET_NAME).write_text(body)
-        (gdir / REQUEST_NAME).write_text(request_text)
-        report_path = gdir / "report.json"
-        report = None
-        if report_path.is_file():
+        prefix = f"s{stage_no}_{group.key}_"
+        fresh_dir = self.cache_dir / (prefix + group_fingerprint(body, request_text)[:FINGERPRINT_LEN])
+        legacy = self._legacy_group_inputs(fresh_dir, prefix, body, request_text)
+        for gdir, submitted_body in chain(((fresh_dir, body),), legacy):
+            gkey = gdir.name
+            report_path = gdir / "report.json"
             try:
-                report = json.loads(report_path.read_text())
-                if job_level_failure(report):
-                    report = None
-            except ValueError:
-                report = None
-        if report is not None:
-            self.log(f"  {gkey}: reusing collected report {report_path}")
-            failure = job_level_failure(report)
-        else:
-            # A Spot reclaim loses the job without producing any corner result,
-            # so re-launching the identical request is safe and is the only way
-            # a 45-job campaign finishes. Every other job-level failure, and
-            # every per-corner outcome, is left exactly as the fleet reported it.
-            attempt = 0
-            while True:
-                self.log(f"  {gkey}: submitting {n_dut} DUT(s) x "
-                         f"{len(group.needed)} corner(s) to the batch fleet")
-                cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
-                       "--backend", "batch", "--format", "json"]
-                try:
-                    proc, _ = submit_with_capacity_retry(
-                        cmd, runner=self.runner, timeout=timeout_s + 3600 + 1800,
-                        usable_exit=_USABLE_EXIT, retries=self.capacity_retries,
-                        wait_s=self.capacity_wait_s, sleep=self.sleep, log=self.log,
-                        label=f"  {gkey}")
-                except (OSError, subprocess.TimeoutExpired) as e:
-                    raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
-                (gdir / "stderr.log").write_text(proc.stderr or "")
-                try:
-                    report = json.loads(proc.stdout)
-                except ValueError:
-                    raise KltBatchError(
-                        f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
-                        f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
-                    ) from None
-                report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-                if proc.returncode not in _USABLE_EXIT and not report.get("corners"):
-                    raise KltBatchError(
-                        f"{gkey}: klt sim exit {proc.returncode}: "
-                        f"{json.dumps(report.get('error', report))[:1500]}"
-                    )
-                failure = job_level_failure(report)
-                if (failure and attempt < self.interrupt_retries
-                        and is_job_interruption(failure)):
-                    attempt += 1
-                    self.log(f"  {gkey}: fleet lost the job ({failure[:200]}); "
-                             f"re-launch {attempt}/{self.interrupt_retries} in "
-                             f"{self.interrupt_wait_s:g}s")
-                    self.sleep(self.interrupt_wait_s)
-                    continue
+                report = json.loads(report_path.read_bytes())
+                expected_id, _ = receipt_job_id(gdir, submitted_body, request_text)
+                reusable = validate_report(report, group, gdir, expected_id, for_reuse=True) is None
+            except (OSError, ValueError):
+                reusable = False
+            if reusable:
+                self.log(f"  {gkey}: reusing collected report {report_path}")
+                collected_by = "reuse"
+                # Keep exported evidence consistent with the report's fingerprint.
+                for name, text in ((NET_NAME, submitted_body), (REQUEST_NAME, request_text)):
+                    path = gdir / name
+                    try:
+                        current = path.read_bytes()
+                    except OSError:
+                        current = None
+                    if current != text.encode():
+                        path.write_bytes(text.encode())
                 break
-        if failure:
-            raise KltBatchError(f"{gkey}: batch job produced no usable corner results: {failure}")
+            # No usable report, but the directory may still name a job the
+            # fleet holds. Attach with the exact deck bound to the receipt.
+            job_id, why = handoff_job_id(gdir, submitted_body, request_text)
+            if job_id:
+                report = self._attach(gdir, gkey, job_id, timeout_s, group)
+                if report is not None:
+                    collected_by = "attach"
+                    break
+            elif (gdir / "out" / RECEIPT_NAME).exists():
+                self.log(f"  {gkey}: submit receipt not trusted ({why})")
+        else:
+            gdir, gkey, submitted_body = fresh_dir, fresh_dir.name, body
+            gdir.mkdir(parents=True, exist_ok=True)
+            (gdir / NET_NAME).write_bytes(body.encode())
+            (gdir / REQUEST_NAME).write_bytes(request_text.encode())
+            report, failure = self._submit(group, gdir, gkey, timeout_s, body, request_text)
+            if failure:
+                raise KltBatchError(f"{gkey}: batch job produced no usable corner results: {failure}")
+            collected_by = "submit"
         remote = (report.get("environment") or {}).get("remote") or {}
         with self._lock:
             self.jobs.append({
@@ -525,11 +783,149 @@ class KltBatchBackend:
                 "runner_klt_version": remote.get("runner_klt_version"),
                 "client_klt_version": remote.get("client_klt_version"),
                 "engine_version": (report.get("environment") or {}).get("engine_version"),
-                "netlist_sha256": report_mod.sha256_bytes(body.encode()),
+                "netlist_sha256": report_mod.sha256_bytes(submitted_body.encode()),
+                "collected_by": collected_by,
                 "dir": gkey,
             })
-        return {"report": report, "plans": plans, "body": body, "gdir": gdir,
+        return {"report": report, "plans": plans, "body": submitted_body, "gdir": gdir,
                 "job_id": remote.get("job_id")}
+
+    def _legacy_group_inputs(self, fresh_dir: Path, prefix: str, body: str, request_text: str):
+        """Find pre-canonicalization entries for the same electrical deck.
+
+        Search only this group's fingerprinted directories. The old digest
+        hashes the original body, so a checkout change cannot be verified
+        using the current checkout's path prefix.
+        """
+        electrical_body = _XSCHEM_PATH_COMMENT.sub("", body)
+        for gdir in sorted(self.cache_dir.glob(prefix + "?" * FINGERPRINT_LEN)):
+            if gdir == fresh_dir or not gdir.is_dir():
+                continue
+            try:
+                if (gdir / REQUEST_NAME).read_bytes() != request_text.encode():
+                    continue
+                saved_body = (gdir / NET_NAME).read_bytes().decode()
+            except (OSError, UnicodeError):
+                continue
+            if (_XSCHEM_PATH_COMMENT.sub("", saved_body) == electrical_body
+                    and gdir.name == prefix + group_fingerprint(saved_body, request_text)[:FINGERPRINT_LEN]):
+                yield gdir, saved_body
+
+    def _submit(self, group: Group, gdir: Path, gkey: str, timeout_s: int,
+                body: str, request_text: str) -> tuple:
+        """Submit and collect the group's report, including job-level failures."""
+        # A Spot reclaim loses the job without producing any corner result,
+        # so re-launching the identical request is safe and is the only way
+        # a 45-job campaign finishes. Every other job-level failure, and
+        # every per-corner outcome, is left exactly as the fleet reported it.
+        attempt = 0
+        while True:
+            self.log(f"  {gkey}: submitting {len(group.freqs)} DUT(s) x "
+                     f"{len(group.needed)} corner(s) to the batch fleet")
+            cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
+                   "--backend", "batch", "--format", "json"]
+            try:
+                proc, _ = submit_with_capacity_retry(
+                    cmd, runner=self.runner, timeout=timeout_s + 3600 + 1800,
+                    usable_exit=_USABLE_EXIT, retries=self.capacity_retries,
+                    wait_s=self.capacity_wait_s, sleep=self.sleep, log=self.log,
+                    label=f"  {gkey}")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
+            (gdir / "stderr.log").write_text(proc.stderr or "")
+            try:
+                report = json.loads(proc.stdout)
+            except ValueError:
+                raise KltBatchError(
+                    f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
+                    f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
+                ) from None
+            if (proc.returncode not in _USABLE_EXIT
+                    and isinstance(report, dict) and not report.get("corners")):
+                raise KltBatchError(
+                    f"{gkey}: klt sim exit {proc.returncode}: "
+                    f"{json.dumps(report.get('error', report))[:1500]}"
+                )
+            job_id, _ = receipt_job_id(gdir, body, request_text)
+            failure = save_collected_report(report, group, gdir, job_id, attached=False)
+            if (failure and attempt < self.interrupt_retries
+                    and is_job_interruption(failure)):
+                attempt += 1
+                self.log(f"  {gkey}: fleet lost the job ({failure[:200]}); "
+                         f"re-launch {attempt}/{self.interrupt_retries} in "
+                         f"{self.interrupt_wait_s:g}s")
+                self.sleep(self.interrupt_wait_s)
+                continue
+            return report, failure
+
+    # -- re-collecting a submitted job (issue #765) ----------------------- #
+
+    def _attach(self, gdir: Path, gkey: str, job_id: str, timeout_s: int,
+                group: Group) -> dict | None:
+        """Re-collect the job a group's submit receipt names (`klt sim
+        --attach`, which uploads and launches nothing) -> its report, or
+        None only when the client confirms the job is gone. Every other
+        outcome raises with the diagnostic and leaves the receipt in place:
+        the job may still be running on the fleet, so the same id can be
+        retried and nothing is submitted twice."""
+        cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
+               "--backend", "batch", "--format", "json", "--attach", job_id]
+        self.log(f"  {gkey}: re-attaching to batch job {job_id} from its submit receipt")
+        try:
+            proc = self.runner(cmd, capture_output=True, text=True, timeout=timeout_s + 3600 + 1800)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise KltBatchError(f"{gkey}: klt sim --attach {job_id} did not complete: {e}") from e
+        (gdir / "stderr.log").write_text(proc.stderr or "")
+        report = None
+        try:
+            doc = json.loads(proc.stdout or "")
+            if isinstance(doc, dict) and doc.get("corners"):
+                report = doc
+        except ValueError:
+            pass
+        if report is None:
+            err = error_envelope(proc.stderr) or error_envelope(proc.stdout) or {}
+            if (proc.returncode != 0 and err.get("code") == ATTACH_JOB_GONE_CODE
+                    and self.trusts_job_gone_code()):
+                self.log(f"  {gkey}: batch job {job_id} is gone ({ATTACH_JOB_GONE_CODE}); "
+                         "submitting afresh")
+                return None
+            detail = (json.dumps(err, sort_keys=True)[:1500] if err
+                      else (proc.stderr or proc.stdout or "").strip()[-1500:])
+            raise KltBatchError(
+                f"{gkey}: klt sim --attach {job_id} exit {proc.returncode}: {detail}")
+        # Only a report that is this job's and covers every corner the group
+        # asked for is cached: a partial answer written here would be reused
+        # forever. Raising leaves the receipt, so the next run attaches again.
+        save_collected_report(report, group, gdir, job_id, attached=True)
+        self.log(f"  {gkey}: collected batch job {job_id} by attach")
+        return report
+
+    def client_version(self) -> tuple | None:
+        """The `klt` client's `x.y.z`, probed once through the runner; None
+        when `klt --version` cannot be run or parsed."""
+        with self._lock:
+            if self._client_version is _UNPROBED:
+                try:
+                    proc = self.runner([self.klt, "--version"],
+                                       capture_output=True, text=True, timeout=120)
+                    text = (proc.stdout or "") + (proc.stderr or "")
+                    # A failing probe's output is an error message, not a
+                    # version answer, whatever numbers it mentions.
+                    if proc.returncode != 0 or "klt" not in text.lower():
+                        text = ""
+                except (OSError, subprocess.TimeoutExpired):
+                    text = ""
+                self._client_version = klt_version_tuple(text.strip())
+            return self._client_version
+
+    def trusts_job_gone_code(self) -> bool:
+        """True when `batch_unknown_job` from this client is a confirmed
+        absence (`ATTACH_TRUSTED_KLT` or later). Never on an older client,
+        where the same code also answered a transport failure, nor on one
+        whose version cannot be read."""
+        version = self.client_version()
+        return version is not None and version >= ATTACH_TRUSTED_KLT
 
     # -- public ---------------------------------------------------------- #
 
@@ -569,19 +965,6 @@ class KltBatchBackend:
                        "dut_index": group.freqs[freq]},
             ))
         return results
-
-    @staticmethod
-    def _artifact(path, gdir: Path):
-        if not path:
-            return None
-        p = Path(path)
-        if p.is_absolute() and p.is_file():
-            return p
-        for base in (Path.cwd(), gdir, gdir / "out"):
-            cand = base / p
-            if cand.is_file():
-                return cand
-        return p if p.is_file() else None
 
     def provenance(self) -> dict:
         return {"executor": BATCH_EXECUTOR, "jobs": list(self.jobs)}
