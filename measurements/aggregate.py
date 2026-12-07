@@ -41,14 +41,21 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # scripts/spec_rows.py lives at the repo root (shared with
-# sim/harness/report.py and layout/bin/render_common.py -- sim/, layout/ and
-# measurements/ are otherwise independent trees per CLAUDE.md's
-# harness-bootstrap convention), so it isn't reachable by package-relative
-# import. It is stdlib-only, like this module.
+# sim/harness/report.py and layout/bin/render_common.py), so it isn't
+# reachable by package-relative import. It is stdlib-only, like this module.
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.spec_rows import SpecRowsError, parse_spec_rows_declaration  # noqa: E402
+
+# The `**Supersedes**` field's syntax is defined once, by
+# `harness.records_guard` -- the parser the harness reads the committed line
+# and the `--supersedes` flag back with. `harness` is a package under sim/,
+# not installed; the module is stdlib-only and loads no simulator or PDK.
+if str(REPO_ROOT / "sim") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "sim"))
+
+from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 
 # An evidence record (either style) declares which spec/target-spec.md row(s)
@@ -79,14 +86,6 @@ SOURCE_RECORD = "record"
 SOURCE_MANIFEST = "manifest"
 SOURCE_UNDECLARED = "undeclared"
 SOURCE_MALFORMED = "malformed"
-
-# A record ID is always <YYYYMMDD>-<HHMMSS>-<short-git-sha> (sim/README.md,
-# layout/README.md; the sha is seven characters, `sim/harness/report.py`'s
-# `make_record_id`). Unanchored, and otherwise identical to
-# `sim/harness/records_guard.RECORD_ID_RE`, so that a `**Supersedes**` line
-# resolves here exactly the way the sim tree's own guard resolves it: the
-# first record id on the line, wherever it sits (issue #687).
-RECORD_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
 
 
 def _parse_spec_row_refs(text: str) -> list[int]:
@@ -299,25 +298,25 @@ def parse_spec_rows(spec_path: Path) -> list[SpecRow]:
 
 def _parse_supersedes(value: str) -> tuple[str, ...]:
     """The record ids a `**Supersedes**` field names, in order and without
-    repeats, read the way the sim tree's own guard reads it
-    (`sim/harness/records_guard._parse_supersedes`).
+    repeats, read by the one parser that defines the field's syntax
+    (`sim/harness/records_guard.supersedes_ids`, issue #766): the same read
+    the harness gives the committed line and the `--supersedes` flag, so the
+    rollup cannot drift from the record writer. The field is one id, a
+    comma-separated list of them (issue #686 -- a re-qualification that
+    re-measures several records names them all), a backticked id that may
+    carry prose after it, or one of the two "first record" wordings.
 
-    The field is one id, a comma-separated list of them (issue #686 -- a
-    re-qualification that re-measures several records names them all), a
-    backticked id followed by prose, or one of the two "first record"
-    wordings. Each comma-separated token is *searched* for its id, so the
-    prose form still resolves (issue #687). Where the guard refuses an
-    unparseable value at write time, a committed record is only read: a
-    value naming no id supersedes nothing.
+    Where the guard refuses an unparseable value at write time, a committed
+    record is only read: a refused value supersedes nothing here. The guard
+    refuses exactly what a lenient read mis-reads -- a token that is not a
+    record id (one that merely starts like an id included), or a record id
+    after prose -- so a value naming no id in the syntax supersedes nothing,
+    rather than whatever id a search happens to find in it.
     """
-    if value.startswith("(none") or re.match(r"none\b", value):
+    try:
+        return supersedes_ids(value)
+    except RecordsGuardError:
         return ()
-    ids: list[str] = []
-    for token in value.split(","):
-        found = RECORD_ID_RE.search(token)
-        if found and found.group(0) not in ids:
-            ids.append(found.group(0))
-    return tuple(ids)
 
 
 _SIM_FIELD_RE = {
