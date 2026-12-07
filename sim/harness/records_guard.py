@@ -66,7 +66,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-RECORD_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
 NETLIST_SHA_RE = re.compile(r"SHA-256 `([0-9a-f]{64})`")
 
 _PVT_HEADER = "- **Corner matrix run**:"
