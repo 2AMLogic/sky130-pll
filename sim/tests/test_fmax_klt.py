@@ -758,6 +758,11 @@ class CacheHandoff(unittest.TestCase):
                        backend=b, jobs=1, log=lambda *_: None)
         return b
 
+    def _probe(self, backend, netlist=NETLIST, n=25, corners=("tt",)):
+        cells = make_cells(ns=(n,), corners=corners)
+        return backend.run([(cell, 0, 800e6) for cell in cells], netlists={n: netlist},
+                           stage_no=1, probe_id=C.probe_id)
+
     def _each_stage1_group_fails(self, tmp, cache, fake, **kw) -> list:
         """Run every stage-1 group through `_run_group`, each expected to
         raise, one at a time (a pooled run stops at the first failure and
@@ -974,7 +979,7 @@ class CacheHandoff(unittest.TestCase):
                 self.assertEqual(fresh.get(name), 1, (name, what))   # submitted afresh ...
                 self.assertNotIn(name, _attached_groups(fake), (name, what))  # ... without attaching
                 self.assertTrue(any(line.startswith(f"  {name}: submit receipt not trusted (")
-                                    and line.endswith("); submitting") for line in logs),
+                                    for line in logs),
                                 (name, what))
             self.assertEqual(_attached_groups(fake) & set(names), untouched)
             self.assertFalse(fresh.keys() & untouched)
@@ -1192,6 +1197,61 @@ class CacheHandoff(unittest.TestCase):
                     b._run_group(g, text, 1)
             self.assertEqual((len(fake.calls), len(fake.attaches)), (2, 0))
 
+    def test_pre_upgrade_completed_cache_and_handoff_keep_the_submitted_deck(self):
+        snapshot_path = SIM_DIR / "divider-n64/netlist-snapshots/20260911-074438-073b241.spice"
+        snapshot = snapshot_path.read_text()
+        old_root = snapshot.splitlines()[0].split(": ", 1)[1].split("/sim/", 1)[0]
+        for handoff in (False, True):
+            with self.subTest(handoff=handoff), tempfile.TemporaryDirectory() as tmp:
+                old_cache = Path(tmp) / "old_cache"
+                fake = FakeKlt(mode="die_after_launch" if handoff else None)
+                old = self._backend(tmp, old_cache, fake)  # pre-upgrade body was verbatim
+                if handoff:
+                    with self.assertRaises(K.KltBatchError):
+                        self._probe(old, snapshot, n=64)
+                else:
+                    result, = self._probe(old, snapshot, n=64)
+                    self.assertEqual(result.verdict.status, F.PASS)
+                gdir = next(old_cache.iterdir())
+                deck = (gdir / K.NET_NAME).read_bytes()
+                self.assertIn(old_root.encode(), deck)
+                job_id, = fake.retained
+                if handoff:
+                    cache = Path(tmp) / "new_cache"
+                    self.assertEqual(_handoff(old_cache, cache, Path(tmp) / "handoff.tgz"),
+                                     [gdir.name])
+                    root = "/work/new-checkout"
+                else:
+                    (gdir / "out" / K.RECEIPT_NAME).unlink()
+                    cache, root = old_cache, old_root
+                fake.mode = None
+                backend = self._backend(tmp, cache, fake, repo_root=root)
+                result, = self._probe(backend, snapshot.replace(old_root, root), n=64)
+                self.assertEqual(result.verdict.status, F.PASS)
+                self.assertEqual(result.extra["batch_job_id"], job_id)
+                self.assertEqual(result.netlist_sha256, R.sha256_bytes(deck))
+                job, = backend.jobs
+                self.assertEqual(job["dir"], gdir.name)
+                self.assertEqual(job["collected_by"], "attach" if handoff else "reuse")
+                self.assertEqual(len(fake.calls), 1)
+                self.assertEqual([job for job, _ in fake.attaches], [job_id] if handoff else [])
+                exported = Path(tmp) / "exported"
+                backend.export_jobs(exported)
+                self.assertEqual((exported / gdir.name / K.NET_NAME).read_bytes(), deck)
+
+    def test_legacy_fingerprinted_cache_does_not_match_a_changed_deck(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = FakeKlt()
+            netlist = "** sch_path: /work/old/tb.sch\n" + NETLIST
+            self._probe(self._backend(tmp, cache, fake), netlist)
+            changed = netlist.replace("/work/old/", "/work/new/") + "Rextra a b 1k\n"
+            backend = self._backend(tmp, cache, fake, repo_root="/work/new")
+            self._probe(backend, changed)
+            self.assertEqual(len(fake.calls), 2)
+            self.assertEqual(fake.attaches, [])
+            self.assertEqual(backend.jobs[0]["collected_by"], "submit")
+
     def test_an_incomplete_attach_report_is_not_cached_and_attaches_again(self):
         class Partial(FakeKlt):
             def _attach(self, cmd):
@@ -1214,17 +1274,125 @@ class CacheHandoff(unittest.TestCase):
             self.assertEqual(len(fake.attaches), 2 * n)  # attached again, not reused
 
     def test_a_report_for_another_job_is_not_cached(self):
-        needed = {("tt", 27.0)}
-        good = {"corners": [{"process": "tt", "temperature_c": 27, "status": "pass"}],
-                "environment": {"remote": {"job_id": "klt-sim-1"}}}
-        self.assertIsNone(K.report_gap(good, needed, "klt-sim-1"))
-        self.assertIn("not klt-sim-2", K.report_gap(good, needed, "klt-sim-2"))
-        self.assertIn("no usable record", K.report_gap({"corners": [{}]}, needed))
-        self.assertIn("no usable record", K.report_gap({"corners": [{"process": "ss", "temperature_c": 27, "status": "pass"}]}, needed))
+        class WrongJob(FakeKlt):
+            def _attach(self, cmd):
+                proc = super()._attach(cmd)
+                report = json.loads(proc.stdout)
+                report["environment"]["remote"]["job_id"] = "another-job"
+                proc.stdout = json.dumps(report)
+                return proc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = WrongJob(mode="die_after_launch")
+            backend = self._backend(tmp, cache, fake)
+            with self.assertRaises(K.KltBatchError):
+                self._probe(backend)
+            fake.mode = None
+            with self.assertRaisesRegex(K.KltBatchError, "report names job 'another-job'"):
+                self._probe(backend)
+            self.assertFalse(list(cache.glob("*/report.json")))
+            self.assertEqual(len(fake.calls), 1)
+
+    def test_attach_retries_malformed_corners_without_caching_them(self):
+        class DamagedReport(FakeKlt):
+            def _attach(self, cmd):
+                proc = super()._attach(cmd)
+                report = json.loads(proc.stdout)
+                corner = report["corners"][0]
+                if self.attach_mode == "unknown_status":
+                    corner["status"] = "unknown-to-schema"
+                elif self.attach_mode == "missing_waveform":
+                    corner["artifacts"]["waveform"] = "missing.raw.json"
+                proc.stdout = json.dumps(report)
+                return proc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = DamagedReport(mode="die_after_launch")
+            backend = self._backend(tmp, cache, fake)
+            with self.assertRaises(K.KltBatchError):
+                self._probe(backend)
+            fake.mode = None
+            for mode, diagnostic in (("unknown_status", "unsupported status"),
+                                     ("missing_waveform", "missing waveform")):
+                fake.attach_mode = mode
+                with self.assertRaisesRegex(K.KltBatchError, diagnostic):
+                    self._probe(backend)
+                self.assertFalse(list(cache.glob("*/report.json")))
+            fake.attach_mode = None
+            result, = self._probe(backend)
+            self.assertEqual(result.verdict.status, F.PASS)
+            self.assertEqual(backend.jobs[0]["collected_by"], "attach")
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 3))
+
+    def test_malformed_local_reports_recover_from_the_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = FakeKlt()
+            backend = self._backend(tmp, cache, fake)
+            self._probe(backend)
+            report_path, = cache.glob("*/report.json")
+            for bad_report in (None, [], {"corners": [None]}, "bad-status", "missing-waveform"):
+                with self.subTest(report=bad_report):
+                    if bad_report == "bad-status":
+                        bad_report = json.loads(report_path.read_text())
+                        bad_report["corners"][0]["status"] = "unknown-to-schema"
+                    elif bad_report == "missing-waveform":
+                        report = json.loads(report_path.read_text())
+                        Path(report["corners"][0]["artifacts"]["waveform"]).unlink()
+                        bad_report = report
+                    report_path.write_text(json.dumps(bad_report))
+                    result, = self._probe(backend)
+                    self.assertEqual(result.verdict.status, F.PASS)
+                    self.assertEqual(backend.jobs[-1]["collected_by"], "attach")
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 5))
+
+    def test_a_simulator_error_without_a_waveform_can_be_attached_and_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = FakeKlt(mode="die_after_launch")
+            backend = self._backend(tmp, cache, fake)
+            with self.assertRaises(K.KltBatchError):
+                self._probe(backend, corners=("tt", "ss"))
+            fake.mode = "corner_error"
+            for collected_by in ("attach", "reuse"):
+                good, bad = self._probe(backend, corners=("tt", "ss"))
+                self.assertEqual(good.verdict.status, F.PASS)
+                self.assertEqual(bad.verdict.status, F.INCONCLUSIVE)
+                self.assertIn("corner timed out", bad.verdict.reason)
+                self.assertEqual(backend.jobs[-1]["collected_by"], collected_by)
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 1))
 
     def test_a_nested_or_truncated_envelope_is_not_evidence_the_job_is_gone(self):
         text = '{"diagnostics":[\n  {"error":{"code":"batch_unknown_job"}}\n'
         self.assertIsNone(K.error_envelope(text))
+        self.assertIsNone(K.error_envelope('{"error":{"code":"batch_unknown_job"}} trailing'))
+
+    def test_a_nested_missing_job_error_does_not_submit_again(self):
+        class ArrayError(FakeKlt):
+            def _attach(self, cmd):
+                proc = super()._attach(cmd)
+                if self.attach_mode == "array":
+                    proc.returncode, proc.stdout = 1, ""
+                    proc.stderr = ('klt sim: collecting\n'
+                                   '[\n{"error":{"code":"batch_unknown_job"}}\n]\n')
+                return proc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = ArrayError(mode="die_after_launch", attach_mode="array")
+            backend = self._backend(tmp, cache, fake)
+            with self.assertRaises(K.KltBatchError):
+                self._probe(backend)
+            fake.mode = None
+            with self.assertRaisesRegex(K.KltBatchError, "batch_unknown_job"):
+                self._probe(backend)
+            self.assertFalse(list(cache.glob("*/report.json")))
+            fake.attach_mode = None
+            result, = self._probe(backend)
+            self.assertEqual(result.verdict.status, F.PASS)
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 2))
 
     def test_a_failing_version_probe_is_not_a_trusted_client(self):
         class Failing(FakeKlt):

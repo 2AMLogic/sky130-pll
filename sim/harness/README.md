@@ -592,7 +592,7 @@ python3 sim/run_fmax.py divider-fmax --klt-cache ~/fmax-cache-244 \
 # move the archive to the next host by whatever transfer the operator
 # permits, extract it under that host's cache root, and rerun the same
 # campaign with the same --klt-cache, --chunk-size and grid flags (the
-# rebuilt request and deck must be byte-identical to the saved ones)
+# rebuilt request and electrical deck must match the saved ones)
 mkdir -p ~/fmax-cache-244 && tar -xzf fmax-244-handoff.tar.gz -C ~/fmax-cache-244
 python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
     --klt-cache ~/fmax-cache-244 ...
@@ -601,8 +601,9 @@ python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
 - **What travels.** Per receipt-bearing group directory, keeping its path
   relative to the cache root: `request.json`, `body.spice` and
   `out/batch-receipt.json` -- nothing else. Reports and simulator outputs
-  (`out/<corner>/...`) are left out: they are re-collected, and a report
-  copied without its waveforms would only judge every probe INCONCLUSIVE.
+  (`out/<corner>/...`) are left out and re-collected on the receiving host.
+  A report is reusable only when it covers the requested corners and has
+  the waveforms needed to judge completed simulations.
   The command lists each carried group with its job id, a manifest to name in
   an issue note. A group the fleet refused to launch has no receipt and is
   not carried (the next run simply submits it); a group whose report was
@@ -613,14 +614,19 @@ python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
   `netlist_sha256` must match them. An edited request or deck, a receipt for
   another job's inputs, an unreadable receipt or a directory that only looks
   like a group all take the ordinary submission path, which overwrites the
-  saved inputs (`submit receipt not trusted (...); submitting`).
+  saved inputs (`submit receipt not trusted (...)`).
+- **Caches from before path canonicalization.** The harness also checks
+  earlier fingerprinted directories for the group. It verifies the saved
+  fingerprint and request and compares the decks with xschem path comments
+  ignored. Reuse and attach keep the original deck bytes, so the receipt
+  and the exported evidence still identify what ran on the fleet.
 - **What the client must support.** After an attach attempt only a job the
   client confirms missing falls through to a fresh submission, and
   `klt sim --attach` answers `error.code: batch_unknown_job` for an absent
   job contract only since **klt 0.10.0**; older clients answered a credentials
   or throttling failure with the same code. The harness reads `klt --version`
-  and resubmits on that code only for 0.10.0 or later; on an older client it
-  is reported like any other attach failure. Everything else an attach can
+  and resubmits only when a client at 0.10.0 or later returns that code in
+  a complete JSON error response. Everything else an attach can
   report -- the job still `interrupted` (the fleet may still re-launch it), a
   poll timeout (it may still be running), a malformed reply, an access or
   transport error, a receipt whose include closure cannot be verified on this
