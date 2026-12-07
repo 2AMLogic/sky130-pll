@@ -442,8 +442,9 @@ class RequestShapeTests(unittest.TestCase):
             self.assertFalse((root / K.BATCH_DIR).exists())
             self.assertFalse(unit.log_path.exists())
         message = str(caught.exception)
+        ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
         for text in ("tt_27c_1.80v", "refusing to submit", "27 shard decks", "6600 s",
-                     f"{K.FLEET_JOB_CEILING_S} s whole-job ceiling", "batch_job_timeout",
+                     f"{ceiling_s} s whole-job ceiling", "batch_job_timeout",
                      f"{K.MEASURED_IN_JOB_WORKERS} worker(s)", "--batch-in-job-workers",
                      f"min(27, {K.FLEET_PHYSICAL_CORES})"):
             self.assertIn(text, message)
