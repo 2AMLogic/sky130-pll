@@ -50,11 +50,13 @@ the ceiling three times (`klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
 `klt-sim-3be9f3d53e97`; 20 of 27 shards each). The route therefore states its
 whole-job bound from the **measured** pool and per-transient cost
 (`MEASURED_IN_JOB_WORKERS`, `FLEET_TRANSIENT_S`) and **refuses the point
-itself** when that bound exceeds the fleet's ceiling
-(`FLEET_JOB_CEILING_S`), so an unfinishable point fails before anything is
-billed instead of after an hour. It does not lean on `klt` for that: the
-ceiling check is enforced on `klt`'s corner path only, and a deck-list
-request is launched whatever `batch.job_ceiling_check` says (measured). The
+itself** when that bound exceeds the fleet's whole-job ceiling on its
+default `sim` profile (`executor.BATCH_IMAGE_PROFILE_CEILING_S["sim"]`, the
+one mapping of issue #639; read by name, not from the request's profile), so
+an unfinishable point fails before anything is billed instead of after an
+hour. It does not lean on `klt` for that: the ceiling check is enforced on
+`klt`'s corner path only, and a deck-list request is launched whatever
+`batch.job_ceiling_check` says (measured). The
 pool the bound assumes is a knob (`--batch-in-job-workers`), defaulting to
 the measured one, so the route runs the day the runner honours the pool the
 request asks for (`options.max_workers` = `min(shards,
@@ -160,11 +162,6 @@ FLEET_PHYSICAL_CORES = 8
 #: point the fleet cannot finish inside its ceiling is refused before it is
 #: billed. Re-measure when the runner changes.
 MEASURED_IN_JOB_WORKERS = 2
-#: The fleet's whole-job ceiling on its default `sim` profile
-#: (`BATCH_MAX_JOB_SECONDS`, 2am `infra/aws/batch-fleet.env`; `simlong` is
-#: 7200 s and opt-in per job). A job still running at the ceiling is killed
-#: and every unit comes back `batch_job_timeout`.
-FLEET_JOB_CEILING_S = 3600
 #: Margin and boot/collection slack applied to the estimated job wall time.
 JOB_BOUND_MARGIN = 1.25
 JOB_BOUND_SLACK_S = 300
@@ -618,7 +615,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         job_timeout_s = estimate_job_timeout_s(
             spec, plan, workers=effective_workers, max_workers=requested_workers,
         )
-        if job_timeout_s > FLEET_JOB_CEILING_S:
+        ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+        if job_timeout_s > ceiling_s:
             # The harness's own guard: `klt` does not enforce the ceiling for
             # a deck-list request, and a job the fleet kills there recovers
             # nothing. Never a local run; the named cause is the answer.
@@ -627,7 +625,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 f"{job_timeout_s} s in one job ({len(spec.vctrl_fractions) * len(spec.phase_offsets_s)} "
                 f"transients at {FLEET_TRANSIENT_S:g} s each scheduled over {effective_workers} concurrent "
                 f"deck(s), x{JOB_BOUND_MARGIN:g} plus {JOB_BOUND_SLACK_S} s), over the fleet's "
-                f"{FLEET_JOB_CEILING_S} s whole-job ceiling, where a job is killed with every "
+                f"{ceiling_s} s whole-job ceiling, where a job is killed with every "
                 "unit `batch_job_timeout` and nothing recovered. The fleet's deck-list runner "
                 f"gave a request {MEASURED_IN_JOB_WORKERS} worker(s) whatever it asked for when "
                 "measured (2026-11-30); if the runner now honours `options.max_workers`, pass "
@@ -1107,6 +1105,7 @@ def execution_note(prov: dict) -> str:
     workers = sharding.get("max_workers") or []
     requested = sharding.get("requested_max_workers")
     durations = sharding.get("shard_duration_s") or {}
+    ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
     return (
         "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
         f"contract), {job.get('deck_count', '?')} deck(s) in {jobs_phrase}, "
@@ -1123,7 +1122,7 @@ def execution_note(prov: dict) -> str:
         f"{sharding.get('assumed_in_job_workers')} concurrent deck(s) the runner is assumed to "
         f"give it (`--batch-in-job-workers`; the fleet's runner gave a deck-list request "
         f"{MEASURED_IN_JOB_WORKERS} whatever it asked for when measured), x{JOB_BOUND_MARGIN:g} "
-        f"plus {JOB_BOUND_SLACK_S} s); a point bound over the fleet's {FLEET_JOB_CEILING_S} s "
+        f"plus {JOB_BOUND_SLACK_S} s); a point bound over the fleet's {ceiling_s} s "
         "whole-job ceiling is refused by the harness before anything is submitted (`klt` does "
         "not enforce its ceiling for a deck-list request). The request asks for "
         f"`options.max_workers` = {requested} (one worker per shard up to the "
