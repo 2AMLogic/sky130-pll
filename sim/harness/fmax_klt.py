@@ -324,23 +324,50 @@ def job_level_failure(report: dict) -> str | None:
     return None
 
 
-def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.ProbeVerdict:
+class CornerWaveform:
+    """One group-corner's waveform, read and validated once for every probe
+    that grades against it (issue #774): the first probe to reach the read
+    decodes the file and the rest of the corner's probes reuse it. A file that
+    could not be read keeps the reason in `error`, so every probe reports the
+    same unreadable waveform. The reducer drops the object once that corner's
+    probes are graded, which releases the samples."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.names = self.points = None
+        self.error: str | None = None
+        self._decoded = False
+
+    def decode(self) -> None:
+        if self._decoded:
+            return
+        self._decoded = True
+        try:
+            self.names, self.points = read_klt_waveform(self.path)
+        except (OSError, ValueError, KeyError) as e:
+            self.error = str(e)
+
+
+def judge_corner_probe(corner, waveform: CornerWaveform | None, k: int, plan, spec) -> fmax_mod.ProbeVerdict:
     """Verdict for DUT `k` in one corner's waveform: simulator trouble ->
-    INCONCLUSIVE; a completed trace -> the per-period criterion."""
+    INCONCLUSIVE; a completed trace -> the per-period criterion. `waveform` is
+    the corner's shared read, decoded by the first probe to get this far."""
     if corner is None:
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, "corner missing from the report")
     if corner.get("status") in ("error", "inconclusive", "not_checked"):
         diag = "; ".join(f"{d.get('code')}: {d.get('message', '')}"
                          for d in corner.get("diagnostics") or []) or corner.get("status")
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, f"simulator: {diag}")
-    if not waveform_path or not Path(waveform_path).is_file():
+    if waveform is None or not waveform.path.is_file():
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, "no waveform artifact for the corner")
+    waveform.decode()
+    if waveform.error is not None:
+        return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, f"unreadable waveform: {waveform.error}")
     try:
-        names, points = read_klt_waveform(waveform_path)
-        col = names.index(f"v(fbclk_{k})")
-        times = [p[0] for p in points]
-        values = [p[col] for p in points]
-    except (OSError, ValueError, KeyError) as e:
+        col = waveform.names.index(f"v(fbclk_{k})")
+        times = [p[0] for p in waveform.points]
+        values = [p[col] for p in waveform.points]
+    except ValueError as e:
         return fmax_mod.ProbeVerdict(fmax_mod.INCONCLUSIVE, f"unreadable waveform: {e}")
     times, values = clip_trace(times, values, plan.tran_stop_s)
     return fmax_mod.classify_waveform(
@@ -542,33 +569,52 @@ class KltBatchBackend:
         with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_jobs) as pool:
             runs = list(pool.map(lambda g: self._run_group(g, netlists[g.n], stage_no), groups))
         run_of = {id(g): r for g, r in zip(groups, runs)}
-        results = []
-        for cell, idx, freq in requests:
+        # Grade one group-corner at a time so its waveform is read once for all
+        # of that corner's probes and released before the next corner's is
+        # loaded (issue #774); the results still come back in request order.
+        corners: dict = {}  # (group, process, temp) -> [(position, cell, idx, freq)]
+        for pos, (cell, idx, freq) in enumerate(requests):
             group = index[(cell.modulus.n, cell.point.supply_v, freq)]
-            run = run_of[id(group)]
-            report, plans, gdir = run["report"], run["plans"], run["gdir"]
-            body_sha = report_mod.sha256_bytes(run["body"].encode())
-            corner = find_corner(report, cell.point.corner, cell.point.temp_c)
-            wave = None
-            log_name, log_sha = "", None
-            if corner is not None:
-                arts = corner.get("artifacts") or {}
-                wave = self._artifact(arts.get("waveform"), gdir)
-                lg = self._artifact(arts.get("log"), gdir)
-                if lg and lg.is_file():
-                    log_name = f"{gdir.name}_{corner_dir_key(cell.point.corner, cell.point.temp_c)}.log"
-                    shutil.copy2(lg, self.work_dir / log_name)
-                    log_sha = report_mod.sha256_file(lg)
+            key = (id(group), cell.point.corner, cell.point.temp_c)
+            corners.setdefault(key, (group, []))[1].append((pos, cell, idx, freq))
+        results: list = [None] * len(requests)
+        for (_, process, temp_c), (group, probes) in corners.items():
+            graded = self._grade_corner(run_of[id(group)], group, process, temp_c, probes, probe_id)
+            for pos, result in graded:
+                results[pos] = result
+        return results
+
+    def _grade_corner(self, run, group: Group, process: str, temp_c: float, probes: list,
+                      probe_id) -> list:
+        """[(request position, ProbeResult)] for the probes of one
+        group-corner, judged against that corner's waveform, which is read
+        once here and released on return (issue #774)."""
+        report, plans, gdir = run["report"], run["plans"], run["gdir"]
+        body_sha = report_mod.sha256_bytes(run["body"].encode())
+        corner = find_corner(report, process, temp_c)
+        wave, log_name, log_sha = None, "", None
+        if corner is not None:
+            arts = corner.get("artifacts") or {}
+            path = self._artifact(arts.get("waveform"), gdir)
+            if path:
+                wave = CornerWaveform(path)
+            lg = self._artifact(arts.get("log"), gdir)
+            if lg and lg.is_file():
+                log_name = f"{gdir.name}_{corner_dir_key(process, temp_c)}.log"
+                shutil.copy2(lg, self.work_dir / log_name)
+                log_sha = report_mod.sha256_file(lg)
+        graded = []
+        for pos, cell, idx, freq in probes:
             plan = plans[freq]
             verdict = judge_corner_probe(corner, wave, group.freqs[freq], plan, self.spec)
-            results.append(ProbeResult(
+            graded.append((pos, ProbeResult(
                 cell=cell, idx=idx, freq=freq, probe_id=probe_id(cell, freq), plan=plan,
                 verdict=verdict, netlist_sha256=body_sha, log_file=log_name,
                 log_sha256=log_sha,
                 extra={"batch_job_id": run["job_id"], "batch_group": gdir.name,
                        "dut_index": group.freqs[freq]},
-            ))
-        return results
+            )))
+        return graded
 
     @staticmethod
     def _artifact(path, gdir: Path):
