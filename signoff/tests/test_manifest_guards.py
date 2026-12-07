@@ -3,7 +3,9 @@
 Unit tests for signoff/manifest_guards.py -- the three pre-render guards
 run-signoff.sh invokes -- plus one end-to-end run of that shell wiring.
 
-Guard 1's generic-envelope branch is test_generic_envelope_guard.py and
+Guard 1's generic-envelope branch is test_generic_envelope_guard.py (the
+singular `provenance.input.path` binding) and
+test_path_set_envelope_guard.py (the `provenance.input.paths` set), and
 guard 3's citation policy is test_yield_citation_guard.py. This file covers
 the rest of guard 1 (the `file` / `samples` / unpinned-entry / unreadable
 paths), guard 2 in full, the shared path helpers, the short-circuit between
@@ -477,7 +479,9 @@ class TestMain(unittest.TestCase):
                 "cite the new record, and re-render with `bash signoff/run-signoff.sh`. For a "
                 "generic envelope (item 8), re-read the artifact first: re-pin it in both the "
                 "envelope and the manifest only after its summary still describes the new bytes "
-                "(signoff/README.md).",
+                "(signoff/README.md). For a tool-attested envelope (items 1, 9 and 10), "
+                "re-attest it from its inventory rather than editing it, then re-pin with "
+                "`klt signoff --manifest signoff/block-manifest.json --repin`.",
             ],
         )
 

@@ -181,7 +181,14 @@ jobs:
         # layout/requirements.txt's (the flow that produces evidence moves on
         # its own schedule from the grader that reads it); both versions are
         # recorded in the report.
-        run: pip install 'klayout-tools==0.8.0' && klt --version
+        #
+        # The pin is `KLT_PIN` in signoff/run-signoff.sh, read from there
+        # rather than restated here: this step carries no second copy of it,
+        # and a missing pin line fails the step instead of installing nothing.
+        run: |
+          pin="$(sed -n 's/^KLT_PIN="\([^"]*\)"$/\1/p' signoff/run-signoff.sh)"
+          [ -n "$pin" ] || { echo "KLT_PIN not found in signoff/run-signoff.sh" >&2; exit 1; }
+          pip install "klayout-tools==${pin}" && klt --version
 
       - name: signoff/run-signoff.sh --check (T1 tier verdict vs. the committed report)
         if: steps.housekeeping.outputs.heavy != 'false'
@@ -282,8 +289,10 @@ jobs:
         # any simulation runs. Pinned for the same reason as the checks job's
         # install above, and deliberately its own literal rather than a read
         # of layout/requirements.txt: the sim harness moves on its own
-        # schedule from the layout flow and the signoff grader (all three
-        # pins happen to sit at 0.8.0 today).
+        # schedule from the layout flow and the signoff grader. It governs
+        # only this harness smoke run (`klt netlist`); the grader's pin is
+        # `KLT_PIN` in signoff/run-signoff.sh and the layout flow's is
+        # layout/requirements.txt's, and neither moves with this one.
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           pip install --user 'klayout-tools==0.8.0' && klt --version

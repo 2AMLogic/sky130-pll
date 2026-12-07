@@ -39,19 +39,41 @@
         "exit_status": 0,
         "passed": true
       }
-    ]
+    ],
+    "description": "Item 1, digital partition: schematic sources and derived netlist snapshots."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
-      "path": {
-        "path": "signoff/inventory/item1-digital.json",
-        "scope": "repo"
-      },
-      "content_hash": "sha256:2134a77a6a5871bf485eaae93cbb6baaa817ead7323532be6640b64c4ec33ee1"
+      "paths": [
+        {
+          "path": {
+            "path": "design/divider/divider_intN.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:1053401730e5cba97154ac7fcd3e95e6fb18069090a9373a7e5d70596c31e706"
+        },
+        {
+          "path": {
+            "path": "design/divider/netlist/divider_intN.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:c37d7911fc0857d750845b8f99112ccf01be4b935b1ae3a08df663db118af6da"
+        },
+        {
+          "path": {
+            "path": "signoff/inventory/item1-digital.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:2134a77a6a5871bf485eaae93cbb6baaa817ead7323532be6640b64c4ec33ee1"
+        }
+      ],
+      "content_hash": "sha256:145ba592721cb9c35080e53ba7131aa5b9b16c39f773e4f9ce783493b6dad22d"
     }
   }
 }
