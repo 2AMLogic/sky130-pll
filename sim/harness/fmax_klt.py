@@ -939,6 +939,10 @@ class KltBatchBackend:
             runs = list(pool.map(lambda g: self._run_group(g, netlists[g.n], stage_no), groups))
         run_of = {id(g): r for g, r in zip(groups, runs)}
         results = []
+        # A packed group runs one log per (group, corner) that every probe of
+        # that corner cites (issue #773): copy and hash it once per pass, not
+        # once per probe; a missing log is remembered as ("", None) too.
+        logs: dict = {}  # (group dir, corner key) -> (log_file, log_sha256)
         for cell, idx, freq in requests:
             group = index[(cell.modulus.n, cell.point.supply_v, freq)]
             run = run_of[id(group)]
@@ -950,11 +954,16 @@ class KltBatchBackend:
             if corner is not None:
                 arts = corner.get("artifacts") or {}
                 wave = self._artifact(arts.get("waveform"), gdir)
-                lg = self._artifact(arts.get("log"), gdir)
-                if lg and lg.is_file():
-                    log_name = f"{gdir.name}_{corner_dir_key(cell.point.corner, cell.point.temp_c)}.log"
-                    shutil.copy2(lg, self.work_dir / log_name)
-                    log_sha = report_mod.sha256_file(lg)
+                ckey = corner_dir_key(cell.point.corner, cell.point.temp_c)
+                if (gdir, ckey) not in logs:
+                    lg = self._artifact(arts.get("log"), gdir)
+                    name, sha = "", None
+                    if lg and lg.is_file():
+                        name = f"{gdir.name}_{ckey}.log"
+                        shutil.copy2(lg, self.work_dir / name)
+                        sha = report_mod.sha256_file(lg)
+                    logs[(gdir, ckey)] = (name, sha)
+                log_name, log_sha = logs[(gdir, ckey)]
             plan = plans[freq]
             verdict = judge_corner_probe(corner, wave, group.freqs[freq], plan, self.spec)
             results.append(ProbeResult(

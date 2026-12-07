@@ -144,6 +144,17 @@ def _probe_dict(pid, stage_no, cell, freq, plan, verdict, netlist_sha, log_file,
     }
 
 
+def stage_probe_logs(probes, work_dir, corners_dir) -> None:
+    """Copy each distinct collected probe log from `work_dir` into the
+    record's corners directory once. A packed batch group runs one log per
+    (group, corner) that several probe rows cite (issue #773), and the store
+    enumerates the staged tree by path; a row without a log names none."""
+    for name in dict.fromkeys(p["log_file"] for p in probes if p["log_file"]):
+        src = work_dir / name
+        if src.is_file():
+            shutil.copy2(src, corners_dir / name)
+
+
 def run_batch(requests, *, manifest, spec, netlists, work_dir, backend, jobs, stage_no, log):
     """Run [(cell, grid_index, freq_hz)] as one staged unit set and record each
     probe's verdict and provenance on its cell."""
@@ -422,10 +433,7 @@ def cmd(args) -> int:
         snapshot = scratch.parent / f"{record_id}.spice"
         snapshot.write_text(snapshot_text)
         corners_dir = scratch
-        for p in probes:
-            src = work_dir / p["log_file"]
-            if src.is_file():
-                shutil.copy2(src, corners_dir / p["log_file"])
+        stage_probe_logs(probes, work_dir, corners_dir)
         (corners_dir / "probes.json").write_text(json.dumps(probes, indent=1, sort_keys=True) + "\n")
         note = None
         if name == fmax_klt.BATCH_EXECUTOR:
