@@ -206,7 +206,7 @@
         "role": "testbench",
         "path": "sim/pll-lock-25mhz/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:0e9a1f74d7f84c2c2f7435618f2885920237466420ba7e5659f605328440a311"
+        "content_hash": "sha256:96867fee515813ce440b1b6fe5fe3b0975d45a4692371add772fdfbf5d5a0646"
       },
       {
         "check": "present",
