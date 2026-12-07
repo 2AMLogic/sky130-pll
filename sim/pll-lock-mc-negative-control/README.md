@@ -250,3 +250,139 @@ Even with a `detected` control, T1 item 6 stays `unmet`: guard 3's *other*
 condition is that the cited report's estimate be **sized**, and a 5-draw nominal
 population is not (`sample_size.verdict` `insufficient`). This unit closes one
 of two preconditions, and says so rather than implying it turns a row green.
+
+## Sizing annotation (2026-12-07): the `C1`-over-`C2` bracket on the buffered-`CLK` DUT
+
+*An annotation the append-only rule requires to be an append: the table and
+the prose under "What is degraded, and why that" are left as found, and what
+follows restates them by supersession, not by deletion — the form
+`sim/lf-c2-jitter-sensitivity/README.md`'s "Correction (2026-12-01)" used.
+Follow-up 2 of #663 (#667).*
+
+### Why the bracket had to be re-read
+
+Both inputs to the sizing bracket above were measured on a DUT that is no
+longer a committed schematic. The seven records behind the table were minted
+2026-09-26 under open_pdks `c6d73a3`, before `design/top/top.sch` gained the
+buffered `CLK` output stage (`design/clk-buf`, DR-008, commit `1abc764e`,
+2026-10-15) — so they measured the VCO tap directly where this campaign
+measures `CLK` through `clk_buf`. That holds for the four
+`sim/lf-c1-jitter-sensitivity` records the bracket rests on *and* for the `C2`
+margin they are read against, which the `C2` family's own re-qualification
+moved from ~11× to ~2.7×. Both families have since been re-measured under
+open_pdks `f6eeac7` — the `C2` family by PR #664, the four `C1` arms by PR
+#671 — at the same sampling point (`tt`/125 °C/1.80 V, `MC_MM_SWITCH` +
+`MC_PR_SWITCH`, seed 1) in the same pre-charged 20 µs window. Every figure
+below is read from the committed records on `main` at `f3992639`.
+
+### The four `C1` arms as re-measured
+
+| Arm | `C1` | Record | Supersedes | Locked | Time-to-lock | Period jitter (RMS) | vs. row 9's 1.0 % | Superseded figure |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `c1div9` | 23.19 pF | [`20261201-061347-fc292c5`](../lf-c1-jitter-sensitivity/records/20261201-061347-fc292c5.md) | `20260926-110626-044c894` | yes | 897 ns | **0.979 %** (4776 cycles) | 2.1 % under | 0.983 %, 347.4 ns |
+| **`c1div12`** | 17.41 pF | [`20261201-064222-fc292c5`](../lf-c1-jitter-sensitivity/records/20261201-064222-fc292c5.md) | `20260926-130047-c2ecc77` | yes | 2.12 µs | **1.287 %** (4470 cycles) | **28.7 % over** | 1.274 %, 1.531 µs |
+| `c1div16` | 13.07 pF | [`20261201-074042-fc292c5`](../lf-c1-jitter-sensitivity/records/20261201-074042-fc292c5.md) | `20260926-130144-c2ecc77` | yes | 9.755 µs | **2.747 %** (2560 cycles) | 175 % over | 3.086 %, 13.13 µs |
+| `c1div25` | 8.39 pF | [`20261201-071122-fc292c5`](../lf-c1-jitter-sensitivity/records/20261201-071122-fc292c5.md) | `20260926-110714-044c894` | **no** | — | none — row 9's population is post-lock | undefined | no lock |
+
+1/1 trial PASS in each; `f_out` 250 MHz and duty 52.3 % on every locked arm
+(were 249.9–250 MHz / 49.2 %). `c1div25`'s final-window mean is 188.9 MHz (was
+225.3 MHz): the frequency the loop happened to be running at when the
+transient ended, not a locked output, and it carries no jitter figure.
+
+### The readings, restated
+
+- **`c1div12` still exceeds the bound.** 1.287 % is 0.287 percentage points —
+  **28.7 %** — over row 9's 1.0 % (was 27 % over, at 1.274 %).
+- **…and still locks inside the pre-charged window.** 2.12 µs from the
+  pre-charged start (was 1.53 µs) leaves **17.88 µs** of the 20 µs window
+  (was 18.47 µs).
+- **`c1div9` still sits below the bound**, so is still unusable: 0.979 %, 2.1 %
+  under (was 1.7 % under). It is still the arm that would have produced a
+  control that cannot fire.
+- **`c1div16` still clears the bound and is still slow to lock.** 2.747 %, 175 %
+  over (was 209 %); 9.755 µs to lock (was 13.13 µs), leaving 10.245 µs of the
+  window (was 6.87 µs).
+- **`c1div25` still loses the lock** — no lock within 20 µs.
+- **The `C2` rejection stands, on a narrower margin.** Read against the
+  re-qualified `nominal` arm
+  ([`20261201-023656-b3fac0d`](../lf-c2-jitter-sensitivity/records/20261201-023656-b3fac0d.md),
+  **0.473 %**; was 0.523 %), the 8.8× `C2` arm
+  ([`20261201-041731-b3fac0d`](../lf-c2-jitter-sensitivity/records/20261201-041731-b3fac0d.md))
+  reaches **0.665 %**, ×1.406 (was ×1.082). The control needs ×2.11 (+111 %) to
+  reach the bound from that `nominal` (was +91 %), and `C1` area/12 buys ×2.72.
+  The 8.8× `C2` arm is itself still 33.5 % *under* the bound. So "an 8.8×
+  reduction moves the measured figure by 8 %, where the control needs roughly
+  +91 %" above is superseded by "+41 %, where the control needs +111 %": the
+  margin between what the control needs and what `C2` delivers is ~2.7×, not
+  ~11×.
+
+The `C1` arms' absolute figures held where the `C2` family's reading did not:
+arm by arm the re-qualified figure is within 11 % of its superseded value
+(−0.4 %, +1.0 %, −11.0 %). The ratios the superseded table is read through
+(×1.88 / ×2.44 / ×5.90) become ×2.07 / ×2.72 / ×5.81, and rise only because the
+cited `nominal` fell while the `C1` arms held.
+
+### Outcome: not moved
+
+**`C1` area/12 stays this control's DUT, and #215's six cold-start trials do
+not need a different arm.** The bracket has the same shape on the buffered DUT
+as on the unbuffered one: area/9 is under the bound; area/12 is over it and
+locks with 17.88 µs of the pre-charged window unused; area/16 is further over
+but slow; area/25 is past the lock cliff. `C1` is still the larger lever where
+the control needs one — ×2.72 against ×1.41 at the largest `C2` reduction
+measured — and area/12 is still the only arm inside both constraints.
+
+The decision rule is unchanged too: **if a `c1div12` draw comes back under the
+bound, `C1` area/16 is still the named fallback**, now about 6× `c1div12`'s
+excess over the bound (was about 8×), at 9.755 µs to lock from a pre-charged
+start.
+
+### What this annotation does not establish
+
+Scoped to the measured draw, by the two limitations
+`sim/lf-c1-jitter-sensitivity/README.md` already states:
+
+- **One draw per arm, at seed 1, in a pre-charged 20 µs window.** Not a
+  population, and not the `DR-005` cold start row 9's evidence is taken under.
+  The six cold-start draws #215 owns are what decide whether the degradation
+  was sized correctly — whether every draw both locks and misses.
+- **A cold-start lock time for a degraded arm is still not measured anywhere.**
+  `c1div12`'s 17.88 µs is a pre-charged figure; what the 50 µs cold-start
+  window costs a `C1`-starved loop on top of the nominal's 24.32–29.72 µs of
+  acquisition ramp is unmeasured. The `c1div16` fallback's censoring risk is
+  therefore still an argued one; its pre-charged lock time is 3.4 µs shorter,
+  which eases but does not measure that risk away.
+- **The spread argument is borrowed from a pre-buffer campaign.** Applying
+  `sim/pll-lock-mc`'s measured −13 %/+13 % draw-to-draw spread (record
+  `20260925-224917-3a2dd6e`) to 1.287 % gives 1.12–1.45 %, all of it over the
+  bound (was 1.11–1.44 %) — but that spread is the unbuffered `pll-lock-mc`'s
+  own, and cannot be restated until that campaign is re-qualified (#297's
+  `pll-lock`/`pll-lock-mc` group, gated on #629).
+- **The movement between the families is not attributable to one cause.** The
+  buffered `CLK` stage and the PDK revision (`c6d73a3` → `f6eeac7`, volare →
+  ciel, ngspice 46 → 47, a local run → fleet jobs) both changed between record
+  families, and a pure re-pin comparison would need the unbuffered DUT. What
+  can be said is that both sides of the new comparison — the `C1` arms and the
+  `nominal` they are read against — measure through the same buffered stage,
+  so the ratios above are internally consistent.
+
+No spec row, manifest or record is touched by this annotation, and the DUT
+this unit's testbench instantiates is unchanged: `gen_tb.py --check` and
+`gen_c1_variant.py --check` both pass on `main` at `f3992639`.
+
+### Files that still quote the superseded reading
+
+Left as found; none is a record.
+
+- This README — the seven-arm table and the prose under "What is degraded, and
+  why that": 0.523 / 0.551 / 0.566 / 0.983 / 1.274 / 3.086 %, "8 %", "+91 %",
+  "27 % over", "1.53 µs", "209 % over", "8× the jitter margin".
+- `testbench/tb.json` — `negative_control.sizing_evidence` still cites
+  `20260926-130047-c2ecc77`, its figures, and the "8% effect over an 8.8x
+  change".
+- `sim/lf-c1-jitter-sensitivity/README.md` — its `## Results` table and "not a
+  lever … an 8.8× reduction bought 8 %". The dated re-qualification of the four
+  `C1` arms is recorded in `sim/README.md`'s `lf-c1-jitter-sensitivity` row.
+- `sim/lf-c1-jitter-sensitivity/testbench/tb.json` and
+  `testbench/gen_c1_variant.py` — the two entries in the sibling unit's own
+  list of files still quoting the 8 % reading.
