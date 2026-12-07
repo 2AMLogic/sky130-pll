@@ -17,6 +17,9 @@ MEASUREMENTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MEASUREMENTS_DIR))
 
 import aggregate  # noqa: E402
+# sim/ is on sys.path once aggregate is imported (it reads the field through
+# this very module, issue #766).
+from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 
 SPEC_FIXTURE = """\
@@ -353,8 +356,9 @@ class ParseSimRecordTests(_RepoTreeTestCase):
         self.assertEqual(bare.supersedes, expected)
 
     def test_supersedes_with_trailing_prose_resolves_to_the_first_record_id(self):
-        # The way sim/harness/records_guard.py reads the field: the first
-        # record id on the line, wherever it sits (issue #687, symptom 1).
+        # The way sim/harness/records_guard.py reads the field: prose after a
+        # backticked id ends the list, and the id before it is read (issue
+        # #687, symptom 1).
         text = _sim_record("20260901-000000-1234567").replace(
             "- **Supersedes**: (none -- first record for this claim)",
             _SIM_SUPERSEDES_PROSE,
@@ -388,6 +392,64 @@ class ParseSimRecordTests(_RepoTreeTestCase):
         self.assertEqual(rec.supersedes, ())
         rec = self.parse_sim(SIM_RECORD_FIXTURE)
         self.assertEqual(rec.supersedes, ())
+
+    def test_supersedes_field_is_read_by_records_guard_supersedes_ids(self):
+        """Issue #766: `_parse_supersedes` delegates to the one definition of
+        the field's syntax, `records_guard.supersedes_ids`, over every
+        attested form of a committed `**Supersedes**` line -- bare,
+        backticked, backticked with prose, bare and backticked lists, and
+        both "first record" wordings -- rather than re-deriving it."""
+        a, b = "20260814-022011-dcd6160", "20260815-000000-cafef00"
+        attested = {
+            "bare": (a, (a,)),
+            "backticked": (f"`{a}`", (a,)),
+            "backticked with prose": (_SIM_SUPERSEDES_PROSE.split(": ", 1)[1], (a,)),
+            "bare list": (f"{a}, {b}", (a, b)),
+            "backticked list": (f"`{a}`, `{b}`", (a, b)),
+            "first record, parenthesised": ("(none -- first record for this claim)", ()),
+            "first record, bare": ("none (first record for this experiment)", ()),
+        }
+        self.assertIs(aggregate.supersedes_ids, supersedes_ids)
+        for form, (value, expected) in attested.items():
+            with self.subTest(form=form):
+                self.assertEqual(supersedes_ids(value), expected)
+                self.assertEqual(aggregate._parse_supersedes(value), expected)
+
+    def test_a_supersedes_value_the_guard_refuses_supersedes_nothing(self):
+        """Issue #766: a value outside the syntax is refused, not searched for
+        an id. The reader this replaces recovered an id from each of the
+        first four -- from the fourth a *different* id, `...-abcdef`, that
+        names no record -- and would have marked that record superseded."""
+        a = "20260101-000000-abcdef0"
+        refused = (
+            f"{a}, n/a",
+            f"{a} (note), 20260101-000001-abcdef0",
+            f"see {a}",
+            f"{a}1",
+            "the previous run",
+            "",
+        )
+        for value in refused:
+            with self.subTest(value=value):
+                with self.assertRaises(RecordsGuardError):
+                    supersedes_ids(value)
+                self.assertEqual(aggregate._parse_supersedes(value), ())
+
+        # ... and in a record, such a line leaves every record current.
+        self.write_sim(_sim_record(a), slug="vco", record_id=a)
+        for n, value in enumerate(refused[:4]):
+            newer = f"20260102-00000{n}-abcdef0"
+            self.write_sim(
+                _sim_record(newer).replace(
+                    "- **Supersedes**: (none -- first record for this claim)",
+                    f"- **Supersedes**: {value}",
+                ),
+                slug="vco",
+                record_id=newer,
+            )
+        records = aggregate.discover_evidence(self.repo_root)
+        superseded = aggregate.compute_superseded_ids(self.repo_root, records)
+        self.assertEqual(superseded, set())
 
 
 class ParseLayoutRecordTests(_RepoTreeTestCase):

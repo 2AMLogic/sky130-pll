@@ -162,13 +162,17 @@ already defines it, rather than inventing a third convention:
 - **`sim/` records**: a record is superseded if some other record in the
   same experiment names it in that other record's own `**Supersedes**`
   field (`sim/README.md`'s "Status / supersession language"). The field is
-  read the way the sim tree's own guard reads it
-  (`sim/harness/records_guard.py`): the first record id on the line, wherever
-  it sits -- a bare id, or a backticked id followed by prose. The id is then
-  matched within the superseding record's own `sim/<slug>/records/` only.
-  Record ids are `<date>-<time>-<commit7>` minted per campaign at one-second
-  resolution, so two experiments can carry the same id, and only the
-  experiment makes it unique.
+  read by `supersedes_ids` in `sim/harness/records_guard.py` -- the one
+  definition of the field's syntax, and the same parser the harness reads the
+  committed line and the `--supersedes` flag back with, so the rollup cannot
+  drift from the record writer: every id on the line, bare or backticked,
+  one or a comma-separated list, with prose allowed only after the last id.
+  A value that parser refuses -- a token that is not a record id, or a record
+  id after prose -- supersedes nothing here: the aggregator only reads a
+  committed record. Each id is then matched within the superseding record's
+  own `sim/<slug>/records/` only. Record ids are `<date>-<time>-<commit7>`
+  minted per campaign at one-second resolution, so two experiments can carry
+  the same id, and only the experiment makes it unique.
 - **`layout/` records**: a record is superseded if it is not the one named
   by its block's `reports/LATEST` pointer file (`layout/README.md`'s
   directory-layout convention). A block with no `LATEST` file is treated as
@@ -179,18 +183,20 @@ tables but are still counted in the scan summary — the append-only history
 under `sim/`/`layout/` itself is unaffected either way; this only changes
 what the *report* highlights as current.
 
-**One `Supersedes` line names one record.** The `sim/` convention is
-one-to-one: a record's `**Supersedes**` field carries a single
-`<record-id>`, and the harness refuses a `--supersedes` that is not exactly
-one existing record of the same campaign (`sim/harness/records_guard.py`).
-So when a campaign built its coverage across several records and one newer
-record re-measures all of them, the newer record can name only one, and the
-others stay listed as **current** here even though every point they carry
-has been re-measured. That is the convention as defined, not a record the
-scan missed: the campaign row of `sim/README.md` states any such coverage
-and is where to read it (the `divider-n5` and `divider-n64` rows are the
-examples at the time of writing). Widening the convention is tracked in
-#686.
+**One `Supersedes` line may name several records** (issue #686). A record's
+`**Supersedes**` field carries a single `<record-id>` or a comma-separated
+list of them, and the harness refuses a `--supersedes` that names an id
+which is not an existing record of the same campaign
+(`sim/harness/records_guard.py`). So when a campaign built its coverage
+across several records and one newer record re-measures all of them, the
+newer record names every one of them and the aggregator marks each as
+superseded. The one residual is a record superseded before the list
+existed: its superseding record could name only one id, the superseded
+record is never edited, and it stays listed as **current** here even though
+every point it carries has been re-measured. That is the append-only rule,
+not a record the scan missed -- `sim/README.md`'s "Status / supersession
+language" lists each such record in its "Documented residual" table (three
+divider-family records at the time of writing).
 
 ## Testing
 
