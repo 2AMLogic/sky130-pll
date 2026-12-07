@@ -24,6 +24,7 @@ reason this directory exists before the evidence does rather than after.
 | `evidence/characterization-report.json` | The `"kind": "generic"` envelope item 8 cites over `measurements/report.md`, with that report's SHA-256 pinned. Hand-edited, like the manifest; its `summary` states what the citation does **not** assert (see "Item 8" below). |
 | `tier-report.json` | `klt signoff --manifest … --format json` output. **Generated — do not edit.** Re-render with `bash signoff/run-signoff.sh`. |
 | `run-signoff.sh` | Renders the report (`bash signoff/run-signoff.sh`) or verifies the committed one (`--check`, which is what CI runs), after three guards `klt signoff` does not apply itself (see "Three guards this repo adds"). |
+| `manifest_guards.py` | The body of those three guards, which `run-signoff.sh` invokes before `klt signoff --manifest`; the header comment of `run-signoff.sh` says what each checks and why. A stdlib-only module (not a heredoc) so `npm run test:compile` byte-compiles it, `signoff/tests/` drives it in-process, and `readme-manifest-consistency.py` shares its manifest-evidence and generic-envelope path parsing. Needs no `klt`. |
 | `readme-manifest-consistency.py` | Checks this README and `docs/t1-gap.md` against the manifest and the rendered report: item 3's record IDs, every "N of M T1 rows met" phrase, the block kind, that item 8's envelope summary names every row its report records as FAIL or without evidence, and that this README restates no full 64-hex `sha256:` pin literal — the manifest and the cited envelopes are the authoritative holders of pin values, and hand-restated copies have gone stale on re-pin (see "Item 3"/"Item 8"). Needs no `klt`; runs in `npm run check:ci`. |
 | `item6_preconditions.py` | Re-derives, from the repo's own artifacts, which of T1 item 6's preconditions are still outstanding — the facts case **4b** below used to carry only in prose. Needs no `klt`, no PDK and no network; `--check` runs in `npm run check:ci`. |
 | `item6-preconditions.md` | That derivation. **Generated — do not edit.** Re-render with `python3 signoff/item6_preconditions.py --write`. Row 3 also states whether the control's `detected` verdict is *reachable* over the cited campaign at all, and rows 3 and 5 both name what it would cost to satisfy them together — see `sim/pll-lock-mc/analysis/negative-control/reachability.md`, which measures and derives both. |
@@ -31,7 +32,7 @@ reason this directory exists before the evidence does rather than after.
 ## Reproducing
 
 ```sh
-pip install 'klayout-tools==0.8.0'
+pip install 'klayout-tools==0.10.0'
 bash signoff/run-signoff.sh --check    # verify the committed report
 bash signoff/run-signoff.sh            # re-render it after changing the manifest
 
@@ -46,27 +47,35 @@ reads committed JSON plus its own bundled checklist. The CI `checks` job runs
 rotting — see "Negative controls" below for the eight ways it is demonstrated to
 fail rather than rot.
 
-The two pins here remain deliberately **independent**: the **grader** is `klt`
-0.7.0 (pinned in `.github/workflows/ci.yml`), and the DRC envelope it grades is
+The pins here remain deliberately **independent**: the **grader** is `klt`
+0.10.0 -- `KLT_PIN` in `run-signoff.sh`, which CI's `checks` job reads and
+installs and which `scripts/audit-headless.sh` keeps equal to its own
+`KLT_VERSION` -- and the DRC envelope it grades is
 produced by whatever `layout/requirements.txt` pins, which moves on the layout
-flow's own schedule. They coincided at 0.6.0 as of issue #157 and diverged when the grader
+flow's own schedule. The sim harness's `pdk-smoke` job and the layout flow keep
+their own 0.8.0 literals on purpose; each pin governs one thing. They coincided at 0.6.0 as of issue #157 and diverged when the grader
 moved to 0.7.0 (issue #200) — a coincidence of timing, never a coupling, and neither pin may be bumped on
 the assumption the other moved with it. Both versions are recorded in the
 report — the grader's as `build`, the envelope's inside the citation's own
 provenance — so the two pins never have to be inferred.
 
-Note also that item 3's `input_verified` is committed as `null`. That is the value every grading context sees except the exact worktree
-that produced the envelope (which is deleted when its PR merges): the layout
-flow's envelopes record a host-specific absolute path, so the grader cannot
-resolve the artifact and correctly declines to claim it re-hashed it. For item
-item 8 it was `null` by construction at the 0.6.0 pin (`klt` 0.6.0 never
+Note also that item 3's `input_verified` is committed as `true` since the
+grader moved to 0.10.0 (issue #645). Up to 0.8.0 it was `null` in every grading
+context except the exact worktree that produced the envelope: the layout
+flow's envelopes record a host-specific absolute path, and the grader resolved
+a path against the evidence file's own directory only when it was relative, so
+it correctly declined to claim it had re-hashed the artifact. 0.10.0 ships
+[klayout-tools#2771](https://github.com/2AMLogic/klayout-tools/pull/2771)
+(closing #2340): the grader now also tries the basename beside the envelope --
+the resolution guard 1 below always made -- and re-hashes `pll_top.gds` for
+real. For item 8 it was `null` by construction at the 0.6.0 pin (`klt` 0.6.0 never
 re-hashed a `generic` envelope's input) and is `true` since the grader moved to
 0.7.0 (issue #200), which verifies the repo-relative path an envelope names in
 `provenance.input.path` — the opt-in field
 [klayout-tools#2403](https://github.com/2AMLogic/klayout-tools/issues/2403)
-added. Guard 1 below still re-hashes both: item 3's by basename beside the
-envelope, item 8's at that repo-relative path. For item 8 it is now defence in
-depth rather than the only check.
+added. Guard 1 below still re-hashes both -- item 3's by basename beside the
+envelope, item 8's at that repo-relative path -- as defence in depth, and
+because the guard fails where the grader only discloses.
 
 ## Block kind: `mixed-signal`, and the partition boundary
 
@@ -105,21 +114,31 @@ as written, so it is stated here rather than borrowed.
 ## Items 1, 9, 10: tool-attested inventories
 
 Items 1, 9 and 10 are cited from envelopes produced by `klt signoff --attest
-{1,9,10} --inventory <file>` (klt 0.8.0, the pin). Nothing here hand-writes an
+{1,9,10} --inventory <file>` (klt 0.10.0, the pin). Nothing here hand-writes an
 envelope or a hash; each envelope's `status` is derived from the checks klt ran.
 
 - `signoff/inventory/` -- one `schema_version: 1` inventory per attested row
   (`item1-analog`, `item1-digital`, `item9-analog`, `item9-digital`,
   `item10`).
 - `signoff/evidence/attest-<inventory>.json` -- the produced envelope. The
-  manifest keys `1.analog`, `1.digital`, `9.analog`, `9.digital` and `10` pin
-  each inventory's content hash (the artifact the envelope binds).
+  manifest keys `1.analog`, `1.digital`, `9.analog`, `9.digital` and `10` each
+  pin the envelope's `provenance.input.content_hash`. For items 9 and 10 that
+  is the inventory's own content hash (the one artifact the envelope binds).
+  For item 1, since klt 0.9.0
+  ([klayout-tools#4764](https://github.com/2AMLogic/klayout-tools/issues/4764)),
+  it is the **combined digest** of the set the envelope binds -- every
+  inventoried source and netlist plus the inventory itself, listed one
+  `{"path", "content_hash"}` member each in `provenance.input.paths` -- so a
+  source edit fails the manifest row without `--attest --check` having to run.
 - `run-signoff.sh --check` re-attests every envelope
   (`klt signoff --attest N --inventory F --check ENVELOPE`), so editing an
   inventoried file, a netlist snapshot, or a pin fails the build instead of
   leaving a stale `met`. Regenerate with
   `klt signoff --attest N --inventory F -o signoff/evidence/attest-<name>.json`,
-  re-pin the inventory hash in the manifest, then `bash signoff/run-signoff.sh`.
+  re-pin with `klt signoff --manifest signoff/block-manifest.json --repin`
+  (it rewrites a pin only where the grader itself re-derived the live hash, and
+  reports every entry it left alone), then `bash signoff/run-signoff.sh`. A
+  tool-produced envelope is never hand-edited.
 
 What each attests, and what it does not:
 
@@ -131,9 +150,30 @@ What each attests, and what it does not:
 - Item 9: the testbench definitions (`tb.json`, `tb_*.sch`, power requests)
   of the bench directories backing each partition, `sim/selftest.sh` and
   `sim/pdk.json`; the cold start is the headless default `bash
-  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.8.0.
+  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.10.0.
   It does not run simulations. The open_pdks re-pin (#295-#299) changes
   `sim/pdk.json` and will turn item 9 stale by design.
+  **`pins.tools.klt` tracks the attestor.** Since klt 0.10.0 the attestor
+  compares it with its own version, at generation and again under `--check`,
+  so a grader bump fails item 9 until the pin follows. It is not the sim
+  harness's klt pin (the `pdk-smoke` job keeps its own literal in
+  `.github/workflows/ci.yml`): it records which klt attested the shipped
+  testbenches. After a bump, move it with the released form rather than by
+  hand, once per partition, and verify through the ordinary check:
+
+  ```sh
+  for partition in analog digital; do
+    klt signoff --attest 9 --inventory "signoff/inventory/item9-${partition}.json" \
+      --update-tool-pin -o "signoff/evidence/attest-item9-${partition}.json"
+    klt signoff --attest 9 --inventory "signoff/inventory/item9-${partition}.json" \
+      --check "signoff/evidence/attest-item9-${partition}.json"
+  done
+  ```
+
+  `--update-tool-pin` rewrites the inventory's klt pin only after the
+  re-attestation passed, and the second command is the same check CI runs.
+  Since 0.10.0 every testbench also emits a `dependency_binding` row, so an
+  envelope from before it is drift until re-attested once.
 - Item 10: README, LICENSE, `ci.yml` and the tracked `spec/` files, with
   `npm run check:ci` as a `local_only` check: `--check` carries its committed
   outcome rather than re-running it (CI runs it as the preceding step, and
@@ -163,13 +203,15 @@ text, specialized to item 10):
    so an unlisted record is not attested, and following steps 1-3 alone ends
    green with the new record silently missing; for a removal, drop its path;
 1. `klt signoff --attest 10 --inventory signoff/inventory/item10.json -o
-   signoff/evidence/attest-item10.json` (klt 0.8.0, the pin -- e.g. via
-   `uvx --from "klayout-tools==0.8.0"` where the host `klt` is not 0.8.0);
+   signoff/evidence/attest-item10.json` (klt 0.10.0, the pin -- e.g. via
+   `uvx --from "klayout-tools==0.10.0"` where the host `klt` is not 0.10.0).
+   This runs `npm run check:ci`, so finish every other edit first;
 2. when the record set changed, re-pin the inventory hash for key `10` in
    `signoff/block-manifest.json` (the manifest pins the inventory's content
    hash, which the envelope's `provenance.input.content_hash` repeats -- an
    index-row-only edit leaves the inventory byte-identical and this pin
-   unchanged);
+   unchanged). `klt signoff --manifest signoff/block-manifest.json --repin`
+   does this mechanically;
 3. `bash signoff/run-signoff.sh` to re-render `signoff/tier-report.json`.
 
 Worked precedent: `092453b`, `a0201ae` and `33872097` (the DR-015, DR-016 and
@@ -323,8 +365,13 @@ report as pinned:
   records), row 8 (lock time: every record), row 9 (period jitter, ratified by
   DR-006: both deterministic `sim/pll-lock` records; only the
   `sim/pll-lock-mc` Monte Carlo record passes) and row 14 (output duty cycle:
-  every record).
-- **No-evidence rows.** Rows 0, 1, 10, 11, 12, 15, 16, 17, 18, 19 and 20.
+  every closed-loop record; the one-point `sim/clk-output` loaded-pin subset
+  record, `sim/clk-output/records/20261206-232850-cf885c8.md`, is the row's
+  only PASS).
+- **No-evidence rows.** Rows 0, 1, 10, 11, 12, 16, 17, 18, 19 and 20. Row 15
+  (output levels and drive) left this list with that same one-point
+  `sim/clk-output` subset record, a PASS against DRAFT bounds at tt / 27 C /
+  1.80 V only.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
@@ -574,14 +621,20 @@ section's to make rather than that document's to report:
   (0.554–0.717 % RMS), which is the 5-of-5 nominal population the bullet above
   names — so the `detected` conjunct is reachable for the first time, at a
   **six**-draw control. `sim/pll-lock-mc-negative-control/` is that control's
-  committed testbench (#195): the same campaign with `design/loop-filter`'s `C2`
-  at a quarter of its drawn area and nothing else changed, sized against
-  `sim/lf-c2-jitter-sensitivity`'s own measurement of what that does to period
+  committed testbench (#195): the same campaign with `design/loop-filter`'s `C1`
+  at a twelfth of its drawn area and nothing else changed, sized against
+  `sim/lf-c1-jitter-sensitivity`'s own measurement of what that does to period
   jitter. **It has no record yet**, so every verdict in this section stands
   exactly as written and item 6 stays `unmet` — and it would stay `unmet` even
   with the control fired, because the *other* condition (a sized estimate, graded
   `undersized_sample` by the 0.7.0 grader) is untouched by it. What the control closes is one of two preconditions, which
-  is what `signoff/item6-preconditions.md` row 3 tracks.
+  is what `signoff/item6-preconditions.md` row 3 tracks. The reports that
+  section reads were re-derived against the superseding record in #215 (row 3
+  now states that `detected` is reachable from the report's own two fields);
+  the control's campaign itself was submitted once to the batch fleet there
+  and killed at the fleet's longest whole-job ceiling (7200 s, job
+  `klt-sim-5849d2befba1`), so what it waits on is #629's ceiling decision,
+  not arithmetic.
 - **Whether to size the campaign.** `sim/pll-lock-mc/analysis/README.md` is the
   full read: ≈ 400 h of simulator time to sharpen an interval around an
   already-negative Cpk, while the 200 ps measurement-resolution floor #178
@@ -631,30 +684,34 @@ production data, none of which this repo has a mechanism to check.
 
 ## Three guards this repo adds
 
-`run-signoff.sh` runs three checks before rendering. The first two exist
+`run-signoff.sh` runs three checks before rendering (their body is
+`manifest_guards.py`). The first two exist
 because the grader's freshness model leaves two doors open that matter for an
 append-only evidence repo; the third because, even at `klt` 0.7.0, the grader renders a `klt yield`
 citation with no declared negative control (or a malformed `sample_size`) `met`. All three are demonstrated below.
 
-1. **The cited artifact is re-hashed.** `klt signoff` does re-hash a citation's
+1. **The cited artifact is re-hashed.** `klt signoff` re-hashes a citation's
    input artifact when it can find it, and discloses the answer as the
-   citation's `input_verified`. It cannot find this repo's: the layout flow's
-   envelopes record the absolute path of the machine that produced them
-   (`/Users/…/pll_top.gds`), and the grader resolves a path against the
-   evidence file's own directory only when that path is *relative* — so this
-   citation reports `input_verified: null` and `input: not re-hashed`, and the
-   pinned hash is only ever compared to another claim. An edit to the committed
-   `pll_top.gds` would then leave the envelope claiming the old hash, the pin
-   matching it, and the row green. The guard resolves the artifact by basename
-   beside the envelope in its own record directory and hashes it for real. If
-   the artifact cannot be found there at all — deleted, not merely edited —
-   that is a failure too, not a warning: an unreadable pin is exactly as
-   unverified as a missing re-hash, and the guard fails loudly rather than
-   silently declining to check (issue #163; see negative control 5 below). The
-   tool gap is tracked upstream as
+   citation's `input_verified`. Up to `klt` 0.8.0 it could not find this
+   repo's: the layout flow's envelopes record the absolute path of the machine
+   that produced them (`/Users/…/pll_top.gds`), and the grader resolved a path
+   against the evidence file's own directory only when that path was
+   *relative* — so item 3's citation reported `input_verified: null`, and the
+   pinned hash was only ever compared to another claim. An edit to the
+   committed `pll_top.gds` would then have left the envelope claiming the old
+   hash, the pin matching it, and the row green. The tool gap was tracked
+   upstream as
    [klayout-tools#2340](https://github.com/2AMLogic/klayout-tools/issues/2340)
-   (cross-confirmed from this repo, per `CLAUDE.md`'s friction protocol); this
-   guard retires when that lands.
+   (cross-confirmed from this repo, per `CLAUDE.md`'s friction protocol) and is
+   fixed in 0.10.0 (klayout-tools#2771, issue #645): the grader now also tries
+   the basename beside the envelope, and reports `input_verified: true`. The
+   guard stays as defence in depth, and because it *fails* where the grader
+   only discloses. It resolves the artifact by basename beside the envelope in
+   its own record directory and hashes it for real. If the artifact cannot be
+   found there at all — deleted, not merely edited — that is a failure too,
+   not a warning: an unreadable pin is exactly as unverified as a missing
+   re-hash, and the guard fails loudly rather than silently declining to check
+   (issue #163; see negative control 5 below).
 
    **Which key names the artifact depends on the verb**: `klt drc`/`lvs`/`erc`
    envelopes call it `file`, a `klt yield` report calls its sample-set document
@@ -670,12 +727,33 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    re-hashes it from the repo root. (`source` is informational only; `klt`
    never reads it, and neither does the guard.) Every way that could go
    unchecked fails instead of warning. These cases all fail: no
-   `provenance.input.path`, an absolute or `..` path, a missing file, or an
+   `provenance.input.path`, a path that is not a canonical repo-relative file
+   path (absolute, `..`, backslash, or a `.`-prefixed, empty or trailing
+   segment -- `.` itself included, which names the repo root, not a file), a
+   missing file, or an
    envelope whose own `provenance.input.content_hash` disagrees with the
    manifest's pin (negative control 9 below). For item 8 this part of the
    guard became redundant with the grader once the pin moved past
    klayout-tools#2403 (0.7.0, issue #200); it is kept as defence in depth, and
    its tests still pin the failure cases.
+
+   **A path set (`provenance.input.paths`) is checked member by member**
+   (issue #645). That is the other shape a generic envelope takes: since
+   `klt` 0.9.0 (klayout-tools#4764) `klt signoff --attest 1` binds every
+   inventoried source and netlist plus the inventory itself, one
+   `{"path", "content_hash"}` member each, and records the combined digest of
+   the set as `provenance.input.content_hash` -- which is what the manifest
+   pins for `1.analog` and `1.digital`. The guard requires a non-empty,
+   well-formed set; refuses a member that is not a canonical repo-relative
+   path or that resolves -- symlinks followed -- outside the checkout;
+   re-hashes every member against its recorded hash; re-derives the combined
+   digest from the recorded member hashes and refuses one that was rewritten
+   without it; and, as for the singular shape, refuses an envelope whose
+   digest disagrees with the manifest's pin. A present `paths` is the binding
+   and never falls back to `path`, malformed set included -- the grader's own
+   rule, so the two never disagree about what an envelope binds. Items 9 and
+   10 stay singular: each pins its inventory alone. The cases are pinned in
+   `signoff/tests/test_path_set_envelope_guard.py`.
 2. **The cited record must be the one `LATEST` names.** A pinned hash catches
    an artifact that *changed*; it cannot catch one that was *superseded*.
    `layout/` records are append-only, so a fresh flow run mints a new
@@ -709,8 +787,8 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    `sample_size: null`. Nothing else about the report is judged: a *failing*
    campaign is still citable, and should be. The guard's retirement condition
    is now narrower too: it retires when the grader renders an undeclared control
-   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and a
-   stub in `signoff/tests/test_yield_citation_guard.py`.
+   `unmet` itself. Its cases are exercised against the real 0.7.0 grader and,
+   in-process, in `signoff/tests/test_yield_citation_guard.py`.
 
 ## Negative controls
 
@@ -726,8 +804,7 @@ demonstrated by `signoff/tests/test_item6_preconditions.py` on every CI run
 rather than once by hand, because unlike the others it needs no `klt`), and
 the ninth when item 8 was cited (issue #224 — against the real committed
 `measurements/report.md`, then restored; its guard-side cases also run on
-every CI run in `signoff/tests/test_generic_envelope_guard.py` against a stub
-`klt`):
+every CI run in `signoff/tests/test_generic_envelope_guard.py`, in-process):
 
 | Injected fault | Result |
 | --- | --- |
@@ -736,7 +813,7 @@ every CI run in `signoff/tests/test_generic_envelope_guard.py` against a stub
 | The envelope's own `provenance.input.content_hash` changed (it ran against a different revision than the claim) | `klt signoff` re-grades item 3 `unmet` / `stale_evidence`, `t1_met_count` 2 → 0, the committed report no longer matches, `--check` exits 1 |
 | One field of the committed `tier-report.json` hand-edited | `--check` prints the diff (`"t1_met_count": 99` → `2`) and exits 1 |
 | `pll_top.gds` deleted outright (not edited — the cited artifact is simply gone) | guard 1 fails: `layout/pll/reports/<record>/pll_top.gds is missing -- layout/pll/reports/<record>/drc.json's pinned content_hash cannot be re-verified because the cited artifact is gone, not merely changed`, exit 1. This is the one case guard 1 used to let through (issue #163): re-run against the pre-fix script with the identical scratch record, `rm pll_top.gds` printed only `warning: … not found` and `--check` still reported `signoff/tier-report.json is current.` and exited 0 — the exact false-pass the fix above closes. |
-| Item 6 cited at `yield-evidence/klt-yield-report.json`, pinned correctly to its sample document | guard 3 fails, exit 1: `measurement 'period_jitter_rms_pct': no negative_control is declared -- nothing demonstrates these statistics can detect a degraded design`. (Before the grader moved to 0.7.0 it also named `sample_size.verdict is 'insufficient'`; that is now the grader's `unmet` / `undersized_sample`, and the guard no longer refuses it.) Without the guard the same manifest renders item 6 `unmet` / `undersized_sample` under 0.7.0 — the pre-0.7.0 false green (`t1_met_count` 2 → 4) is gone for this report, but a *sized* report with no control would render `met`. The converse is checked too, so the guard is a gate and not a blanket refusal: `signoff/tests/test_yield_citation_guard.py` cites scratch copies with a declared control (sized or not, `detected` or `not_detected`) and all pass the guard, while an undeclared or non-block control, an absent `sample_size`, and an unknown verdict are refused. |
+| Item 6 cited at `yield-evidence/klt-yield-report.json`, pinned correctly to its sample document (the report as committed before #215's re-derivation; the re-derived report still declares no control, so the same refusal stands) | guard 3 fails, exit 1: `measurement 'period_jitter_rms_pct': no negative_control is declared -- nothing demonstrates these statistics can detect a degraded design`. (Before the grader moved to 0.7.0 it also named `sample_size.verdict is 'insufficient'`; that is now the grader's `unmet` / `undersized_sample`, and the guard no longer refuses it.) Without the guard the same manifest renders item 6 `unmet` / `undersized_sample` under 0.7.0 — the pre-0.7.0 false green (`t1_met_count` 2 → 4) is gone for this report, but a *sized* report with no control would render `met`. The converse is checked too, so the guard is a gate and not a blanket refusal: `signoff/tests/test_yield_citation_guard.py` cites scratch copies with a declared control (sized or not, `detected` or `not_detected`) and all pass the guard, while an undeclared or non-block control, an absent `sample_size`, and an unknown verdict are refused. |
 | The same citation pinned to the report's own SHA-256 instead of its sample document's | guard 1 fails: `sim/pll-lock-mc/analysis/yield-evidence/mc-samples.json hashes to sha256:2416e830… but the manifest pins sha256:ccc0b324…`, exit 1. Re-run against the pre-#182 script with the identical manifest, this printed only `warning: … names no input artifact -- its pinned content_hash could not be re-hashed` and rendered anyway: the pin was compared to nothing at all. It survived only because `klt signoff` independently re-hashes what a yield report names (that path is relative, unlike the layout envelopes' — see guard 1) and graded the row `stale_evidence`. A pin nobody checks that happens to be caught by the grader is not a guard. |
 | Any one of item 6's preconditions flipped state (a `negative_control` declared, `sample_size.verdict` → `sufficient`, a `sim/pll-lock` record carrying a period-jitter column, `monte_carlo.process` turned off, the manifest citing item 6 while a row is still `unmet`) | `python3 signoff/item6_preconditions.py --check` exits 1, naming the document as drifted, and `npm run check:ci` fails. Measured on the real repo for the case most likely to arrive first: dropping a scratch `sim/pll-lock` record carrying a `Period jitter` column into `records/` flips row 4b to `met`, takes the summary from `3 of 6 preconditions outstanding` to `2 of 6`, and `--check` exits 1 — removing it again restores `is current.` and exit 0. Both directions are pinned in CI too: `signoff/tests/test_item6_preconditions.py` drives every row from a synthetic fact set in its met **and** its unmet state, so the document is shown to report the repo rather than to hardcode `unmet` — the same objection guard 3 had to answer. It also fails closed: an input artifact that is missing, unparseable, or not the shape claimed raises rather than rendering a document that has quietly dropped a fact. |
 | One byte of `measurements/report.md` changed (the characterization report moves under item 8's pin), either appended or overwritten in place | guard 1 fails, exit 1: `item 8.analog: measurements/report.md hashes to sha256:ac4469c1…, but the manifest pins sha256:9e7e1de4…` (appended space; overwriting the first byte in place instead hashes to `sha256:dbf7a355…` and fails the same way). Restoring the file restores `is current.` and exit 0. **Without the guard the tamper is invisible**: `klt signoff --manifest` run directly on the overwritten file renders a byte-identical report with item 8 still `met`, because the grader compares the pin only with the envelope's own claim and never re-hashes a generic envelope's input. |
@@ -747,7 +824,7 @@ The sibling canary `2AMLogic/gf180-pll` vendors a pinned copy of
 `design-evidence-tiers.md` and passes `--tiers-doc`, because the `klt` release
 available when it was written (0.5.0) bundled a **ten**-item checklist and T1
 item 11 had landed upstream days earlier. That bridge is unnecessary here:
-`klayout-tools` 0.7.0 bundles the eleven-item checklist, so this repo grades
+`klayout-tools` 0.10.0 (the pin) bundles the eleven-item checklist, so this repo grades
 against the copy inside the pinned wheel and vendors nothing. The report
 records which document it used and pins its content
 (`source_doc` plus `source_doc_content_hash`), so a checklist that changes

@@ -14,6 +14,7 @@
   ],
   "supply_nominal": 1.8,
   "supply_tolerance": 0,
+  "batch_image_profile": "simlong",
   "measure": {
     "node": "CLK",
     "tran_step": "20p",

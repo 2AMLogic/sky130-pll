@@ -81,8 +81,12 @@ SOURCE_UNDECLARED = "undeclared"
 SOURCE_MALFORMED = "malformed"
 
 # A record ID is always <YYYYMMDD>-<HHMMSS>-<short-git-sha> (sim/README.md,
-# layout/README.md).
-RECORD_ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]+$")
+# layout/README.md; the sha is seven characters, `sim/harness/report.py`'s
+# `make_record_id`). Unanchored, and otherwise identical to
+# `sim/harness/records_guard.RECORD_ID_RE`, so that a `**Supersedes**` line
+# resolves here exactly the way the sim tree's own guard resolves it: the
+# first record id on the line, wherever it sits (issue #687).
+RECORD_ID_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
 
 
 def _parse_spec_row_refs(text: str) -> list[int]:
@@ -167,6 +171,12 @@ def _read_declaration(path: Path, key_holder) -> SpecRowCitation | None:
     )
 
 
+def _declaration_relpath(kind: str, block: str) -> str:
+    if kind == "sim":
+        return f"sim/{block}/testbench/tb.json"
+    return f"layout/{block}/spec-rows.json"
+
+
 def _declared_spec_rows(repo_root: Path, kind: str, block: str) -> SpecRowCitation | None:
     """The experiment's own declaration, used only when a record has none.
 
@@ -181,11 +191,8 @@ def _declared_spec_rows(repo_root: Path, kind: str, block: str) -> SpecRowCitati
     This is a shrinking legacy path, not a parallel convention: every record
     minted from here on carries its own line and never reaches this fallback.
     """
-    if kind == "sim":
-        rel = Path("sim") / block / "testbench" / "tb.json"
-    else:
-        rel = Path("layout") / block / "spec-rows.json"
-    return _read_declaration(repo_root / rel, rel.as_posix())
+    rel = _declaration_relpath(kind, block)
+    return _read_declaration(repo_root / rel, rel)
 
 
 def _resolve_citation(
@@ -226,20 +233,29 @@ class EvidenceRecord:
     detail: str
     spec_rows: list[int]
     path: Path  # repo-root-relative
-    supersedes: str | None = None
+    supersedes: tuple[str, ...] = ()  # every id on its **Supersedes** line
     spec_rows_source: str = SOURCE_RECORD
     spec_rows_note: str = ""
 
     def citation(self) -> str:
         return f"`{self.path.as_posix()}`"
 
+    @property
+    def key(self) -> tuple[str, str, str]:
+        """`(kind, block, record_id)`: the identity supersession is keyed on.
+
+        A record id is minted per campaign -- `<date>-<time>-<commit7>` at
+        one-second resolution (`sim/harness/report.make_record_id`) -- so two
+        experiments can carry the same id, and `records_guard` only validates
+        a `Supersedes` pointer within one campaign's own `records/`. The
+        experiment is what makes the id unique, so it belongs in the key
+        (issue #687).
+        """
+        return (self.kind, self.block, self.record_id)
+
     def declared_in(self) -> str:
         """The experiment declaration a manifest-sourced citation came from."""
-        return (
-            f"sim/{self.block}/testbench/tb.json"
-            if self.kind == "sim"
-            else f"layout/{self.block}/spec-rows.json"
-        )
+        return _declaration_relpath(self.kind, self.block)
 
     def rows_provenance(self) -> str:
         """Human-readable "on whose authority" for the rows above."""
@@ -281,6 +297,29 @@ def parse_spec_rows(spec_path: Path) -> list[SpecRow]:
     return rows
 
 
+def _parse_supersedes(value: str) -> tuple[str, ...]:
+    """The record ids a `**Supersedes**` field names, in order and without
+    repeats, read the way the sim tree's own guard reads it
+    (`sim/harness/records_guard._parse_supersedes`).
+
+    The field is one id, a comma-separated list of them (issue #686 -- a
+    re-qualification that re-measures several records names them all), a
+    backticked id followed by prose, or one of the two "first record"
+    wordings. Each comma-separated token is *searched* for its id, so the
+    prose form still resolves (issue #687). Where the guard refuses an
+    unparseable value at write time, a committed record is only read: a
+    value naming no id supersedes nothing.
+    """
+    if value.startswith("(none") or re.match(r"none\b", value):
+        return ()
+    ids: list[str] = []
+    for token in value.split(","):
+        found = RECORD_ID_RE.search(token)
+        if found and found.group(0) not in ids:
+            ids.append(found.group(0))
+    return tuple(ids)
+
+
 _SIM_FIELD_RE = {
     "record_id": re.compile(r"^-\s*\*\*Record ID\*\*:\s*(.+)$", re.MULTILINE),
     "claim": re.compile(r"^-\s*\*\*Claim\*\*:\s*(.+)$", re.MULTILINE),
@@ -309,11 +348,7 @@ def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     verdict = overall.group(1) if overall else "UNKNOWN"
     detail = (overall.group(2) or "").strip() if overall else ""
 
-    supersedes_raw = field_value("supersedes")
-    supersedes = None
-    candidate = supersedes_raw.strip("`() ")
-    if RECORD_ID_RE.match(candidate):
-        supersedes = candidate
+    supersedes = _parse_supersedes(field_value("supersedes"))
 
     slug = path.relative_to(repo_root).parts[1]  # sim/<slug>/records/<id>.md
     citation = _resolve_citation(text, repo_root=repo_root, kind="sim", block=slug)
@@ -382,7 +417,7 @@ def parse_layout_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
         detail=detail,
         spec_rows=citation.rows,
         path=path.relative_to(repo_root),
-        supersedes=None,
+        supersedes=(),
         spec_rows_source=citation.source,
         spec_rows_note=citation.note,
     )
@@ -407,26 +442,43 @@ def _layout_latest_ids(repo_root: Path, records: list[EvidenceRecord]) -> dict[s
     return latest
 
 
-def compute_superseded_ids(repo_root: Path, records: list[EvidenceRecord]) -> set[str]:
-    """Record IDs that a newer record (sim) or a `LATEST` pointer (layout)
-    marks as no longer current.
+def compute_superseded_ids(
+    repo_root: Path, records: list[EvidenceRecord]
+) -> set[tuple[str, str, str]]:
+    """`EvidenceRecord.key`s of the records a newer record (sim) or a
+    `LATEST` pointer (layout) marks as no longer current.
 
     Mirrors each tree's own status/supersession convention rather than
     inventing a new one: sim/README.md's "Status / supersession language"
-    (`Supersedes` field on the newer record) and layout/README.md's
-    `reports/LATEST` pointer.
+    (`Supersedes` field on the newer record -- every id of a list, issue
+    #686) and layout/README.md's
+    `reports/LATEST` pointer. A record naming itself supersedes nothing by
+    that token: the rollup never omits a record over its own malformed line.
+
+    Both are scoped to the experiment, as each tree defines them: a sim
+    record's `Supersedes` target is resolved among that record's own
+    `sim/<slug>/records/`, and a `LATEST` pointer governs only its own
+    `layout/<block>/reports/`. Keyed on the bare id, one experiment's
+    supersession reached every experiment holding the same id (issue #687).
+    The result holds only records that exist, so its size is exactly the
+    number excluded from the rollup.
     """
-    superseded: set[str] = set()
+    named: set[tuple[str, str, str]] = set()
     for r in records:
-        if r.supersedes:
-            superseded.add(r.supersedes)
+        named.update(
+            (r.kind, r.block, s) for s in r.supersedes if s != r.record_id
+        )
     latest_by_block = _layout_latest_ids(repo_root, records)
+
+    superseded: set[tuple[str, str, str]] = set()
     for r in records:
+        if r.key in named:
+            superseded.add(r.key)
         if r.kind != "layout":
             continue
         latest = latest_by_block.get(r.block)
         if latest and r.record_id != latest:
-            superseded.add(r.record_id)
+            superseded.add(r.key)
     return superseded
 
 
@@ -492,8 +544,8 @@ class ReportData:
 
 
 def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, repo_root: Path) -> ReportData:
-    superseded_ids = compute_superseded_ids(repo_root, records)
-    current = [r for r in records if r.record_id not in superseded_ids]
+    superseded = compute_superseded_ids(repo_root, records)
+    current = [r for r in records if r.key not in superseded]
 
     rows: dict[int, list[EvidenceRecord]] = {row.number: [] for row in spec_rows}
     unmapped: list[EvidenceRecord] = []
@@ -521,7 +573,7 @@ def build_report(spec_rows: list[SpecRow], records: list[EvidenceRecord], *, rep
         rows=rows,
         unmapped=unmapped,
         total_scanned=len(records),
-        superseded_count=len(superseded_ids),
+        superseded_count=len(superseded),
         fmax=fmax,
     )
 
@@ -535,6 +587,27 @@ def _all_current(data: ReportData) -> list[EvidenceRecord]:
         for rec in recs:
             seen.setdefault(f"{rec.kind}:{rec.path.as_posix()}", rec)
     return list(seen.values())
+
+
+def scan_summary(data: ReportData) -> dict[str, int]:
+    """Scan and citation-provenance tallies across current records."""
+    current = _all_current(data)
+    return {
+        "total_scanned": data.total_scanned,
+        "superseded": data.superseded_count,
+        "current": data.total_scanned - data.superseded_count,
+        "cited_by_record": sum(
+            1 for r in current if r.spec_rows_source == SOURCE_RECORD
+        ),
+        "cited_by_manifest": sum(
+            1 for r in current if r.spec_rows_source == SOURCE_MANIFEST
+        ),
+        "undeclared": sum(
+            1
+            for r in current
+            if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
+        ),
+    }
 
 
 def _fmax_mhz(value: float | None) -> str:
@@ -675,34 +748,23 @@ def render_markdown(data: ReportData) -> str:
             )
     a("")
     _render_fmax_section(a, data)
+    summary = scan_summary(data)
     a("## Scan summary")
     a("")
-    a(f"- Evidence records scanned: {data.total_scanned}")
-    current_count = data.total_scanned - data.superseded_count
-    a(f"- Current (non-superseded): {current_count}")
+    a(f"- Evidence records scanned: {summary['total_scanned']}")
+    a(f"- Current (non-superseded): {summary['current']}")
     a(
         "- Superseded (excluded from the tables above; still retained, "
-        f"append-only, under `sim/`/`layout/`): {data.superseded_count}"
+        f"append-only, under `sim/`/`layout/`): {summary['superseded']}"
     )
-    by_record = sum(
-        1 for r in _all_current(data) if r.spec_rows_source == SOURCE_RECORD
-    )
-    by_manifest = sum(
-        1 for r in _all_current(data) if r.spec_rows_source == SOURCE_MANIFEST
-    )
-    undeclared = sum(
-        1
-        for r in _all_current(data)
-        if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
-    )
-    a(f"- Spec-row citation stated by the record itself: {by_record}")
+    a(f"- Spec-row citation stated by the record itself: {summary['cited_by_record']}")
     a(
         "- Spec-row citation resolved from the experiment's own declaration "
         "(`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) "
         "because the record predates the convention and is append-only: "
-        f"{by_manifest}"
+        f"{summary['cited_by_manifest']}"
     )
-    a(f"- **Current records with no spec-row declaration at all: {undeclared}**")
+    a(f"- **Current records with no spec-row declaration at all: {summary['undeclared']}**")
     a("")
     return "\n".join(lines)
 
@@ -735,22 +797,7 @@ def render_json(data: ReportData) -> str:
             for row in data.spec_rows
         ],
         "unmapped_evidence": [rec_dict(r) for r in data.unmapped],
-        "scan_summary": {
-            "total_scanned": data.total_scanned,
-            "superseded": data.superseded_count,
-            "current": data.total_scanned - data.superseded_count,
-            "cited_by_record": sum(
-                1 for r in _all_current(data) if r.spec_rows_source == SOURCE_RECORD
-            ),
-            "cited_by_manifest": sum(
-                1 for r in _all_current(data) if r.spec_rows_source == SOURCE_MANIFEST
-            ),
-            "undeclared": sum(
-                1
-                for r in _all_current(data)
-                if r.spec_rows_source in (SOURCE_UNDECLARED, SOURCE_MALFORMED)
-            ),
-        },
+        "scan_summary": scan_summary(data),
     }
     return json.dumps(payload, indent=2) + "\n"
 

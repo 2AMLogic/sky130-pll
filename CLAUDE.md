@@ -55,7 +55,7 @@ bash scripts/audit-headless.sh
 ```
 
 It uses `uv` (a prerequisite it never installs; so are bash, node and npm) to
-build a cached Python 3.11 + `klayout-tools==0.8.0` environment outside the
+build a cached Python 3.11 + `klayout-tools==0.10.0` environment outside the
 checkout, then runs `npm run check:ci` and `bash signoff/run-signoff.sh --check`
 with that environment on PATH, stopping at the first failure. It never runs
 simulation, installs the PDK or regenerates signoff evidence. When reporting,
@@ -67,7 +67,7 @@ gap, not a repository regression. Do not call this wrapper from `check:ci`.
 This repository uses [Loom](https://github.com/rjwalters/loom) for AI-powered development orchestration — see the Loom repository for the full guide (roles, labels, worktrees, configuration). When installed, Loom also writes a locally-substituted copy of that guide to `.loom/CLAUDE.md`.
 <!-- END LOOM ORCHESTRATION -->
 <!-- BEGIN REPO-SKILLS -->
-This repository has [Repo Skills](https://github.com/rjwalters/repo) v0.26.1 installed —
+This repository has [Repo Skills](https://github.com/2AMLogic/repo) v0.27.3 installed —
 general repository hygiene and environment commands invoked as `/repo:<command>`. Run
 `/repo:help` for the command list, or see `.claude/skills/repo/SKILL.md` for the full
 guide. Hygiene commands apply safe, reversible fixes by default and report each

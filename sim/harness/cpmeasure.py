@@ -108,6 +108,7 @@ _ALLOWED_KEYS = frozenset(
         "frequency_hz", "duty", "rise_s", "fall_s", "first_edge_s",
         "vctrl_fractions", "phase_offsets_s", "settle_periods",
         "integrate_periods", "dump_step_s", "max_step_s", "timeout_s",
+        "shard_timeout_s",
         "plateau_offset_s", "slope_offset_s", "compliance_tolerance",
         "settle_tolerance", "op", "diagnostic",
     }
@@ -175,6 +176,7 @@ class CpSpec:
     dump_step_s: float
     max_step_s: float
     timeout_s: int = 900
+    shard_timeout_s: int | None = None
     plateau_offset_s: float = 25e-9
     slope_offset_s: float = 0.1e-9
     compliance_tolerance: float = 0.1
@@ -346,6 +348,18 @@ class CpSpec:
                 labels.add(raw["label"])
                 op_vectors.append(OpVector(label=raw["label"], expr=raw["expr"]))
 
+        timeout_s = int(block.get("timeout_s", 900))
+        if timeout_s < 1:
+            raise CpError("manifest `cp.timeout_s` must be an integer >= 1")
+        raw_shard_timeout = block.get("shard_timeout_s")
+        shard_timeout_s = None
+        if raw_shard_timeout is not None:
+            if isinstance(raw_shard_timeout, bool) or not isinstance(raw_shard_timeout, int) or raw_shard_timeout < 1:
+                raise CpError("manifest `cp.shard_timeout_s` must be an integer >= 1")
+            if raw_shard_timeout > timeout_s:
+                raise CpError("manifest `cp.shard_timeout_s` must be <= `cp.timeout_s`")
+            shard_timeout_s = raw_shard_timeout
+
         spec = cls(
             clamp_source=name("clamp_source"),
             ref_source=name("ref_source"),
@@ -363,7 +377,8 @@ class CpSpec:
             integrate_periods=count("integrate_periods", 1),
             dump_step_s=dump_step,
             max_step_s=max_step,
-            timeout_s=int(block.get("timeout_s", 900)),
+            timeout_s=timeout_s,
+            shard_timeout_s=shard_timeout_s,
             plateau_offset_s=num("plateau_offset_s", block.get("plateau_offset_s", 25e-9)),
             slope_offset_s=num("slope_offset_s", block.get("slope_offset_s", 0.1e-9)),
             compliance_tolerance=tol_c,
@@ -448,14 +463,53 @@ def sweep_dump_name(vi: int, pj: int, prefix: str = "", *, diagnostic: bool = Fa
     return f"{prefix}{'cpdiag' if diagnostic else 'cp'}_v{vi:02d}_p{pj:02d}.raw"
 
 
-def waveform_names(spec: CpSpec, prefix: str = "", *, include_diagnostic: bool = True) -> list:
-    """Every dump the control block writes, in execution order."""
+def sweep_coordinates(spec: CpSpec) -> list:
+    """The main grid's `(vi, pj)` pairs in execution order (VCTRL-major)."""
+    return [
+        (vi, pj)
+        for vi in range(len(spec.vctrl_fractions))
+        for pj in range(len(spec.phase_offsets_s))
+    ]
+
+
+def _checked_coordinates(spec: CpSpec, coordinates) -> list:
+    """Validate a caller-supplied subset of the main grid: every pair inside
+    the sweep, none listed twice (the batch route's shards partition the grid
+    exactly once, and a duplicate dump name would be written by two decks)."""
+    coords = [tuple(c) for c in coordinates]
+    nv, np_ = len(spec.vctrl_fractions), len(spec.phase_offsets_s)
+    seen = set()
+    for c in coords:
+        if len(c) != 2:
+            raise CpError(f"coordinate {c!r} is not a (vctrl_index, phase_index) pair")
+        vi, pj = c
+        if not (0 <= vi < nv and 0 <= pj < np_):
+            raise CpError(f"coordinate {(vi, pj)} lies outside the {nv} x {np_} sweep")
+        if (vi, pj) in seen:
+            raise CpError(f"coordinate {(vi, pj)} is listed twice")
+        seen.add((vi, pj))
+    return coords
+
+
+def waveform_names(
+    spec: CpSpec,
+    prefix: str = "",
+    *,
+    include_diagnostic: bool = True,
+    coordinates=None,
+    include_op: bool = True,
+) -> list:
+    """Every dump the control block writes, in execution order.
+
+    `coordinates`, `include_op` and `include_diagnostic` select the part of
+    the point the block runs, exactly as for :func:`build_cp_control_block`
+    (the batch route ships one point as several such shard decks, issue #625);
+    the defaults are the whole point."""
     names = []
-    if spec.op_vectors:
+    if include_op and spec.op_vectors:
         names.append(op_dump_name(prefix))
-    for vi in range(len(spec.vctrl_fractions)):
-        for pj in range(len(spec.phase_offsets_s)):
-            names.append(sweep_dump_name(vi, pj, prefix))
+    pairs = sweep_coordinates(spec) if coordinates is None else _checked_coordinates(spec, coordinates)
+    names += [sweep_dump_name(vi, pj, prefix) for vi, pj in pairs]
     if include_diagnostic:
         names += [sweep_dump_name(vi, pj, prefix, diagnostic=True) for vi, pj in spec.diagnostic_coordinates()]
     return names
@@ -486,7 +540,13 @@ def _tran_lines(spec, vdd, vi, pj, dump, step, max_step, vectors) -> list:
 
 
 def build_cp_control_block(
-    spec: CpSpec, vdd: float, prefix: str = "", *, include_diagnostic: bool = True
+    spec: CpSpec,
+    vdd: float,
+    prefix: str = "",
+    *,
+    include_diagnostic: bool = True,
+    coordinates=None,
+    include_op: bool = True,
 ) -> str:
     """Compose the `.control` section for one PVT point (given its VDD).
 
@@ -494,6 +554,14 @@ def build_cp_control_block(
     midrail) with its own dump, then one transient per VCTRL x phase
     coordinate, then the optional finer-grid diagnostic transients. All run
     in one ngspice invocation so the model library is parsed once per point.
+
+    `coordinates` (default: the whole main grid), `include_op` and
+    `include_diagnostic` restrict the block to part of the point. The batch
+    route does that to ship one point as several shard decks that fit the
+    fleet's whole-job ceiling (issue #625): every shard keeps this header,
+    the same `save` set and the completion marker, and each transient keeps
+    its dump name, so the reducer reads a point's shards exactly as it reads
+    the one-deck local run.
     """
     if not (isinstance(vdd, (int, float)) and math.isfinite(vdd) and vdd > 0):
         raise CpError(f"vdd must be a positive finite number, got {vdd!r}")
@@ -504,7 +572,7 @@ def build_cp_control_block(
     saves = [spec.clamp_vector, f"v({spec.up_gate.node})", f"v({spec.dn_gate.node})"]
     saves += [v.expr for v in spec.op_vectors if v.expr not in saves]
     lines.append("save " + " ".join(saves))
-    if spec.op_vectors:
+    if include_op and spec.op_vectors:
         mid = spec.midrail_index()
         if mid is None:
             raise CpError("operating point needs 0.5 in cp.vctrl_fractions")
@@ -520,12 +588,12 @@ def build_cp_control_block(
             "wrdata " + op_dump_name(prefix) + " " + " ".join(v.expr for v in spec.op_vectors),
             "destroy all",
         ]
-    for vi in range(len(spec.vctrl_fractions)):
-        for pj in range(len(spec.phase_offsets_s)):
-            lines += _tran_lines(
-                spec, vdd, vi, pj, sweep_dump_name(vi, pj, prefix),
-                spec.dump_step_s, spec.max_step_s, tran_vectors,
-            )
+    pairs = sweep_coordinates(spec) if coordinates is None else _checked_coordinates(spec, coordinates)
+    for vi, pj in pairs:
+        lines += _tran_lines(
+            spec, vdd, vi, pj, sweep_dump_name(vi, pj, prefix),
+            spec.dump_step_s, spec.max_step_s, tran_vectors,
+        )
     if include_diagnostic and spec.diagnostic is not None:
         for vi, pj in spec.diagnostic_coordinates():
             lines += _tran_lines(

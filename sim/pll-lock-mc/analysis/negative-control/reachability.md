@@ -2,13 +2,13 @@
 
 **Generated** by `sim/pll-lock-mc/analysis/negative_control_reachability.py` -- do not edit. `python3 sim/pll-lock-mc/analysis/negative_control_reachability.py --check` re-derives every figure below from the committed artifact that carries it and fails on any drift; it runs in `npm run check:ci`.
 
-T1 item 6 requires a deterministic negative control, and `signoff/run-signoff.sh`'s guard 3 will only accept a citation whose `negative_control.verdict` is `detected`. #195 was filed to build that control as a seeded, degraded variant of the DUT re-drawn through this campaign, and its own open question 3 asks whether `detected` is reachable at all before that simulator time is spent. This document answers it.
+T1 item 6 requires a deterministic negative control, which `klt signoff` grades `met` only when the cited report's `negative_control.verdict` is `detected`. #195 was filed to build that control as a seeded, degraded variant of the DUT re-drawn through this campaign, and its own open question 3 asks whether `detected` is reachable at all before that simulator time is spent. This document answers it.
 
-**Verdict: `detected` is UNREACHABLE over this campaign.**
+**Verdict: `detected` is REACHABLE over this campaign.**
 
 ## The rule
 
-`klt yield` decides the verdict with two comparisons and nothing else (`native/yield/src/estimate.rs:1193-1199`, upstream tag `v0.6.0` / commit `c622e8ad` -- the revision that built every `klt yield` output committed in this directory):
+`klt yield` decides the verdict with two comparisons and nothing else (`native/yield/src/estimate.rs:1403-1404`, upstream tag `v0.8.0` / commit `c572046b` -- the revision `klt-yield-env.sh` builds, i.e. the one that built every `klt yield` output committed in this directory):
 
 ```rust
 let degradation_detected = empirical.estimate < nominal_empirical.estimate
@@ -21,14 +21,14 @@ let degradation_detected = empirical.estimate < nominal_empirical.estimate
 
 | Mapping of the two censored draws | `yield.empirical.estimate` | interval lower bound | reachability |
 | --- | --- | --- | --- |
-| `errored` (primary) -- `sim/pll-lock-mc/analysis/yield-evidence/klt-yield-report.json` | 0.000000 | 0.000000 | **unreachable** -- no control can be below both |
-| `failed_unmeasurable` (sensitivity check) -- `sim/pll-lock-mc/analysis/yield-evidence/klt-yield-report-censored-as-failures.json` | 0.000000 | 0.000000 | **unreachable** -- no control can be below both |
+| `errored` (primary) -- `sim/pll-lock-mc/analysis/yield-evidence/klt-yield-report.json` | 1.000000 | 0.478176 | **reachable** -- a control needs a yield below 1.000000 and an interval upper bound below 0.478176 |
+| `failed_unmeasurable` (sensitivity check) -- `sim/pll-lock-mc/analysis/yield-evidence/klt-yield-report-censored-as-failures.json` | 1.000000 | 0.478176 | **reachable** -- a control needs a yield below 1.000000 and an interval upper bound below 0.478176 |
 
-Both mappings put the nominal estimate and its interval's lower bound at zero: not one of the draws that produced a measurement met ratified row 9's 1.0 % bound. Substituting those zeros leaves `(something >= 0) < 0` on both sides of the `&&`, which no control can satisfy.
+Both mappings put the nominal estimate at 1.000000 and its interval's lower bound at 0.478176: 5 of the 5 draws that produced a measurement met ratified row 9's 1.0 % bound. An all-failing control is `detected` when its own interval's upper bound falls below that lower bound, which is a statement about its size: the smallest is 6 draws (the frontier below), and `sim/pll-lock-mc-negative-control` draws six.
 
 ## The probes
 
-Reading a rule out of the tool's source is a claim about the tool, so it is checked rather than asserted. Each row is an executed `klt yield` run whose input and output are both committed under `negative-control/`. The populations are **synthetic** -- these are evidence about `klt yield`, not about the PLL -- and use exactly two sample values: 0.500 % (inside row 9's bound) and 2.169 % (outside it, the campaign's own fitted mean). Every control is the strongest degradation the schema can express: every draw `failed_unmeasurable`, i.e. 0 passes out of N.
+Reading a rule out of the tool's source is a claim about the tool, so it is checked rather than asserted. Each row is an executed `klt yield` run whose input and output are both committed under `negative-control/`. The populations are **synthetic** -- these are evidence about `klt yield`, not about the PLL -- and use exactly two sample values: 0.500 % (inside row 9's bound) and 2.169 % (outside it -- the superseded record's own fitted mean, the population the probe set was drawn against). Every control is the strongest degradation the schema can express: every draw `failed_unmeasurable`, i.e. 0 passes out of N.
 
 | Probe | Nominal | Control | Verdict | What it settles |
 | --- | --- | --- | --- | --- |
@@ -46,7 +46,7 @@ Reading a rule out of the tool's source is a claim about the tool, so it is chec
 
 Three things those rows establish that prose could not:
 
-1. **Probe 1**: the campaign as committed cannot produce `detected`, and the control it is checked against is not a weak one -- it is 1000 draws, every one of them outside the measurable regime. There is no stronger control to build.
+1. **Probe 1**: a nominal population in which no measurable draw passes -- the superseded record's -- cannot produce `detected`, and the control it is checked against is not a weak one: it is 1000 draws, every one of them outside the measurable regime. There is no stronger control to build, so what that population needed was not a control.
 2. **Probes 2 and 3**: neither widening the population to `required_n` = 183 nor landing a single passing draw changes that. The threshold is on the nominal interval's *lower* bound, which a near-zero yield does not lift past even a 1000-draw control's upper bound.
 3. **Probe 4**: a control the size #195 costs at 5 draws, checked against a 5-draw nominal in which *every* draw passes, is still `not_detected` -- a 5-draw control's own 95 % interval still reaches 0.521824, while the best lower bound a 5-draw nominal can reach, at 5 of 5 passing, is 0.478176. This is a statement about a control **sized to match its nominal**, and the next section shows it is not a statement about small populations: probe 7 is the identical 5-of-5 nominal against a 6-draw control, and it is `detected`.
 
@@ -94,26 +94,26 @@ The table also prices the trade the other way. Probe 6 needs a 183-draw control 
 
 Probe 10 is the only row with a **yes**, and it is the cheapest one there is: 183 measurable draws with *every* draw meeting row 9, against a control at `klt yield`'s own 2-draw minimum. Probe 11 is that same campaign with a single draw missing the bound -- still `detected`, no longer sized, because one failure moves it off the zero-failures branch and `required_n` goes to 209.
 
-So the cost of a citable item 6 is a function of how well the design does, and it is **not monotone**. Each row below is the smallest campaign that is sized at that pass rate, the smallest control that is then `detected`, and what the pair costs at the 3-of-5 lock rate this campaign observed and the ~1 h 20 m per trial its record's execution notes give:
+So the cost of a citable item 6 is a function of how well the design does, and it is **not monotone**. Each row below is the smallest campaign that is sized at that pass rate, the smallest control that is then `detected`, and what the pair costs at the 5-of-5 lock rate this campaign observed and the ~1 h 20 m per trial its record's execution notes give:
 
 | Nominal pass rate | measurable draws needed | control draws | total drawn trials | simulator time |
 | --- | --- | --- | --- | --- |
-| 100.00 % (183/183) | 183 (`required_n` 183) | 2 | ~307 | ~409 h |
-| 99.49 % (195/196) | 196 (`required_n` 195) | 2 | ~329 | ~439 h |
-| 98.97 % (386/390) | 390 (`required_n` 390) | 2 | ~652 | ~869 h |
-| 97.69 % (847/867) | 867 (`required_n` 866) | 2 | ~1447 | ~1,929 h |
-| 50.00 % (4802/9604) | 9604 (`required_n` 9604) | 6 | ~16013 | ~21,351 h |
-| 24.99 % (1800/7202) | 7202 (`required_n` 7202) | 14 | ~12018 | ~16,024 h |
-| 9.99 % (345/3454) | 3454 (`required_n` 3454) | 40 | ~5797 | ~7,729 h |
+| 100.00 % (183/183) | 183 (`required_n` 183) | 2 | ~185 | ~247 h |
+| 99.49 % (195/196) | 196 (`required_n` 195) | 2 | ~198 | ~264 h |
+| 98.97 % (386/390) | 390 (`required_n` 390) | 2 | ~392 | ~523 h |
+| 97.69 % (847/867) | 867 (`required_n` 866) | 2 | ~869 | ~1,159 h |
+| 50.00 % (4802/9604) | 9604 (`required_n` 9604) | 6 | ~9610 | ~12,813 h |
+| 24.99 % (1800/7202) | 7202 (`required_n` 7202) | 14 | ~7216 | ~9,621 h |
+| 9.99 % (345/3454) | 3454 (`required_n` 3454) | 40 | ~3494 | ~4,659 h |
 
-The cheapest row is 183/183 -- every draw passing -- at ~409 h, roughly the ~400 h this directory has been quoting all along. The dearest is 4802/9604 at ~21,351 h, about 52x as much, and it is *in the middle* rather than at the bad end: the bottom row, a design meeting row 9 one time in ten, is cheaper than the one above it. **Part-way is the expensive place to stop.** That is the opposite of the intuition that any improvement in row 9 brings the citation nearer, and it is the single fact worth carrying out of this document into the design work.
+The cheapest row is 183/183 -- every draw passing -- at ~247 h, roughly the ~400 h this directory has been quoting all along. The dearest is 4802/9604 at ~12,813 h, about 52x as much, and it is *in the middle* rather than at the bad end: the bottom row, a design meeting row 9 one time in ten, is cheaper than the one above it. **Part-way is the expensive place to stop.** That is the opposite of the intuition that any improvement in row 9 brings the citation nearer, and it is the single fact worth carrying out of this document into the design work.
 
 ## What this changes
 
-Item 6's negative control is **not gated on simulator time**, and buying it first would buy a control that cannot fire. It is gated on the nominal campaign having a yield whose interval clears the control's -- which is to say on **the design meeting ratified row 9**, a design precondition rather than a sampling or tooling one. What the two derived sections above add is *how well* it has to do, and what that costs:
+Over this campaign the negative control is **gated on simulator time, and only on that**: 5 of 5 measurable draws meet ratified row 9, so the nominal interval's lower bound (0.478176) clears zero and a control can be `detected` against it. What the two derived sections above add is what that costs and where it stops being true:
 
-- **The target is a pass rate, and it is ~100 %.** The cheapest campaign guard 3 would accept is probe 10's: 183 measurable draws, every one meeting row 9, against a 2-draw control -- roughly the ~400 h this directory has quoted all along, but conditional on a pass rate nobody had stated. Stopping part-way is not a partial saving, it is the expensive region: `required_n` peaks in the middle, so a design meeting row 9 half the time costs ~50x the campaign of one that meets it always. The design gap itself is **#202**, filed from this document because until this derivation there was no target to file it against.
-- **#195** (the degraded-design control) is cheaper than its own estimate said, and still cannot be bought first. At the 5-draw nominal it was sized against it needs 6 control draws rather than 5 (probe 7); against a nominal that is also *sized*, `klt yield`'s 2-draw minimum is enough (probe 10). Either way it buys nothing while row 9 is missed by every draw: the control is the cheap half of this precondition, and the nominal is the whole cost.
-- **The sized campaign** (~400 h for `required_n` = 183) does not unlock the control as a side effect: probe 2 is exactly that campaign with row 9 still missed on every draw, and it is `not_detected`. Worse, the `required_n` = 183 that figure rests on is the *zero-failures* branch -- it is the size of a campaign that fails everywhere, and it stops being the right size the moment the design starts passing.
+- **The control has to be at least 6 draws, and every one of them has to miss the bound and lock.** An all-failing control's interval upper bound falls with its size; at 5 draws it is still above the nominal's lower bound (probe 4), at 6 it is below (probe 7). A draw that passes the bound lifts the control's own yield, and a draw that never locks is censored out of its denominator -- either takes it back below the size that separates. `sim/pll-lock-mc-negative-control` is sized to exactly this arithmetic, and its record is where it is checked rather than assumed.
+- **The target is still a pass rate, and it is ~100 %.** A sized citation needs `sample_size.verdict` = `sufficient`, and `required_n` peaks in the middle: a design meeting row 9 half the time costs ~50x the campaign of one that meets it always. The cheapest sized campaign guard 3 would accept is probe 10's: 183 measurable draws, every one meeting row 9, against a 2-draw control. Stopping part-way is not a partial saving, it is the expensive region.
+- **The control is the cheap half of the precondition, and the nominal is the whole cost.** Six control draws close the negative-control row on their own; widening the nominal from 5 measurable draws to the `required_n` the pass rate dictates is the spend that sizes the estimate, and every nominal draw that misses row 9 moves that target away.
 
-The escape hatch `signoff/run-signoff.sh`'s guard 3 names -- an argued record of why `not_detected` is honest for the limit it is checked against -- is therefore the *only* outcome this campaign can currently reach, and this document is the argument it would rest on. It is not enough on its own to cite item 6: guard 3 still requires a sized population (`signoff/item6-preconditions.md` row 5), and `klt yield` still cannot be reached from this repo's own pin (klayout-tools#2466), so no report *declaring* a control can be produced under it. What this settles is the ordering question #195 asked, and it settles it against spending the simulator time first.
+The ordering question #195 asked is therefore settled the other way round from the superseded record: over a nominal that meets row 9 on every draw, buying the control first is the right spend, and the result it returns is a property of the six draws (`negative_control.verdict` in `sim/pll-lock-mc/analysis/yield-evidence/klt-yield-report.json`), not of this arithmetic.

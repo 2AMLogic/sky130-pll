@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import argparse
 import copy
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -35,11 +37,6 @@ def manifest(product="p1"):
                     "window_stop_s": 2e-6, "step_s": 1e-11, "timeout_s": 600},
         "grid": [{"process": p, "temp_c": t, "vdd_v": v} for p, t, v in L.GRID],
     }
-
-
-def edge_wave(t0, t1, rising=True, t_end=2.1e-6):
-    lo, hi = (0.0, 1.8) if rising else (1.8, 0.0)
-    return {"t": [0.0, t0, t1, t_end], "v": [lo, lo, hi, hi]}
 
 
 def clock(period, t_end=2.1e-6):
@@ -297,6 +294,73 @@ class Handoff(unittest.TestCase):
     def test_bad_required_products(self):
         with self.assertRaises(L.LockTimingError):
             L.handoff([], ["a", "b"])
+
+
+class GeneratorHelpers(unittest.TestCase):
+    """Text helpers the candidate generators share (issue #710)."""
+
+    BUF_1 = (".subckt sky130_fd_sc_hd__buf_1 A X VPWR VGND VPB VNB\n"
+             "X0 VGND a X VNB n w=1 l=1\n"
+             ".ends\n")
+    PDK = ("* PDK\n"
+           ".subckt sky130_fd_sc_hd__buf_12 A X VPWR VGND VPB VNB\n"
+           "X0 VGND a X VNB n w=1 l=1\n"
+           ".ends\n"
+           + BUF_1 +
+           ".subckt other__buf_1 A X\n"
+           ".ends\n")
+
+    def test_extract_subckt_returns_the_block_verbatim(self):
+        self.assertEqual(L.extract_subckt(self.PDK, "sky130_fd_sc_hd__", "buf_1"), self.BUF_1)
+
+    def test_extract_subckt_missing_cell_exits(self):
+        with self.assertRaises(SystemExit) as cm:
+            L.extract_subckt(self.PDK, "sky130_fd_sc_hd__", "inv_1")
+        self.assertEqual(str(cm.exception), "cell inv_1 not in PDK spice")
+
+    def test_add_pdk_arg_defaults_to_the_ciel_installed_spice(self):
+        ap = argparse.ArgumentParser()
+        L.add_pdk_arg(ap)
+        self.assertEqual(ap.parse_args([]).pdk_spice, str(
+            Path.home() / ".ciel/sky130A/libs.ref/sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice"))
+        self.assertEqual(ap.parse_args(["--pdk-spice", "x.spice"]).pdk_spice, "x.spice")
+
+    def test_base_manifest_is_schema_ids_units_and_grid(self):
+        m = L.base_manifest("p1", "c1")
+        self.assertEqual(set(m), {"schema", "product_id", "candidate_id", "units", "grid"})
+        self.assertEqual((m["schema"], m["product_id"], m["candidate_id"]),
+                         (L.MANIFEST_SCHEMA, "p1", "c1"))
+        self.assertEqual(m["units"], manifest()["units"])
+        self.assertEqual(m["grid"], manifest()["grid"])
+        self.assertEqual(len(m["grid"]), 45)
+
+    def test_base_manifest_with_sections_is_a_valid_manifest(self):
+        full = manifest()
+        m = L.base_manifest("p1", "c1", inventory=full["inventory"],
+                            measurement=full["measurement"], windows=full["windows"])
+        self.assertEqual(m, full)
+        self.assertIs(L.validate_manifest(m), m)
+
+    def test_index_header_reads_the_pin_and_labels_the_grid(self):
+        pin = json.loads((SIM_DIR / "pdk.json").read_text())["open_pdks_commit"]
+        self.assertEqual(
+            L.index_header("x-index/1", "gen.py", {"load_f": 1e-14}, candidates={}),
+            {"schema": "x-index/1", "pdk_pin": pin, "generator": "gen.py",
+             "grid": "tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V (45 per candidate)",
+             "stimulus": {"load_f": 1e-14}, "candidates": {}})
+
+    def test_step_pwl(self):
+        self.assertEqual(L.step_pwl(20e-9, 100e-12), "PWL(0 0 2e-08 0 2.01e-08 VDD)")
+        self.assertEqual(L.step_pwl(20e-9, 100e-12, "@VDD@"), "PWL(0 0 2e-08 0 2.01e-08 @VDD@)")
+
+    def test_xschem_header_and_instance_lines(self):
+        self.assertEqual(L.xschem_header("tb (generated)"),
+                         ["v {xschem version=3.4.7 file_version=1.2", "* tb (generated)", "}",
+                          "G {}", "K {}", "V {}", "S {}", "E {}"])
+        self.assertEqual(L.xschem_instance("devices/capa.sym", 600, 0, "name=CRAW value=1e-14"),
+                         "C {devices/capa.sym} 600 0 0 0 {name=CRAW value=1e-14}")
+        self.assertEqual(L.xschem_instance("devices/lab_pin.sym", 0, -30, "name=p1 lab=IN"),
+                         "C {devices/lab_pin.sym} 0 -30 0 0 {name=p1 lab=IN}")
 
 
 if __name__ == "__main__":

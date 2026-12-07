@@ -14,9 +14,11 @@ downloaded. This module never simulates; it reduces those artifacts with
     sim/power/netlist-snapshots/<record-id>/      the inputs that were simulated
 
 Waveform dumps themselves are NOT committed (sim/README.md's retention policy).
-A record is never edited; a re-run mints a new one (`--supersedes <id>`).
+A record is never edited; a re-run mints a new one (`--supersedes <id>`, or a
+comma-separated list when one run re-measures several records, issue #686).
+Every id named must be a record in `sim/power/records/`, or nothing is written.
 
-    python3 sim/power/mint.py --reports-dir DIR [--supersedes ID]
+    python3 sim/power/mint.py --reports-dir DIR [--supersedes ID[, ID...]]
         [--subset-reason TEXT] [--record-id ID] [--dry-run]
 
 DIR holds `<block>.report.json` for every block, or -- when the block was run as
@@ -47,6 +49,7 @@ if str(HERE.parent) not in sys.path:  # `harness` is a sibling package, not inst
 
 import reduce as R  # noqa: E402
 from harness import report as report_mod  # noqa: E402  (shared sha256 + git provenance helpers)
+from harness.records_guard import RecordsGuardError, supersedes_ids  # noqa: E402
 
 BLOCKS = ["vco", "divider-n4", "divider-n64", "pfd-cp"]
 F_REF_OUT_HZ = 100e6  # the gf180-pll reference point for row 12
@@ -341,6 +344,27 @@ def at_250(all_data: dict, keys: list) -> list:
 # --------------------------------------------------------------------------- #
 
 
+def resolve_supersedes(value: str | None, records_dir: Path) -> str | None:
+    """The `**Supersedes**` line's value for `--supersedes`, or `None` for a
+    first record: every id the flag names, validated against `records_dir`,
+    kept once each in the order written, bare and comma-space separated -- the
+    form `records_guard.supersedes_ids` reads back (issue #686).
+
+    A token that is not a record id, or an id with no `records/<id>.md`, is
+    refused: a silently dropped id would leave the record it re-measured
+    current in the rollup (issue #696)."""
+    try:
+        ids = supersedes_ids(value, where="--supersedes")
+    except RecordsGuardError as exc:
+        raise SystemExit(str(exc)) from exc
+    missing = [
+        records_dir / f"{i}.md" for i in ids if not (records_dir / f"{i}.md").is_file()
+    ]
+    if missing:
+        raise SystemExit("--supersedes: no record " + ", ".join(str(p) for p in missing))
+    return ", ".join(ids) or None
+
+
 def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
            supersedes: str | None, subset_reason: str | None) -> str:
     keys_by_block = {b: sorted(all_data[b]) for b in BLOCKS}
@@ -550,6 +574,7 @@ def main(argv=None) -> int:
     ap.add_argument("--subset-reason")
     ap.add_argument("--dry-run", action="store_true", help="print the record, write nothing")
     args = ap.parse_args(argv)
+    supersedes = resolve_supersedes(args.supersedes, HERE / "records")
 
     reports, stages_docs, all_data, report_files = {}, {}, {}, {}
     for b in BLOCKS:
@@ -561,7 +586,7 @@ def main(argv=None) -> int:
     rec_path = HERE / "records" / f"{record_id}.md"
     if rec_path.exists():
         raise SystemExit(f"{rec_path} exists; records are append-only (mint a new id)")
-    text = render(record_id, reports, all_data, stages_docs, args.supersedes, args.subset_reason)
+    text = render(record_id, reports, all_data, stages_docs, supersedes, args.subset_reason)
     if args.dry_run:
         print(text)
         return 0

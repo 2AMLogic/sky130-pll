@@ -14,7 +14,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
-from sim.harness import corners, cpmeasure, runner  # noqa: E402
+from sim.harness import corners, cpmeasure, executor, runner  # noqa: E402
 
 SIM = REPO_ROOT / "sim"
 VALID = tuple(json.loads((SIM / "pdk.json").read_text())["process_corners"])
@@ -76,6 +76,32 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertIn("alter VDIV", block)
         self.assertEqual(block.count("\ntran "), 9 * 15)
         self.assertNotIn("force", block)
+
+    def test_local_timeout_is_preserved_and_shard_budget_is_for_batch_decks(self):
+        # Issue #625: `cp.timeout_s` (21600 s) stays the whole-point local
+        # timeout for all 135 transients, while `cp.shard_timeout_s` (1800 s)
+        # bounds one 5-transient shard deck on the batch route (about 6 fleet
+        # minutes at the measured 72 s per transient). The whole-point job
+        # bound is scheduled from the indivisible shard costs over the pool
+        # the fleet's runner gave a deck-list request on 2026-11-30 (2,
+        # whatever was asked for), and at that pool the 135-transient point
+        # exceeds the default `sim` ceiling: the harness refuses it before
+        # billing. At the pool the request asks for it fits.
+        from harness import cp_klt
+
+        plan = cp_klt.shard_plan(self.spec)
+        self.assertEqual(len(plan), 27)
+        self.assertTrue(all(len(s.coordinates) == 5 for s in plan))
+        self.assertEqual(self.spec.timeout_s, 21600)
+        self.assertEqual(self.spec.shard_timeout_s, 1800)
+        self.assertEqual(cp_klt.shard_timeout_s_of(self.spec, self.spec.timeout_s), 1800)
+        self.assertLess(self.spec.shard_timeout_s, 3600)
+        self.assertGreater(cp_klt.estimate_job_timeout_s(self.spec, plan), 3600)
+        self.assertLess(
+            cp_klt.estimate_job_timeout_s(self.spec, plan, workers=cp_klt.FLEET_PHYSICAL_CORES), 3600)
+        dumps = [n for s in plan for n in s.outputs(self.spec, "tt_27c_1.80v-")]
+        self.assertEqual(dumps, cpmeasure.waveform_names(self.spec, "tt_27c_1.80v-"))
+        self.assertEqual(len(dumps), 136)
 
 
 class PfdCpTestbenchTests(unittest.TestCase):
@@ -147,10 +173,6 @@ class PfdCpSmokeManifestTests(unittest.TestCase):
     """sim/pfd-cp-smoke: the one-point batch-route smoke of issue #290 -- the
     main grid's midrail VCTRL row at the nominal point, as one deck."""
 
-    #: The batch fleet's whole-job ceiling on its default `sim` profile
-    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
-    FLEET_JOB_CEILING_S = 3600
-
     def setUp(self):
         self.m = manifest("pfd-cp-smoke")
         self.spec = cpmeasure.CpSpec.from_manifest(self.m)
@@ -183,9 +205,14 @@ class PfdCpSmokeManifestTests(unittest.TestCase):
     def test_one_deck_fits_the_fleet_whole_job_ceiling(self):
         # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
         # and the fleet kills the job at the ceiling; the main grid's own
-        # point (9 x 15 transients) cannot, which is why this smoke exists.
-        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        # whole-point local timeout (21600 s for 9 x 15 transients) exceeds
+        # the smoke's 15-transient budget, while its per-shard batch budget
+        # (`shard_timeout_s` = 1800 s) fits below it.
+        ceiling_s = executor.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+        self.assertLessEqual(self.spec.timeout_s + 120, ceiling_s)
         self.assertGreater(self.main["cp"]["timeout_s"], self.spec.timeout_s)
+        self.assertLess(self.main["cp"]["shard_timeout_s"], self.spec.timeout_s)
+        self.assertLessEqual(self.main["cp"]["shard_timeout_s"] + 120, ceiling_s)
 
     def test_cites_no_spec_row_and_says_why(self):
         self.assertEqual(self.m["spec_rows"], [])

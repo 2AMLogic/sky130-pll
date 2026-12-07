@@ -4,7 +4,7 @@
 
 ## Inputs
 
-- Measured transition time: `sim/vco-clk-transition/records/20260925-110645-810cd82.md` (record `20260925-110645-810cd82`) -- design/vco/vco_ring5.sch's own `CLK`, open loop, at the VCTRL that puts it near the row-9 operating point (issue #186).
+- Measured transition time: `sim/vco-clk-transition/records/20261130-080548-4154748.md` (record `20261130-080548-4154748`) -- design/vco/vco_ring5.sch's own `CLK`, open loop, at the VCTRL that puts it near the row-9 operating point (issue #186).
 - Floor family: `sim/jitter-floor/records/` (issue #178) -- 5 variant record(s), all dumped at the same 200.00 ps grid this design's own transition time is read against.
 
 ## The measured transition time, and its ratio to the dump grid

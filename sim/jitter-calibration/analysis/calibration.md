@@ -5,7 +5,7 @@
 ## Inputs
 
 - Calibration: `sim/jitter-calibration/records/` -- 18 variant record(s). Each one's source is a PWL clock whose rising-edge schedule was drawn from a seeded RNG at an exactly specified RMS period jitter and written edge by edge into the netlist, so the **injected** column below is re-derived from the committed netlist rather than taken on trust: it is `pstdev(T_k)/mean(T_k)` over the card's own 50 % crossings, the same estimator `sim/harness/measure.period_jitter` applies to the reduced edges.
-- Null control, for comparison: `sim/jitter-floor/records/` -- 5 variant record(s) of an ideal pulse source of exactly constant period (true period jitter zero by construction).
+- Null control, for comparison: `sim/jitter-floor/records/` -- 5 variant record(s) of an ideal pulse source of exactly constant period (true period jitter zero by construction) at this campaign's own 200 ps dump grid -- the only ones `match_floor` pairs a row with, since the floor is a function of ratios to the step and a record at another grid is another regime.
 - All at a 200 ps dump grid, at two nominal periods: 3.9170 ns (`frac` = 0.585, family J); 3.9952 ns (`frac` = 0.976, family K). A jitter-free clock's edges walk through grid phase by `frac(period/step)` per period and by nothing else, so the floor this campaign measures is **period-specific** -- every figure below is stated per period, and nothing is pooled across periods.
 
 ## The calibration curve

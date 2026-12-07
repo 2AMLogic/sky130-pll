@@ -37,14 +37,47 @@ Exit codes:
   1  A check failed, or an input it needs is unreadable
 """
 
+import argparse
 import json
 import pathlib
 import re
 import sys
 
+# manifest_guards.py is imported by name, not as `signoff.manifest_guards`:
+# this file runs as a script (sys.path[0] is then this directory, not the
+# repo root) and is loaded by path in the tests, so in both cases the module
+# is reached through this directory on sys.path.
+_HERE = pathlib.Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 
-def main():
-    repo_root = pathlib.Path(__file__).parent.parent
+from manifest_guards import generic_input_path, iter_cited_evidence  # noqa: E402
+
+
+def _report(header, lines, remediation):
+    """Print one failed check to stderr: ``error: <header>``, each line of
+    ``lines`` indented under it, then a blank line and the remediation.
+
+    The sibling ``manifest_guards._report`` indents its remediation instead;
+    the blank line is the shape every multi-line error message of this
+    script has had, and the tests pin its text.
+    """
+    print(f"error: {header}", file=sys.stderr)
+    for line in lines:
+        print(f"  {line}", file=sys.stderr)
+    print(f"\n{remediation}", file=sys.stderr)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--repo-root",
+        type=pathlib.Path,
+        default=pathlib.Path(__file__).resolve().parent.parent,
+        help="repository root the manifest, this README and the report are read from",
+    )
+    args = parser.parse_args(argv)
+    repo_root = args.repo_root
     manifest_path = repo_root / "signoff" / "block-manifest.json"
     readme_path = repo_root / "signoff" / "README.md"
 
@@ -65,81 +98,60 @@ def main():
     try:
         errors = check_item3_records(manifest, readme_text)
     except ManifestShapeError as exc:
-        print(
-            "error: cannot extract a record ID from the manifest's item-3 "
+        _report(
+            "cannot extract a record ID from the manifest's item-3 "
             "evidence:",
-            file=sys.stderr,
-        )
-        print(f"  {exc}", file=sys.stderr)
-        print(
-            "\nUpdate the manifest's item 3 evidence file to a "
+            [str(exc)],
+            "Update the manifest's item 3 evidence file to a "
             "layout/<block>/reports/<record-id>/... path.",
-            file=sys.stderr,
         )
         return 1
 
     if errors:
-        print("error: README record IDs do not match the manifest:", file=sys.stderr)
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nUpdate README.md to cite the record the manifest's item 3 "
+        _report(
+            "README record IDs do not match the manifest:",
+            errors,
+            "Update README.md to cite the record the manifest's item 3 "
             "evidence names, or update the manifest. If the mismatching "
             "citation is a deliberate historical reference, put "
             f"{HISTORICAL_RECORD_MARKER} back on its citing line.",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_counts_and_kind(repo_root, manifest, readme_text)
     if errors:
-        print(
-            "error: prose disagrees with signoff/tier-report.json or the manifest:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nThe rendered report is the verdict of record; update the prose to "
+        _report(
+            "prose disagrees with signoff/tier-report.json or the manifest:",
+            errors,
+            "The rendered report is the verdict of record; update the prose to "
             "match it (re-render first with `bash signoff/run-signoff.sh` if the "
             "manifest changed).",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_item8_disclosure(repo_root, manifest)
     if errors:
-        print(
-            "error: the item-8 generic envelope does not disclose what its "
+        _report(
+            "the item-8 generic envelope does not disclose what its "
             "characterization report records:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nName every FAIL row in a sentence that says FAIL and every "
+            errors,
+            "Name every FAIL row in a sentence that says FAIL and every "
             "no-evidence row in a sentence that says \"no evidence\" -- the "
             "envelope's status: pass does not cover them (signoff/README.md).",
-            file=sys.stderr,
         )
         return 1
 
     errors = check_no_pin_literals(readme_text)
     if errors:
-        print(
-            "error: signoff/README.md restates a full pin value as a literal:",
-            file=sys.stderr,
-        )
-        for line in errors:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "\nDo not restate pin values in prose: a restated copy cannot be "
+        _report(
+            "signoff/README.md restates a full pin value as a literal:",
+            errors,
+            "Do not restate pin values in prose: a restated copy cannot be "
             "checked against anything and has gone stale on every re-pin. "
             "Point at the authoritative field instead -- the manifest's "
             "per-item content_hash or the cited envelope's "
             "provenance.*.content_hash -- and state the invariant (guard 1 "
             "re-hashes the artifact from its live bytes on every run).",
-            file=sys.stderr,
         )
         return 1
 
@@ -172,12 +184,7 @@ def check_item3_records(manifest, readme_text):
     Raises ``ManifestShapeError`` when the item-3 evidence path carries no
     record ID, before any README comparison happens.
     """
-    item3_evidence = manifest.get("evidence", {}).get("3", {})
-    if isinstance(item3_evidence, dict):
-        item3_file = item3_evidence.get("file", "")
-    else:
-        # Might be a string (old format)
-        item3_file = item3_evidence if isinstance(item3_evidence, str) else ""
+    item3_file = next((path for item, path, _ in iter_cited_evidence(manifest) if item == "3"), "")
 
     # Record ID and block directory from the item-3 path:
     # layout/<block>/reports/<record-id>/...
@@ -250,7 +257,6 @@ def check_counts_and_kind(repo_root, manifest, readme_text):
     return errors
 
 
-SPEC_ROW_RE = re.compile(r"^\|\s*(\d+)?\s*\|")
 ROW_LIST_RE = re.compile(r"\brows? (\d+(?:(?:,? and |, )\d+)*)")
 
 
@@ -297,32 +303,12 @@ def rows_named(sentences):
     return named
 
 
-def generic_input_path(envelope):
-    """The repo-relative artifact a generic envelope names in
-    ``provenance.input.path`` (a string, or ``{"path": ..., "scope": "repo"}``
-    -- the opt-in field klayout-tools#2403 added), or None."""
-    provenance = envelope.get("provenance")
-    input_block = provenance.get("input") if isinstance(provenance, dict) else None
-    named = input_block.get("path") if isinstance(input_block, dict) else None
-    if isinstance(named, dict) and named.get("scope") == "repo":
-        named = named.get("path")
-    if not isinstance(named, str) or not named:
-        return None
-    parts = pathlib.PurePosixPath(named)
-    if parts.is_absolute() or ".." in parts.parts:
-        return None
-    return named
-
-
 def check_item8_disclosure(repo_root, manifest):
     """Check 3: an item-8 generic envelope's summary discloses the report's
     FAIL and no-evidence rows."""
     errors = []
-    for key, entry in (manifest.get("evidence") or {}).items():
+    for key, path, _pinned in iter_cited_evidence(manifest):
         if key.split(".", 1)[0] != "8":
-            continue
-        path = entry.get("file") if isinstance(entry, dict) else entry
-        if not isinstance(path, str):
             continue
         try:
             envelope = json.loads((repo_root / path).read_text())

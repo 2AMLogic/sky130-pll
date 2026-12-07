@@ -3,21 +3,21 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 49/49 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 96/96 attestation checks passed (klt signoff --attest)",
   "source": "signoff/inventory/item9-analog.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 49,
-    "passed_count": 49,
+    "check_count": 96,
+    "passed_count": 96,
     "checks": [
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/clk-output/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:d69f87ed8d7266f2bd67449f8d93f211491cc715e9e1c1819e71419a3398117d"
+        "content_hash": "sha256:e17df271cd1f69b6cf582f56356e92b904dc53d7ce601645fd4c7ae660281852"
       },
       {
         "check": "present",
@@ -59,14 +59,14 @@
         "role": "testbench",
         "path": "sim/jitter-floor/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:c9a71497feafb64e2c4a13c25b3fbd124491fc399ff2481200841d4c9400fa00"
+        "content_hash": "sha256:fd85579afa139e7cf7206a4058d36a9c2fe31dbeb017ee4fc728bb49eade5322"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/jitter-floor/testbench/tb_jitter_floor.sch",
         "passed": true,
-        "content_hash": "sha256:8239ff2692a44ed763f0519beaaf2e54677a164305febd71b6c75f0916519338"
+        "content_hash": "sha256:630df26bbdb86a8216be4e39438be22154d83e9c5db89ece491493428c975b46"
       },
       {
         "check": "present",
@@ -178,7 +178,7 @@
         "role": "testbench",
         "path": "sim/pfd-cp/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:dea6a59357095c836b8a30743c88c0ba5f1f5c552c1dbdba46073b0ca20f56c1"
+        "content_hash": "sha256:6783f6763ee31a59d977c0ec29b05f7e5451bba2b98aa1af8e673c6fadf37cdf"
       },
       {
         "check": "present",
@@ -220,7 +220,7 @@
         "role": "testbench",
         "path": "sim/pll-lock-mc-negative-control/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:8da73fbc005c592971274d966b60a51d5b8d787c7e8f1d3a126ce1a981b70cf3"
+        "content_hash": "sha256:17ad4e900c8c625d1a3538808c52091c7e6461b52350931aae27561d5467d1a3"
       },
       {
         "check": "present",
@@ -262,7 +262,7 @@
         "role": "testbench",
         "path": "sim/pll/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:15e22800a2bdf5c3e8d5c76e8ae385727ee56c00c70f4df525ac9f8935e560d9"
+        "content_hash": "sha256:0265f2632d5a187cb3aa34ef1d426685b739621597aa150f1e357cb7b4b7bfbc"
       },
       {
         "check": "present",
@@ -332,7 +332,7 @@
         "role": "testbench",
         "path": "sim/selftest.sh",
         "passed": true,
-        "content_hash": "sha256:926c352a750bb4740a6c1d795953fca4fc4cb52918083edff6d14a897ed8eb03"
+        "content_hash": "sha256:27e945a5c097e6499aab316bfaf17dccd54f8b4f17ac7979583f4a675b61f00a"
       },
       {
         "check": "command",
@@ -343,6 +343,328 @@
         ],
         "cwd": ".",
         "exit_status": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/clk-output/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/clk-output/testbench/tb_clk_output.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/integrator-floor/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/integrator-floor/testbench/tb_integrator_floor.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/jitter-calibration/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/jitter-calibration/testbench/tb_jitter_calibration.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/jitter-floor/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/jitter-floor/testbench/tb_jitter_floor.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c1-jitter-sensitivity/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c1-jitter-sensitivity/testbench/tb_lf_c1_jitter_c1div12.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c1-jitter-sensitivity/testbench/tb_lf_c1_jitter_c1div16.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c1-jitter-sensitivity/testbench/tb_lf_c1_jitter_c1div25.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c1-jitter-sensitivity/testbench/tb_lf_c1_jitter_c1div9.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c2-jitter-sensitivity/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c2-jitter-sensitivity/testbench/tb_lf_c2_jitter_c2div4.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c2-jitter-sensitivity/testbench/tb_lf_c2_jitter_c2div9.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/lf-c2-jitter-sensitivity/testbench/tb_lf_c2_jitter_nominal.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/loop-ac/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/loop-ac/testbench/tb_loop_ac.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/loop-ripple/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/loop-ripple/testbench/tb_loop_ripple.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pdk.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pfd-cp-resolution/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pfd-cp/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pfd-cp/testbench/tb_pfd_cp.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-1mhz/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-1mhz/testbench/tb_pll_lock_1mhz.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-25mhz/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-25mhz/testbench/tb_pll_lock_25mhz.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-mc-negative-control/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-mc-negative-control/testbench/tb_pll_lock_mc_negative_control.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-mc/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock-mc/testbench/tb_pll_lock_mc.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll-lock/testbench/tb_pll_lock.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll/testbench/tb.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/pll/testbench/tb_pll.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/divider-n4.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/divider-n64.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/pfd-cp.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/tb_power_divider_n4.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/tb_power_divider_n64.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/tb_power_pfd_cp.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/tb_power_vco.sch",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/selftest.sh",
+        "declared": 0,
         "passed": true
       },
       {
@@ -359,15 +681,25 @@
         "role": "tools",
         "passed": true,
         "value": {
-          "klt": "0.8.0",
+          "klt": "0.10.0",
           "ngspice": "46"
         }
+      },
+      {
+        "check": "pin",
+        "role": "tool_version",
+        "tool": "klt",
+        "passed": true,
+        "value": "0.10.0"
       }
-    ]
+    ],
+    "description": "Item 9, analog partition: testbench definitions backing the claimed figures, the headless cold start, and the PDK/tool pins (sim/pdk.json). The cold start is the PDK-free default of sim/selftest.sh; the PDK-gated smoke stages are not declared."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
@@ -375,7 +707,12 @@
         "path": "signoff/inventory/item9-analog.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:19535143986a67a2c95a852875552618fe85f1785dd6fe1036e93a36b4ac3197"
+      "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68"
+    },
+    "tool_pin_bump": {
+      "tool": "klt",
+      "from": "0.8.0",
+      "to": "0.10.0"
     }
   }
 }

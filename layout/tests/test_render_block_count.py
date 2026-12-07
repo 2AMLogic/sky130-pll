@@ -46,7 +46,7 @@ class BlockCountProse(unittest.TestCase):
             build = {"blocks": _blocks(n), "top": {"cell_name": "t", "size_um": [1, 1]}}
             is_text = _render(render._render_layout_is, plan, build, Path("/nonexistent"))
             not_text = _render(
-                render._render_layout_is_not, plan, build, {"status": "clean"}
+                render._render_layout_is_not, build, {"status": "clean", "violation_count": 0}
             )
             for text in (is_text, not_text):
                 self.assertIn(f"the {WORDS[n]} blocks", text)

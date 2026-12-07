@@ -1214,11 +1214,11 @@ below):
 
 | `sim/` slug | Modulus (`NSEL[5:0]`) | CLK | Corner coverage | Record |
 |---|---|---|---|---|
-| `sim/divider` | N=25 (`011000`), `sim/pll-lock`'s own strap | ~1.10011 GHz (at/above the VCO's ~1.09 GHz top free-running frequency) | full DR-003 45-point grid, **run and committed** | `sim/divider/records/20260910-234943-ec91425.md` (45/45 PASS) |
-| `sim/divider-n4` | N=4 (`000011`), DRAFT range floor, even decode path | 250 MHz (the design's lock target) | full DR-003 45-point grid, **run and committed** (issue #131) | `sim/divider-n4/records/20260911-091838-7d2f839.md` (45/45 PASS) |
-| `sim/divider-n64` | N=64 (`111111`), DRAFT range ceiling, even decode path | 250 MHz | full DR-003 45-point grid, accumulated one process-corner row at a time (N=64's long output period makes a full grid impractical in one pass — see the manifest's `methodology_note` and the "Issue #130" section below). **Complete: all 45 points covered, 45/45 PASS**, across six independent campaigns whose union is exactly the DR-003 grid | `sim/divider-n64/records/20260911-074438-073b241.md` (the full `tt` row, 9/9 PASS), `sim/divider-n64/records/20260911-101305-7d2f839.md` (tt/27 °C/1.80 V, 1/1 PASS — **no new grid point**: an independent re-run of a point the `tt` row above already covers, retained per `sim/README.md`'s append-only rule but not counted as coverage), `sim/divider-n64/records/20260911-104400-7d2f839.md` (ss/125 °C, default supply tolerance, 3/3 PASS — additive), `sim/divider-n64/records/20260911-125347-aa4478c.md` (the full `ff` row, 9/9 PASS — additive), `sim/divider-n64/records/20260911-160518-3b65794.md` (the `ss` row's remaining -40 °C/27 °C temperatures, 6/6 PASS — additive, completes the `ss` row), `sim/divider-n64/records/20260911-171337-fbf217b.md` (the full `sf` row, 9/9 PASS — additive), `sim/divider-n64/records/20260911-180406-071a336.md` (the full `fs` row, 9/9 PASS — additive, completes the grid) |
-| `sim/divider-n5` | N=5 (`000100`), smallest odd modulus, odd decode path | 250 MHz | the two corners issue #129 named, **run and committed** (issue #131) | `sim/divider-n5/records/20260911-095824-7d2f839.md` (tt/27 °C/1.80 V, 1/1 PASS), `sim/divider-n5/records/20260911-100824-7d2f839.md` (ss/125 °C, default supply tolerance, 3/3 PASS) |
-| `sim/divider-n63` | N=63 (`111110`), largest odd modulus, odd decode path | 250 MHz | the two corners issue #129 named, **run and committed** (issue #131); issue #130 tracks widening it alongside `sim/divider-n64` | `sim/divider-n63/records/20260911-101042-7d2f839.md` (tt/27 °C/1.80 V, 1/1 PASS), `sim/divider-n63/records/20260911-104153-7d2f839.md` (ss/125 °C, default supply tolerance, 3/3 PASS) |
+| `sim/divider` | N=25 (`011000`), `sim/pll-lock`'s own strap | ~1.10011 GHz (at/above the VCO's ~1.09 GHz top free-running frequency) | full DR-003 45-point grid, **run and committed** | `sim/divider/records/20261130-070617-4154748.md` (45/45 PASS on the batch fleet under open_pdks `f6eeac7`, job `klt-sim-64e1c28c1118`; supersedes #129's `20260910-234943-ec91425.md`, minted under `c6d73a3` — every verdict and metric cell identical) |
+| `sim/divider-n4` | N=4 (`000011`), DRAFT range floor, even decode path | 250 MHz (the design's lock target) | full DR-003 45-point grid, **run and committed** (issue #131) | `sim/divider-n4/records/20261130-072528-4154748.md` (45/45 PASS on the batch fleet under `f6eeac7`, job `klt-sim-8e756a2f5c49`; supersedes #131's `20260911-091838-7d2f839.md` — 222 of 225 verdict and metric cells identical; the three that moved are `Time-to-lock` at ff/−40 °C/1.98 V, ff/27 °C/1.80 V and sf/125 °C/1.80 V, each by exactly one 16.00 ns output period (62.5 MHz), the lock detector's trigger instant, with every `f_out`/duty cell unchanged) |
+| `sim/divider-n64` | N=64 (`111111`), DRAFT range ceiling, even decode path | 250 MHz | full DR-003 45-point grid, accumulated one process-corner row at a time (N=64's long output period makes a full grid impractical in one pass — see the manifest's `methodology_note` and the "Issue #130" section below). **Complete: all 45 points covered, 45/45 PASS** — first across six independent `c6d73a3` campaigns whose union is exactly the DR-003 grid, then re-qualified whole under open_pdks `f6eeac7` (#297) in the same per-row structure: five records, one per process-corner row, 9/9 PASS each on the batch fleet, whose union is again exactly the grid (the fleet's 3600 s whole-job ceiling does not take all 45 decks in one job, and a `decks[]` request cannot be sharded) | `sim/divider-n64/records/20261130-223503-420f4c3.md` (the `tt` row, job `klt-sim-63f8317373d0`; supersedes `20260911-074438-073b241.md` and covers `20260911-101305-7d2f839.md`'s redundant tt/27 °C/1.80 V point), `sim/divider-n64/records/20261130-223507-420f4c3.md` (the `ff` row, job `klt-sim-9c89668780f7`; supersedes `20260911-125347-aa4478c.md`), `sim/divider-n64/records/20261130-223511-420f4c3.md` (the `ss` row, job `klt-sim-9bf15bd6f1c7`; supersedes `20260911-104400-7d2f839.md` and `20260911-160518-3b65794.md`), `sim/divider-n64/records/20261130-223515-420f4c3.md` (the `sf` row, job `klt-sim-f70240ab31f0`; supersedes `20260911-171337-fbf217b.md`) and `sim/divider-n64/records/20261130-223519-420f4c3.md` (the `fs` row, job `klt-sim-e0aba714729f`; supersedes `20260911-180406-071a336.md`). Each record's own `Supersedes` line names the first record of its row; a second is covered point-for-point by the same row. 40 of the 45 points are identical in every cell to the superseded records'; the five that moved are the lock detector's trigger instant — four by exactly one 256 ns output period, and one (sf/27 °C/1.98 V) off a pre-reset glitch edge the old detector accepted (#649). No verdict changed. The seven `c6d73a3` records they replace are kept, as written, in the "Issue #131" and "Issue #130" sections below |
+| `sim/divider-n5` | N=5 (`000100`), smallest odd modulus, odd decode path | 250 MHz | the two corners issue #129 named, **run and committed** (issue #131); now the **full DR-003 45-point grid**, the campaign's first, re-qualified under open_pdks `f6eeac7` (#297) | `sim/divider-n5/records/20261130-081339-4154748.md` (45/45 PASS on the batch fleet, job `klt-sim-3585b5d80ebd`; supersedes #131's `20260911-095824-7d2f839.md` (tt/27 °C/1.80 V, 1/1 PASS) and covers `20260911-100824-7d2f839.md` (ss/125 °C, default supply tolerance, 3/3 PASS), both minted under `c6d73a3` — at the four points the subset records cover, every verdict and metric cell identical) |
+| `sim/divider-n63` | N=63 (`111110`), largest odd modulus, odd decode path | 250 MHz | the two corners issue #129 named, **run and committed** (issue #131); issue #130's optional widening to the full grid was never attempted under `c6d73a3`, so the campaign now stands on its **full DR-003 45-point grid**, its first, re-qualified under open_pdks `f6eeac7` (#297) one process-corner row per record, like `sim/divider-n64` | five records, 9/9 PASS each on the batch fleet: `sim/divider-n63/records/20261130-223523-420f4c3.md` (the `tt` row, job `klt-sim-be52503f04c2`; supersedes #131's `20260911-101042-7d2f839.md`, tt/27 °C/1.80 V, 1/1 PASS), `sim/divider-n63/records/20261130-223527-420f4c3.md` (the `ss` row, job `klt-sim-b35d8e9f6f30`; supersedes `20260911-104153-7d2f839.md`, ss/125 °C, default supply tolerance, 3/3 PASS), `sim/divider-n63/records/20261130-223531-420f4c3.md` (the `ff` row, job `klt-sim-d222cd8e916c`), `sim/divider-n63/records/20261130-223535-420f4c3.md` (the `sf` row, job `klt-sim-e1bd13bfb7aa`) and `sim/divider-n63/records/20261130-223539-420f4c3.md` (the `fs` row, job `klt-sim-6aeb6374f657`) — the last three the first records for their rows. At the four points the two `c6d73a3` subset records cover, every verdict and metric cell identical |
 
 `sim/divider`'s record passed the same criterion the "Issue #114" section's
 own standalone diagnostic used — informally, by hand — now applied by
@@ -1293,8 +1293,9 @@ row's -40 °C/27 °C temperatures) were carried by issue #130
 and have all since been run — see the "Issue #130" section below.
 
 Issue #130 also separately tracks widening `sim/divider-n63` to the full
-grid; `sim/divider-n63` has no such overlap — issue #131's two records are
-its only records.
+grid; `sim/divider-n63` has no such overlap — issue #131's two records were
+its only `c6d73a3` records; the `f6eeac7` re-qualification widened the
+campaign to the full grid in five row records (the "Issue #129" table above).
 
 ### What issue #131's pass establishes
 
@@ -1467,9 +1468,11 @@ DR-003 45-point grid, 45/45 PASS**, spread over seven append-only records
 (six independent campaigns plus issue #131's duplicate `tt`/27 °C/1.80 V
 reproduction). Verified by re-parsing every committed record's result
 table: 45 distinct (corner, temperature, supply) triples, no missing point,
-no FAIL row. No consolidating record supersedes the partial ones — each is
-a real run of a real subset, so `sim/README.md`'s append-only rule keeps
-all seven exactly as written, and the union is the claim.
+no FAIL row. No consolidating record superseded the partial ones before
+#297's `f6eeac7` re-qualification replaced them with five per-row records
+(the "Issue #129" table above) — each is a real run of a real subset, so
+`sim/README.md`'s append-only rule keeps all seven exactly as written, and
+at `c6d73a3` the union was the claim.
 
 This does not ratify `spec/target-spec.md` row 4 — it stays DRAFT, and
 ratification remains a separate decision-record act argued on its own
@@ -1478,6 +1481,9 @@ now stands behind N=64 (the DRAFT range's ceiling and the widest reload
 word the even decode path can be given).
 
 `sim/divider-n63`'s optional widening to its own full grid was not
-attempted and remains the only part of issue #130's scope still open. At
-the rates above it is roughly 5 rows x ~45 min ≈ 4 hours of ngspice
-wall-clock on a comparably-loaded host.
+attempted under `c6d73a3`, so at the time it was the only part of issue
+#130's scope left open — at the rates above roughly 5 rows x ~45 min ≈ 4
+hours of ngspice wall-clock on a comparably-loaded host. It has since been
+run once, as part of #297's `f6eeac7` re-qualification: five per-row
+records, 9/9 PASS each, whose union is the full 45-point grid (the
+"Issue #129" table above), so no part of issue #130's scope is open now.

@@ -6,6 +6,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import subprocess
@@ -25,9 +28,12 @@ sys.path.insert(0, str(REPO_ROOT))
 from harness import cli  # noqa: E402
 from harness import corners  # noqa: E402
 from harness import cpmeasure as cp_mod  # noqa: E402
+from harness import executor as executor_mod  # noqa: E402
+from harness import measure as measure_mod  # noqa: E402
 from harness import pdk as pdk_mod  # noqa: E402
 from harness import report  # noqa: E402
 from harness import runner  # noqa: E402
+from measurements import aggregate  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from scripts import spec_rows  # noqa: E402
 
@@ -202,71 +208,26 @@ class PllManifestPatchNetlistTests(unittest.TestCase):
         self.assertTrue(set(self.MANIFEST["process_corners"]).issubset(valid))
 
 
-class DividerManifestPatchNetlistTests(unittest.TestCase):
-    """Exercises the sim/divider experiment's own corner_pattern/supply_pattern
-    (issue #129) against a representative post-xschem-netlist snippet -- same
-    pattern as PllManifestPatchNetlistTests above, loaded from the real
-    committed manifest rather than a hand-copied stand-in. sim/divider's DUT
-    (design/divider/divider_intN.sch) is driven open-loop by an ideal pulse
-    CLK source rather than a real VCO, but the corner/supply substitution
-    machinery it exercises is identical, so this pins the same
-    connectivity/polarity expectations for a manifest whose measure.lock
-    block (not swept sim/vco-style characterization) is the interesting new
-    surface -- covered by MeasureSpec parsing elsewhere in this file's
-    BuildMatrixTests-adjacent coverage and by sim/tests/test_measure.py."""
-
-    MANIFEST = json.loads((SIM_DIR / "divider" / "testbench" / "tb.json").read_text())
-    NETLIST = (
-        "**.subckt tb_divider\n"
-        "XXXDIV VDD GND CLK RESETB GND GND GND VDD VDD GND FBCLK divider_intN\n"
-        "V1 VDD GND 1.8\n"
-        "V2 CLK GND pulse(0 1.8 0 12.5p 12.5p 442p 909p)\n"
-        "V3 RESETB GND pwl(0 0 5n 0 6n 1.8)\n"
-        "**** begin user architecture code\n\n"
-        ".lib /some/path/sky130.lib.spice tt\n"
-        "**** end user architecture code\n"
-        "**.ends\n"
-        ".GLOBAL GND\n"
-        ".end\n"
-    )
-
-    def test_patches_corner_and_supply_preserving_vdd_polarity(self):
-        point = corners.PvtPoint(corner="ss", temp_c=-40.0, supply_v=1.62)
-        patched = runner.patch_netlist(self.NETLIST, self.MANIFEST, point)
-        self.assertIn(".lib /some/path/sky130.lib.spice ss", patched)
-        self.assertIn("V1 VDD GND 1.62", patched)
-        self.assertIn(".temp -40\n.end", patched)
-
-    def test_manifest_process_corners_are_pdk_valid(self):
-        pdk_json = json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())
-        valid = set(pdk_json["process_corners"])
-        self.assertTrue(set(self.MANIFEST["process_corners"]).issubset(valid))
-
-    def test_manifest_declares_a_lock_block_gated_on_require_lock(self):
-        # Unlike sim/pll-lock (require_lock: false -- a closed loop that
-        # never locks is evidence, not a harness bug), a standalone divider
-        # that fails to hold a clean N:1 division at this frequency, at this
-        # corner, is a genuine FAIL (issue #129's own scope).
-        measure = self.MANIFEST["measure"]
-        self.assertIn("lock", measure)
-        self.assertTrue(measure["require_lock"])
-        self.assertEqual(measure["lock"]["target_hz"], 44004400)
-
-
 class DividerFamilySiblingManifestTests(unittest.TestCase):
-    """Same coverage as DividerManifestPatchNetlistTests above, extended to
-    the four sibling standalone-divider campaigns issue #129 also added
-    (`sim/divider-n4`, `sim/divider-n5`, `sim/divider-n63`,
-    `sim/divider-n64`) -- each shares `sim/divider`'s DUT, open-loop method
-    and `corner_pattern`/`supply_pattern`, differing only in `NSEL[5:0]`
-    strap, CLK frequency and the resulting `measure.lock.target_hz`. Loaded
-    from the real committed manifests (not hand-copied stand-ins) so a
-    future edit to any of the five siblings' shared regex fields is checked
-    against an actual patched-netlist expectation, not just the original
-    `sim/divider` one."""
+    """The six standalone-divider manifests: `sim/divider` (issue #129) and
+    the five sibling campaigns added after it (`sim/divider-n4`,
+    `sim/divider-n5`, `sim/divider-n20`, `sim/divider-n63`, `sim/divider-n64`).
+    Each shares `design/divider/divider_intN.sch` as its DUT -- driven
+    open-loop by an ideal pulse CLK rather than a real VCO -- and the same
+    `corner_pattern`/`supply_pattern`, differing only in `NSEL[5:0]` strap,
+    CLK frequency and the resulting `measure.lock.target_hz`. Loaded from the
+    real committed manifests (not hand-copied stand-ins) and patched against
+    a representative post-xschem-netlist snippet, the same pattern as
+    `PllManifestPatchNetlistTests` above: the `V1 VDD GND` node order is
+    pinned for the same reason, and a future edit to any of the six shared
+    regex fields is checked against an actual patched-netlist expectation.
+    `measure.lock` -- not swept sim/vco-style characterization -- is the
+    interesting surface here; the lock block's own parsing is covered by
+    sim/tests/test_measure_spec.py."""
 
     # (slug, N, expected target_hz = f_CLK/N)
     SIBLINGS = (
+        ("divider", 25, 44004400),
         ("divider-n4", 4, 62500000),
         ("divider-n5", 5, 50000000),
         ("divider-n20", 20, 12500000),
@@ -313,7 +274,12 @@ class DividerFamilySiblingManifestTests(unittest.TestCase):
         # Pins each sibling's NSEL strap to the modulus its own slug/claim
         # advertises: a copy-paste error here (e.g. n63's manifest quietly
         # keeping n64's target_hz) would otherwise silently mislabel which
-        # modulus a passing record is evidence for.
+        # modulus a passing record is evidence for. And `require_lock` is
+        # true for every one of them: unlike sim/pll-lock (require_lock:
+        # false -- a closed loop that never locks is evidence, not a harness
+        # bug), a standalone divider that fails to hold a clean N:1 division
+        # at this frequency, at this corner, is a genuine FAIL (issue #129's
+        # own scope).
         for slug, n, target_hz in self.SIBLINGS:
             with self.subTest(slug=slug):
                 measure = self._manifest(slug)["measure"]
@@ -349,8 +315,6 @@ class PllLockJitterManifestTests(unittest.TestCase):
     MANIFEST = json.loads((SIM_DIR / "pll-lock" / "testbench" / "tb.json").read_text())
 
     def _spec(self):
-        from harness import measure as measure_mod
-
         return measure_mod.MeasureSpec.from_manifest(self.MANIFEST)
 
     def test_manifest_declares_row_9s_ratified_bound(self):
@@ -378,8 +342,6 @@ class PllLockJitterManifestTests(unittest.TestCase):
         # The load-bearing composition: `require_lock: false` says a corner
         # that never locks is evidence, not a failure. A gated row-9 bound
         # must not fail that point through the back door.
-        from harness import measure as measure_mod
-
         spec = self._spec()
         self.assertFalse(spec.require_lock)
         dead = measure_mod.Measurement(
@@ -443,8 +405,6 @@ class LoopRippleManifestTests(unittest.TestCase):
     )
 
     def _patched(self):
-        from harness import measure as measure_mod
-
         spec = measure_mod.MeasureSpec.from_manifest(self.MANIFEST)
         point = corners.PvtPoint(corner="ss", temp_c=-40.0, supply_v=1.62)
         return runner.patch_netlist(
@@ -498,9 +458,6 @@ class PllLockSmokeManifestTests(unittest.TestCase):
     a whole 100 us pll-lock point cannot) and started warm, because from
     DR-005's discharged loop filter the ring is off for the first ~20 us."""
 
-    #: The batch fleet's whole-job ceiling on its default `sim` profile
-    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
-    FLEET_JOB_CEILING_S = 3600
     VALID_CORNERS = tuple(json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())["process_corners"])
     NETLIST = (
         "**.subckt tb_pll_lock\n"
@@ -518,9 +475,6 @@ class PllLockSmokeManifestTests(unittest.TestCase):
     )
 
     def setUp(self):
-        from harness import measure as measure_mod
-
-        self.measure_mod = measure_mod
         self.m = json.loads((SIM_DIR / "pll-lock-smoke" / "testbench" / "tb.json").read_text())
         self.spec = measure_mod.MeasureSpec.from_manifest(self.m)
         self.main = json.loads((SIM_DIR / "pll-lock" / "testbench" / "tb.json").read_text())
@@ -537,7 +491,7 @@ class PllLockSmokeManifestTests(unittest.TestCase):
         for key in ("node", "tran_step", "tran_max_step", "options", "lock", "require_lock"):
             self.assertEqual(mine[key], theirs[key], key)
         # Derived from the manifest, not restated (#210).
-        block = self.measure_mod.build_control_block(self.spec, "tt_27c_1.80v-")
+        block = measure_mod.build_control_block(self.spec, "tt_27c_1.80v-")
         self.assertIn(f"tran {mine['tran_step']} {mine['tran_stop']}", block)
         self.assertIn(f"0 {mine['tran_max_step']}", block)
         self.assertIn(".options reltol=%s" % mine["options"]["reltol"], block)
@@ -574,7 +528,8 @@ class PllLockSmokeManifestTests(unittest.TestCase):
         # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
         # and the fleet kills the job at the ceiling; the main campaign's own
         # point (100 us, timeout_s 172800) cannot, which is why this smoke exists.
-        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+        self.assertLessEqual(self.spec.timeout_s + 120, ceiling_s)
         self.assertGreater(self.main["measure"]["timeout_s"], self.spec.timeout_s)
 
     def test_cites_no_spec_row_and_gates_on_nothing_but_execution(self):
@@ -595,13 +550,34 @@ class PllLockSmokeManifestTests(unittest.TestCase):
         self.assertIn(".temp 27\n.options reltol=1e-4", out)
         for card in self.m["measure"]["ic"]:
             self.assertIn(f".ic {card}\n", out)
-        self.assertIn(self.measure_mod.COMPLETION_MARKER, out)
+        self.assertIn(measure_mod.COMPLETION_MARKER, out)
         self.assertIn(f"wrdata {point.corner_id}-point000.raw v(CLK)", out)
         self.assertNotIn("set wr_singlescale", out)
         self.assertEqual(
-            self.measure_mod.waveform_names(self.spec, point.corner_id + "-"),
+            measure_mod.waveform_names(self.spec, point.corner_id + "-"),
             [f"{point.corner_id}-point000.raw"],
         )
+
+
+def _render_record(**overrides) -> str:
+    """report.render() under the fixture provenance the renderer tests share:
+    a pinned HEAD sha (through `report.git_info`, so no test reads the real
+    repository's git state) and a pinned snapshot digest (through
+    `report.sha256_file`, so nothing hashes a file), plus the dummy header
+    arguments every caller used to repeat. `overrides` replace any argument."""
+    kwargs = dict(
+        record_id="20260101-000000-abc1234",
+        pdk=make_resolved_pdk(),
+        tool_versions={"ngspice": "ngspice-47", "xschem": "XSCHEM V3.4.7"},
+        repo_root=REPO_ROOT,
+        netlist_snapshot=Path("/fake/netlist.spice"),
+        subset_reason=None,
+        supersedes=None,
+    )
+    kwargs.update(overrides)
+    with mock.patch.object(report, "git_info", return_value={"sha": "abc1234", "dirty": False}), \
+            mock.patch.object(report, "sha256_file", return_value="deadbeef"):
+        return report.render(**kwargs)
 
 
 class RenderRippleTableTests(unittest.TestCase):
@@ -609,10 +585,6 @@ class RenderRippleTableTests(unittest.TestCase):
     `measure.ripple` block, marking whether each window was in lock."""
 
     def test_ripple_table_rows(self):
-        from unittest import mock
-
-        from harness import measure as measure_mod
-
         spec = measure_mod.MeasureSpec(
             node="CLK", tran_step="200p", tran_stop="100u", timeout_s=60,
             lock=measure_mod.LockSpec(
@@ -641,16 +613,11 @@ class RenderRippleTableTests(unittest.TestCase):
             runner.PointResult(point=p2, passed=True, reason="ok", measurements=(meas(False, False, 0.003, 0.02),)),
             runner.PointResult(point=p3, passed=False, reason="timed out"),
         ]
-        with mock.patch.object(report, "git_info", return_value={"sha": "abc1234", "dirty": False}):
-            with mock.patch.object(report, "sha256_file", return_value="deadbeef"):
-                text = report.render(
-                    record_id="20260101-000000-abc1234", slug="loop-ripple", claim="c",
-                    spec_rows_line="13 -- x", pdk=make_resolved_pdk(),
-                    tool_versions={"ngspice": "n", "xschem": "x"}, repo_root=REPO_ROOT,
-                    netlist_snapshot=Path("/fake/netlist.spice"), points=[p1, p2, p3],
-                    results=results, subset_reason=None, supersedes=None,
-                    methodology_note="m", analysis="a", spec=spec,
-                )
+        text = _render_record(
+            slug="loop-ripple", claim="c", spec_rows_line="13 -- x",
+            points=[p1, p2, p3], results=results,
+            methodology_note="m", analysis="a", spec=spec,
+        )
         self.assertIn("- **Ripple** (peak-to-peak of v(VDD), v(xxxtop.vctrl) over the final 5 us", text)
         self.assertIn("| tt | 27 | 1.80 | yes | 4 mV | 1.79..1.794 V | 1 mV | 1.1..1.101 V |", text)
         self.assertIn("| ss | -40 | 1.62 | **no** | 3 mV |", text)
@@ -669,34 +636,18 @@ class RenderMethodologyTests(unittest.TestCase):
     Pins that both lines are now sourced from the caller instead."""
 
     def _render(self, **overrides):
-        from unittest import mock
-
         point = corners.PvtPoint(corner="tt", temp_c=27.0, supply_v=1.8)
-        result = runner.PointResult(
-            point=point,
-            passed=True,
-            reason="ok",
-        )
         kwargs = dict(
-            record_id="20260101-000000-abc1234",
             slug="pll",
             claim="a claim",
             spec_rows_line="none -- a fixture",
-            pdk=make_resolved_pdk(),
-            tool_versions={"ngspice": "ngspice-47", "xschem": "XSCHEM V3.4.7"},
-            repo_root=REPO_ROOT,
-            netlist_snapshot=Path("/fake/netlist.spice"),
             points=[point],
-            results=[result],
-            subset_reason=None,
-            supersedes=None,
+            results=[runner.PointResult(point=point, passed=True, reason="ok")],
             methodology_note="a PLL-specific methodology note.",
             analysis="transient (`.tran 50p 200n`)",
         )
         kwargs.update(overrides)
-        with mock.patch.object(report, "git_info", return_value={"sha": "abc1234", "dirty": False}):
-            with mock.patch.object(report, "sha256_file", return_value="deadbeef"):
-                return report.render(**kwargs)
+        return _render_record(**kwargs)
 
     def test_methodology_note_is_sourced_from_the_caller(self):
         text = self._render()
@@ -724,16 +675,29 @@ class RenderMethodologyTests(unittest.TestCase):
 
 class CpRecordRenderTests(unittest.TestCase):
     """A rendered charge-pump record: complete, honest about unavailable
-    entries, never a ratified-spec PASS -- and found by the aggregator."""
+    entries, never a ratified-spec PASS -- and found by the aggregator.
+
+    The fixture's two points are reduced once per class (`setUpClass`), not
+    once per test: `PointResult` / `CpSweepResult` are self-contained frozen
+    dataclasses that never re-read the work directory, and every test below
+    only renders them, so re-reducing the unchanged CP_MANIFEST fixture was
+    most of this module's runtime for no extra signal (#707)."""
 
     POINTS = [
         corners.PvtPoint(corner="tt", temp_c=27.0, supply_v=1.8),
         corners.PvtPoint(corner="ss", temp_c=125.0, supply_v=1.62),
     ]
 
-    def _results(self, tmp):
+    @classmethod
+    def setUpClass(cls):
+        cls._work = tempfile.TemporaryDirectory(prefix="cp-record-render-")
+        cls.addClassCleanup(cls._work.cleanup)
+        cls.results = cls._results(cls._work.name)
+
+    @classmethod
+    def _results(cls, tmp):
         out = []
-        for i, p in enumerate(self.POINTS):
+        for i, p in enumerate(cls.POINTS):
             drop = {cp_mod.sweep_dump_name(1, 3, f"{p.corner_id}-")} if i == 1 else set()
             out.append(
                 runner.run_point(
@@ -745,34 +709,21 @@ class CpRecordRenderTests(unittest.TestCase):
         return out
 
     def _render(self, results, record_id="20260101-000000-abc1234"):
-        from unittest import mock
-
         m = exec_tests.CP_MANIFEST
-        with mock.patch.object(report, "git_info", return_value={"sha": "abc1234", "dirty": False}):
-            with mock.patch.object(report, "sha256_file", return_value="deadbeef"):
-                return report.render(
-                    record_id=record_id,
-                    slug="pfd-cp-fixture",
-                    claim=m["claim"],
-                    spec_rows_line=report.format_spec_rows(*report.spec_rows_from_manifest(m)),
-                    pdk=make_resolved_pdk(),
-                    tool_versions={"ngspice": "ngspice-47", "xschem": "XSCHEM V3.4.7"},
-                    repo_root=REPO_ROOT,
-                    netlist_snapshot=Path("/fake/netlist.spice"),
-                    points=self.POINTS,
-                    results=results,
-                    subset_reason=None,
-                    supersedes=None,
-                    methodology_note="a fixture DUT note.",
-                    analysis="charge-pump analysis (fixture)",
-                    cp_spec=cp_mod.CpSpec.from_manifest(m),
-                )
+        return _render_record(
+            record_id=record_id,
+            slug="pfd-cp-fixture",
+            claim=m["claim"],
+            spec_rows_line=report.format_spec_rows(*report.spec_rows_from_manifest(m)),
+            points=self.POINTS,
+            results=results,
+            methodology_note="a fixture DUT note.",
+            analysis="charge-pump analysis (fixture)",
+            cp_spec=cp_mod.CpSpec.from_manifest(m),
+        )
 
     def test_record_carries_stimulus_sweep_op_charge_plateaus_phase_and_windows(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            text = self._render(self._results(tmp))
+        text = self._render(self.results)
         for needle in (
             "positive phase offset means DIV rises later than REF",
             "VCTRL sweep",
@@ -795,20 +746,14 @@ class CpRecordRenderTests(unittest.TestCase):
         self.assertRegex(text, r"\| -100 uA \(magnitude 100 uA\)")
 
     def test_unavailable_entries_keep_coordinates_and_reasons(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            text = self._render(self._results(tmp))
+        text = self._render(self.results)
         self.assertIn("| ss | 125 | 1.62 | VCTRL 0.5 VDD, offset 100 ps | dump missing: ss_125c_1.62v-cp_v01_p03.raw |", text)
         # the incomplete unit FAILs on execution completeness, with its reason
         self.assertIn("charge-pump analysis is incomplete", text)
         self.assertIn("**Overall: FAIL** (1/2 points passed)", text)
 
     def test_provisional_thresholds_never_become_spec_pass_criteria(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            text = self._render(self._results(tmp)[:1])
+        text = self._render(self.results[:1])
         self.assertIn("descriptive", text)
         self.assertIn("**not** a statement that any current, charge, asymmetry or compliance range meets a spec row", text)
         self.assertIn("not a spec pass", text)
@@ -817,21 +762,12 @@ class CpRecordRenderTests(unittest.TestCase):
         self.assertNotIn("| meets |", text)
 
     def test_aggregator_discovers_the_record_with_a_mechanism_only_row_10_citation(self):
-        import importlib
-        import tempfile
-
-        sys.path.insert(0, str(REPO_ROOT / "measurements"))
-        try:
-            aggregate = importlib.import_module("aggregate")
-        finally:
-            sys.path.remove(str(REPO_ROOT / "measurements"))
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             rec_dir = repo / "sim" / "pfd-cp-fixture" / "records"
             rec_dir.mkdir(parents=True)
             rid = "20260101-000000-abc1234"
-            results = self._results(Path(tmp) / "work")[:1]
-            (rec_dir / f"{rid}.md").write_text(self._render(results, rid))
+            (rec_dir / f"{rid}.md").write_text(self._render(self.results[:1], rid))
 
             found = aggregate.discover_evidence(repo)
         self.assertEqual(len(found), 1)
@@ -847,6 +783,11 @@ class CpRecordRenderTests(unittest.TestCase):
 class PdkCommitParsingTests(unittest.TestCase):
     PIN = "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
     OLD = "c6d73a35f524070e85faff4a6a9eef49553ebc2b"  # historical pin (volare era)
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="pdk-commit-parsing-")
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
 
     def _tree(self, root: Path, store: str, commit: str, sources: str | None):
         """Build `<root>/<store>/sky130/versions/<commit>/sky130A` + the
@@ -873,94 +814,70 @@ class PdkCommitParsingTests(unittest.TestCase):
             return pdk_mod.resolve(REPO_ROOT)
 
     def test_extracts_commit_from_ciel_style_symlink(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = self._tree(Path(tmp), "ciel", self.PIN, None)
-            self.assertEqual(pdk_mod._commit_from_variant_dir(root / "sky130A"), self.PIN)
+        root = self._tree(self.tmp, "ciel", self.PIN, None)
+        self.assertEqual(pdk_mod._commit_from_variant_dir(root / "sky130A"), self.PIN)
 
     def test_returns_none_for_a_non_managed_path(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            plain = Path(tmp) / "sky130A"
-            plain.mkdir()
-            self.assertIsNone(pdk_mod._commit_from_variant_dir(plain))
-            self.assertIsNone(pdk_mod._commit_from_sources(plain))
+        plain = self.tmp / "sky130A"
+        plain.mkdir()
+        self.assertIsNone(pdk_mod._commit_from_variant_dir(plain))
+        self.assertIsNone(pdk_mod._commit_from_sources(plain))
 
     def test_sources_file_match(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = self._tree(Path(tmp), "ciel", self.PIN, f"open_pdks {self.PIN}\n")
-            r = self._resolve(root)
+        root = self._tree(self.tmp, "ciel", self.PIN, f"open_pdks {self.PIN}\n")
+        r = self._resolve(root)
         self.assertEqual(r.resolved_commit, self.PIN)
         self.assertFalse(r.commit_mismatch)
 
     def test_sources_file_wins_over_path_and_mismatch_is_flagged(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            # path says the pin, SOURCES says otherwise: SOURCES is authoritative
-            root = self._tree(Path(tmp), "ciel", self.PIN, f"open_pdks {self.OLD}\n")
-            r = self._resolve(root)
+        # path says the pin, SOURCES says otherwise: SOURCES is authoritative
+        root = self._tree(self.tmp, "ciel", self.PIN, f"open_pdks {self.OLD}\n")
+        r = self._resolve(root)
         self.assertEqual(r.resolved_commit, self.OLD)
         self.assertTrue(r.commit_mismatch)
 
     def test_volare_layout_tree_at_old_pin_is_a_visible_mismatch(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = self._tree(Path(tmp), "volare", self.OLD, f"open_pdks {self.OLD}\n")
-            r = self._resolve(root)
+        root = self._tree(self.tmp, "volare", self.OLD, f"open_pdks {self.OLD}\n")
+        r = self._resolve(root)
         self.assertEqual(r.resolved_commit, self.OLD)
         self.assertTrue(r.commit_mismatch)
 
     def test_path_fallback_when_no_sources_file(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = self._tree(Path(tmp), "volare", self.OLD, None)
-            r = self._resolve(root)
+        root = self._tree(self.tmp, "volare", self.OLD, None)
+        r = self._resolve(root)
         self.assertEqual(r.resolved_commit, self.OLD)
         self.assertTrue(r.commit_mismatch)
 
     def test_leftover_legacy_tree_is_flagged_not_silently_used(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            legacy = home / ".volare"
-            legacy.mkdir()
-            self._tree(legacy, "volare", self.OLD, f"open_pdks {self.OLD}\n")
-            ciel_root = home / ".ciel"  # empty: no variant installed
-            ciel_root.mkdir()
-            with mock.patch.object(
-                pdk_mod, "_load_pdk_json",
-                return_value={**pdk_mod._load_pdk_json(REPO_ROOT),
-                              "default_pdk_root": str(ciel_root)},
-            ):
-                r = self._resolve(home, pdk_root_env=False, home=home)
+        home = self.tmp
+        legacy = home / ".volare"
+        legacy.mkdir()
+        self._tree(legacy, "volare", self.OLD, f"open_pdks {self.OLD}\n")
+        ciel_root = home / ".ciel"  # empty: no variant installed
+        ciel_root.mkdir()
+        with mock.patch.object(
+            pdk_mod, "_load_pdk_json",
+            return_value={**pdk_mod._load_pdk_json(REPO_ROOT),
+                          "default_pdk_root": str(ciel_root)},
+        ):
+            r = self._resolve(home, pdk_root_env=False, home=home)
         self.assertEqual(r.pdk_root, legacy)
         self.assertTrue(r.commit_mismatch)
 
     def test_ciel_root_preferred_over_legacy_when_both_present(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            legacy = home / ".volare"
-            legacy.mkdir()
-            self._tree(legacy, "volare", self.OLD, f"open_pdks {self.OLD}\n")
-            ciel_root = home / ".ciel"
-            ciel_root.mkdir()
-            self._tree(ciel_root, "ciel", self.PIN, f"open_pdks {self.PIN}\n")
-            with mock.patch.object(
-                pdk_mod, "_load_pdk_json",
-                return_value={**pdk_mod._load_pdk_json(REPO_ROOT),
-                              "default_pdk_root": str(ciel_root)},
-            ):
-                r = self._resolve(home, pdk_root_env=False, home=home)
+        home = self.tmp
+        legacy = home / ".volare"
+        legacy.mkdir()
+        self._tree(legacy, "volare", self.OLD, f"open_pdks {self.OLD}\n")
+        ciel_root = home / ".ciel"
+        ciel_root.mkdir()
+        self._tree(ciel_root, "ciel", self.PIN, f"open_pdks {self.PIN}\n")
+        with mock.patch.object(
+            pdk_mod, "_load_pdk_json",
+            return_value={**pdk_mod._load_pdk_json(REPO_ROOT),
+                          "default_pdk_root": str(ciel_root)},
+        ):
+            r = self._resolve(home, pdk_root_env=False, home=home)
         self.assertEqual(r.pdk_root, ciel_root)
         self.assertFalse(r.commit_mismatch)
 
@@ -978,10 +895,6 @@ class SubsetReasonGateOrderingTests(unittest.TestCase):
     errors at a time."""
 
     def _stderr_of(self, argv):
-        import contextlib
-        import io
-        from unittest import mock
-
         args = cli.build_parser().parse_args(argv)
         buf = io.StringIO()
         with mock.patch.object(cli.pdk_mod, "resolve", return_value=make_resolved_pdk(process_corners=("tt",))):
@@ -1022,10 +935,13 @@ class TimeoutDecodingTests(unittest.TestCase):
     process actually blew its manifest's timeout budget. Hit in production
     running sim/pll's full PVT matrix (point 14/27, `ss_27c_1.80v`)."""
 
-    def _timeout_reason(self, work_dir: Path, *, stdout, stderr) -> tuple:
-        import subprocess
-        from unittest import mock
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="timeout-decoding-")
+        self.addCleanup(self._tmp.cleanup)
+        self.work_dir = Path(self._tmp.name)
+        (self.work_dir / ".spiceinit").write_text("")
 
+    def _timeout_reason(self, work_dir: Path, *, stdout, stderr) -> tuple:
         exc = subprocess.TimeoutExpired(cmd=["ngspice", "-b", "x.spice"], timeout=1, output=stdout, stderr=stderr)
         unit = runner.executor_mod.NgspiceUnit(
             corner_id="x",
@@ -1041,41 +957,26 @@ class TimeoutDecodingTests(unittest.TestCase):
         return passed, reason, unit.log_path
 
     def test_bytes_stdout_and_str_stderr_does_not_crash(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            work_dir = Path(tmp)
-            (work_dir / ".spiceinit").write_text("")
-            passed, reason, log_path = self._timeout_reason(
-                work_dir, stdout=b"partial ngspice output\n", stderr=""
-            )
-            self.assertFalse(passed)
-            self.assertIn("timeout", reason)
-            self.assertIn("partial ngspice output", log_path.read_text())
+        passed, reason, log_path = self._timeout_reason(
+            self.work_dir, stdout=b"partial ngspice output\n", stderr=""
+        )
+        self.assertFalse(passed)
+        self.assertIn("timeout", reason)
+        self.assertIn("partial ngspice output", log_path.read_text())
 
     def test_none_stdout_and_none_stderr_does_not_crash(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            work_dir = Path(tmp)
-            (work_dir / ".spiceinit").write_text("")
-            passed, reason, log_path = self._timeout_reason(work_dir, stdout=None, stderr=None)
-            self.assertFalse(passed)
-            self.assertIn("timeout", reason)
-            self.assertEqual(log_path.read_text(), "")
+        passed, reason, log_path = self._timeout_reason(self.work_dir, stdout=None, stderr=None)
+        self.assertFalse(passed)
+        self.assertIn("timeout", reason)
+        self.assertEqual(log_path.read_text(), "")
 
     def test_both_bytes_concatenates_both_streams(self):
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            work_dir = Path(tmp)
-            (work_dir / ".spiceinit").write_text("")
-            _passed, _reason, log_path = self._timeout_reason(
-                work_dir, stdout=b"stdout chunk", stderr=b"stderr chunk"
-            )
-            text = log_path.read_text()
-            self.assertIn("stdout chunk", text)
-            self.assertIn("stderr chunk", text)
+        _passed, _reason, log_path = self._timeout_reason(
+            self.work_dir, stdout=b"stdout chunk", stderr=b"stderr chunk"
+        )
+        text = log_path.read_text()
+        self.assertIn("stdout chunk", text)
+        self.assertIn("stderr chunk", text)
 
 
 class SpecRowsDeclarationTests(unittest.TestCase):
@@ -1139,9 +1040,6 @@ class RenderHeaderProvenanceTests(unittest.TestCase):
         return "\n".join(lines)
 
     def test_own_outputs_clean_edited_testbench_dirty_digest_from_path(self):
-        import hashlib
-        import subprocess
-        import tempfile
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             def git(*a):

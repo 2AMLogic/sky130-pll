@@ -63,6 +63,7 @@ if str(_SIM_DIR) not in sys.path:
     sys.path.insert(0, str(_SIM_DIR))
 
 from analysis_common import (  # noqa: E402
+    ANALYSIS_IDENTITY_RE,
     AnalysisError,
     REPO_ROOT,
     emit_document,
@@ -71,11 +72,22 @@ from analysis_common import (  # noqa: E402
     point_netlist,
     parse_floor_records,
     repo_rel as _repo_rel,
+    spice_literal,
+    stated_cards,
+    superseded_ids,
     tran_card,
 )
 
 TRANSITION_EXPERIMENT = REPO_ROOT / "sim" / "vco-clk-transition"
 FLOOR_EXPERIMENT = REPO_ROOT / "sim" / "jitter-floor"
+#: The dump grid of the A3/B/C family this bracket reads: the 200 ps grid the
+#: Monte Carlo record it was written against (20260924-222341-a9375a5) ran
+#: on. `sim/jitter-floor` holds one family per grid a Monte Carlo record was
+#: minted at (issue #636 added the current record's 20 ps family), and the
+#: edge/step ratio this script locates the design's transition time at is a
+#: ratio to a *named* grid -- so the grid is named, never taken from whichever
+#: record happens to sort first.
+FAMILY_STEP_S = spice_literal("200p")
 OUTPUT = Path(__file__).resolve().parent / "bracket.md"
 
 _TRANSITION_DETAIL_RE = re.compile(
@@ -84,30 +96,64 @@ _TRANSITION_DETAIL_RE = re.compile(
 )
 
 
-def parse_transition_record(experiment: Path) -> dict:
-    """The single measured record of `sim/vco-clk-transition`: rise/fall
-    transition time, and this record's own dump-grid step (read from its
-    committed per-point netlist's injected `tran` card, not assumed)."""
-    records = sorted((experiment / "records").glob("*.md"))
-    if len(records) != 1:
+def current_record(records: list) -> Path:
+    """The one record in `records` that no other record there supersedes.
+
+    A directory legitimately holds a superseded record beside the one that
+    replaced it (the append-only rule keeps both), so "the" record is derived:
+    every id named on some record's `Supersedes` line -- every id of a list
+    (issue #686), read by `records_guard.supersedes_ids`, which defines the
+    field's syntax (issue #696) -- is set aside, and exactly one must remain.
+    A token that is not a record id is refused, never dropped: dropped, the
+    record it would have named stays current."""
+    superseded = superseded_ids(records)
+    current = [p for p in records if p.stem not in superseded]
+    if len(current) != 1:
         raise AnalysisError(
-            f"{experiment}/records/ holds {len(records)} record(s); this "
-            "script assumes exactly one (issue #186's single fixed-VCTRL point)"
+            f"{records[0].parent} holds {len(records)} record(s) of which "
+            f"{len(current)} is/are current (not superseded); this script "
+            "needs exactly one current record (issue #186's single fixed-VCTRL point)"
         )
-    path = records[0]
+    return current[0]
+
+
+def _own_step_s(text: str, path: Path, experiment: Path, record_id: str):
+    """`(step_s, netlist_path_or_None)`: this record's own dump-grid step.
+
+    Read from the record's own `Analysis identity` line when it carries one
+    (the harness-rendered, `; `-joined card list, read through
+    `analysis_common.stated_cards`); otherwise from its committed per-point
+    netlist (records minted before the identity line existed, whose bytes
+    predate DR-012's artifact store)."""
+    if ANALYSIS_IDENTITY_RE.search(text) is not None:
+        step_s, _ = tran_card(stated_cards(text, experiment, record_id), path)
+        return step_s, None
+    netlist_path = point_netlist(experiment, record_id)
+    step_s, _ = tran_card(netlist_path.read_text(), netlist_path)
+    return step_s, netlist_path
+
+
+def parse_transition_record(experiment: Path) -> dict:
+    """The current measured record of `sim/vco-clk-transition`: rise/fall
+    transition time, and this record's own dump-grid step (read from the
+    record's own statement of its `tran` card, else from its committed
+    per-point netlist -- never assumed)."""
+    records = sorted((experiment / "records").glob("*.md"))
+    if not records:
+        raise AnalysisError(f"{experiment}/records/ holds no record")
+    path = current_record(records)
     text = path.read_text()
     record_id = _record_id(text, path)
     m = _TRANSITION_DETAIL_RE.search(text)
     if m is None:
         raise AnalysisError(f"{path}: no '...transition time: rise ... fall ...' detail")
 
-    netlist_path = point_netlist(experiment, record_id)
-    own_step_s, _ = tran_card(netlist_path.read_text(), netlist_path)
+    own_step_s, netlist_path = _own_step_s(text, path, experiment, record_id)
 
     return {
         "record_id": record_id,
         "path": path,
-        "netlist": _repo_rel(netlist_path),
+        "netlist": _repo_rel(netlist_path) if netlist_path is not None else None,
         "rise_s": float(m.group("rise")) * 1e-12,
         "n_rise": int(m.group("n_rise")),
         "fall_s": float(m.group("fall")) * 1e-12,
@@ -370,7 +416,7 @@ def main(argv: list | None = None) -> int:
         experiment = Path(args.experiment)
         floor_experiment = Path(args.floor_experiment)
         transition = parse_transition_record(experiment)
-        floors = parse_floor_records(floor_experiment)
+        floors = parse_floor_records(floor_experiment, step_s=FAMILY_STEP_S)
         # This campaign's OWN dump grid is deliberately much finer than the
         # floor family's 200 ps grid -- it exists to measure the transition
         # time itself, not to be read against it -- so the ratio this script

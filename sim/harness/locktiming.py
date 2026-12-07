@@ -6,6 +6,11 @@ manifest and over normalized waveforms handed in by a caller; the execution
 half (netlisting, running, writing records) belongs to a later child. Schema
 and fixtures are documented in `sim/lockdet-timing/README.md`.
 
+The candidate generators (`design/lock-detector/timing/gen_*.py`) take their
+shared text helpers from here too (issue #710): subcircuit extraction from
+spice text handed in by the caller, the manifest and index skeletons, and the
+xschem header, instance and PWL lines. None of it reads the PDK or runs a tool.
+
 Design rules the results repeat verbatim:
 
 * Malformed input is rejected (`LockTimingError`), never coerced.
@@ -19,8 +24,11 @@ Design rules the results repeat verbatim:
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from itertools import product as _product
+from pathlib import Path
 
 MANIFEST_SCHEMA = "sky130-pll.lockdet-timing.manifest/1"
 RESULT_SCHEMA = "sky130-pll.lockdet-timing.result/1"
@@ -29,7 +37,10 @@ PROCESSES = ("tt", "ff", "ss", "fs", "sf")
 TEMPS_C = (-40.0, 27.0, 125.0)
 VDDS_V = (1.62, 1.8, 1.98)
 GRID = tuple(_product(PROCESSES, TEMPS_C, VDDS_V))  # 45 coordinates
+GRID_LABEL = (f"{'/'.join(PROCESSES)} x {'/'.join(f'{t:g}' for t in TEMPS_C)} C x "
+              f"{'/'.join(f'{v:g}' for v in VDDS_V)} V ({len(GRID)} per candidate)")
 REQUIRED_PRODUCT_COUNT = 3
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Inclusive bands in seconds (DR-007 Table 2, proposed) and the strict limits.
 BANDS_S = {
@@ -367,3 +378,52 @@ def handoff(results, required_products):
         len(by[p]) == 1 and by[p][0]["verdict"] == PASS for p in req)
     return {"scope": scope, "products_present": present, "products_absent": absent,
             "handoff_ready": ok}
+
+
+# --------------------------------------------------------------------------- #
+# text helpers shared by the candidate generators
+# --------------------------------------------------------------------------- #
+
+
+def extract_subckt(pdk_text, prefix, cell):
+    """The `.subckt` ... `.ends` block of `prefix + cell`, verbatim plus a newline."""
+    m = re.search(rf"^\.subckt {prefix}{cell} .*?^\.ends\s*$", pdk_text, re.M | re.S)
+    if not m:
+        raise SystemExit(f"cell {cell} not in PDK spice")
+    return m.group(0) + "\n"
+
+
+def add_pdk_arg(ap):
+    """Add the generators' shared `--pdk-spice` option (default: the ciel-installed copy)."""
+    ap.add_argument("--pdk-spice", default=str(Path.home() / ".ciel/sky130A/libs.ref/"
+                                                "sky130_fd_sc_hd/spice/sky130_fd_sc_hd.spice"))
+
+
+def base_manifest(product_id, candidate_id, **sections):
+    """Manifest skeleton (schema, ids, units, the 45-coordinate grid) plus `sections`."""
+    return {"schema": MANIFEST_SCHEMA, "product_id": product_id, "candidate_id": candidate_id,
+            "units": dict(_UNITS),
+            "grid": [{"process": p, "temp_c": t, "vdd_v": v} for p, t, v in GRID], **sections}
+
+
+def index_header(schema, generator, stimulus, **extra):
+    """Index-file head: the open_pdks pin from `sim/pdk.json`, the grid label, `stimulus`."""
+    pin = json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())["open_pdks_commit"]
+    return {"schema": schema, "pdk_pin": pin, "generator": generator,
+            "grid": GRID_LABEL, "stimulus": stimulus, **extra}
+
+
+def step_pwl(t_start, slew_s, amp="VDD"):
+    """PWL for a 0-to-`amp` step that begins at `t_start` and rises over `slew_s`."""
+    return f"PWL(0 0 {t_start:g} 0 {t_start + slew_s:g} {amp})"
+
+
+def xschem_header(title):
+    """xschem file header through the `E {}` line; `title` is the comment line."""
+    return ["v {xschem version=3.4.7 file_version=1.2", f"* {title}", "}",
+            "G {}", "K {}", "V {}", "S {}", "E {}"]
+
+
+def xschem_instance(symbol, x, y, attrs):
+    """One xschem symbol instance line carrying the attribute text `attrs`."""
+    return f"C {{{symbol}}} {x} {y} 0 0 {{{attrs}}}"

@@ -14,21 +14,23 @@ things the grader still passes through as `met`:
 
 Two layers:
 
-  * GuardPolicyTests run the real `run-signoff.sh` against a scratch repo with
-    a stub `klt` (no install needed, runs in `npm run test`) and check which
-    citations the guard lets through to the grader.
-  * Release0_7_0RenderTests run the *real* `klt signoff` over the same
-    disposable citations and assert the status and reason each renders, so the
-    table in run-signoff.sh and signoff/README.md case 4b is measured rather
-    than assumed. They are skipped unless `klt` 0.8.0 is on PATH (CI installs it).
+  * GuardPolicyTests drive `manifest_guards.main` in-process over the same
+    disposable citations (no install, no shell, runs in `npm run test`) and
+    check which citations the guard lets through to the grader.
+  * ReleaseRenderTests run the *real* `klt signoff` over the same disposable
+    citations and assert the status and reason each renders, so the table in
+    run-signoff.sh and signoff/README.md case 4b is measured rather than
+    assumed. They are skipped unless the pinned `klt` -- the `KLT_PIN`
+    run-signoff.sh grades with, read via `pinned_klt_version()` rather than
+    restated here -- is on PATH (CI installs it).
 """
 
 import copy
+import contextlib
+import io
 import json
-import os
 import pathlib
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -39,16 +41,11 @@ REPO_ROOT = SIGNOFF_DIR.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.test_support import sha256_tag  # noqa: E402
+from scripts.test_support import load_module, sha256_tag  # noqa: E402
+from test_manifest_guards import pinned_klt_version  # noqa: E402
 YIELD_DIR = REPO_ROOT / "sim" / "pll-lock-mc" / "analysis" / "yield-evidence"
 
-STUB_KLT = """#!/usr/bin/env bash
-case "${1-}" in
-  --version) echo "klt 0.8.0" ;;
-  signoff) cat signoff/tier-report.json; exit 3 ;;
-  *) echo "stub klt: unexpected arguments: $*" >&2; exit 64 ;;
-esac
-"""
+guards = load_module("manifest_guards", SIGNOFF_DIR / "manifest_guards.py")
 
 # name -> (sample_size.verdict or "<absent>", negative_control)
 CASES = {
@@ -95,29 +92,19 @@ class GuardPolicyTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.temp_dir.name)
-        (self.root / "signoff").mkdir()
-        (self.root / "bin").mkdir()
-        shutil.copy2(SIGNOFF_DIR / "run-signoff.sh", self.root / "signoff" / "run-signoff.sh")
-        (self.root / "signoff" / "tier-report.json").write_text('{"stub": true}\n')
-        stub = self.root / "bin" / "klt"
-        stub.write_text(STUB_KLT)
-        stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
 
     def tearDown(self):
         self.temp_dir.cleanup()
 
+    def _run(self, manifest_name):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = guards.main(["--repo-root", str(self.root), manifest_name])
+        return code, stderr.getvalue()
+
     def _check(self, name):
         manifest = build_case(self.root, name)
-        shutil.copy2(manifest, self.root / "signoff" / "block-manifest.json")
-        env = dict(os.environ)
-        env["PATH"] = f"{self.root / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-        result = subprocess.run(
-            ["bash", str(self.root / "signoff" / "run-signoff.sh"), "--check"],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        return result.returncode, result.stderr
+        return self._run(manifest.name)
 
     def assertPasses(self, name):
         code, stderr = self._check(name)
@@ -165,6 +152,7 @@ class GuardPolicyTests(unittest.TestCase):
         self.assertNotIn("sample_size.verdict is 'insufficient'", stderr)
 
     def _check_committed_report(self):
+        (self.root / "signoff").mkdir()
         dest = self.root / "sim" / "pll-lock-mc" / "analysis" / "yield-evidence"
         dest.mkdir(parents=True)
         for name in ("klt-yield-report.json", "mc-samples.json"):
@@ -181,31 +169,23 @@ class GuardPolicyTests(unittest.TestCase):
             },
         }
         (self.root / "signoff" / "block-manifest.json").write_text(json.dumps(manifest))
-        env = dict(os.environ)
-        env["PATH"] = f"{self.root / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-        result = subprocess.run(
-            ["bash", str(self.root / "signoff" / "run-signoff.sh"), "--check"],
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        return result.returncode, result.stderr
+        return self._run("signoff/block-manifest.json")
 
 
-def _real_klt_is_0_8_0():
+def _real_klt_is_pinned():
     try:
         out = subprocess.run(["klt", "--version"], capture_output=True, text=True)
     except OSError:
         return False
-    return out.returncode == 0 and "0.8.0" in out.stdout
+    return out.returncode == 0 and out.stdout.split()[:2] == ["klt", pinned_klt_version()]
 
 
-@unittest.skipUnless(_real_klt_is_0_8_0(), "needs klt 0.8.0 on PATH")
-class Release0_7_0RenderTests(unittest.TestCase):
+@unittest.skipUnless(_real_klt_is_pinned(), "needs the pinned klt on PATH")
+class ReleaseRenderTests(unittest.TestCase):
     """What the real grader renders for item 6 (analog column).
 
-    The class name is historical (0.7.0 introduced the render); the skip
-    guard above now requires 0.8.0.
+    The 0.7.0 render is what the table below pins; it is re-measured on
+    every grader bump, since the skip guard requires the pinned version.
     """
 
     EXPECTED = {

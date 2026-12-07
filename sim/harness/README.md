@@ -14,10 +14,15 @@ sim/harness/
   montecarlo.py  build the Monte Carlo trial matrix from a manifest + CLI overrides
   runner.py      xschem-netlist once, patch per point/trial, run ngspice, judge pass/fail
   checkpoint.py  crash-safe per-point progress, and the --resume path's guards
-  measure.py     reduce a transient to frequency / duty / lock time / period jitter
+  measure.py     reduce a transient to frequency / duty / lock time / period jitter (public entry point; re-exports the two below)
+  measure_spec.py     `measure` manifest schema, SPICE literals, formatters, ngspice `.control` stimulus
+  measure_waveform.py pure `wrdata` parsing and waveform primitives (edges, frequency, duty, lock, jitter)
   acmeasure.py   reduce an AC sweep to loop bandwidth / phase margin / gain margin
   cpmeasure.py   charge-pump current/charge analysis (`cp` block): control generation + reducers
-  report.py      render the append-only records/<record-id>.md evidence record
+  report.py      render the append-only records/<record-id>.md evidence record (public entry point; re-exports the three below)
+  report_measure.py   transient `measure`-block criteria and per-point / MC-trial / ripple / sweep / quadrature tables
+  report_ac.py   AC loop-response criteria, loop-gain + PVT tables, PVT extremes
+  report_cp.py   charge-pump sweep criteria and operating-point / compliance / phase tables
   cli.py         argparse glue: --check-env / --print-env / --list / <slug> [--mc]
 ```
 
@@ -220,7 +225,7 @@ evidence record are identical for every backend.
 | Executor | Runs units | Dependencies |
 |---|---|---|
 | `local` (default) | as subprocesses on this host | stdlib only |
-| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route for `cp`") | `klt` |
+| `batch` | on the Spot batch fleet through `klt sim` (see "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)") | `klt` |
 
 ```sh
 python3 sim/run_corners.py divider --executor local           # default; today's behaviour
@@ -496,6 +501,9 @@ it was understood (measured 2026-11-14 on klt 0.9.2.dev1022).
   the earlier generation's evidence in place. Directories from before the
   fingerprint lack it and are always cold misses.
   A record is written only by the invocation in which every cell completes.
+  A group that has a submit receipt but no usable report -- its client died
+  while polling -- is re-collected from the fleet rather than submitted
+  again (see the handoff below).
 - **The saved node set must stay narrow.** `build_body` emits
   `.save v(fbclk_0) ... v(fbclk_k)`, which is exactly what the reducer reads
   and what the `.meas` cards name. klt's default `options.save_mode: "all"`
@@ -543,22 +551,104 @@ recorded needs `--subset-reason`. The per-cell bounds roll up into
 make signoff item 8 met (power and area have no evidence) and does not ratify
 spec row 4.
 
-**Land the grid one modulus at a time.** The `--klt-cache` reuse above is
-plain local-filesystem reuse of collected reports: a completed job cannot be
-re-collected from the batch backend by its job id on a different machine, and
-without `--klt-cache` the cache defaults inside the deleted scratch
-`TemporaryDirectory`, so nothing accumulates at all. Accumulating the whole
-225-cell grid across sessions therefore requires every session to land on the
-same dispatch host, which the fleet does not guarantee — three whole-grid
-attempts (2026-10-09, 2026-10-10, 2026-11-14) each burned fleet time and minted
-nothing before this was understood. One modulus (`--moduli N`) is the full
-45-point DR-003 matrix and 9 stage-1 jobs — small enough to finish cold on any
-host — and one record per modulus covers the same declared cells (measured
-2026-11-14, modulus 4: 737 probes, 34 batch jobs, ~2 h wall, `--klt-jobs 2`).
-Run one modulus per session, always with `--klt-cache <dir>` and a
-`--subset-reason` naming the slice, and commit its record before starting the
-next; the aggregate rollup composes multiple current Fmax records, so
-per-modulus records need no parser change.
+**Land the grid one modulus at a time.** Without `--klt-cache` the cache
+defaults inside the deleted scratch `TemporaryDirectory`, so nothing
+accumulates at all, and until issue #765 the `--klt-cache` reuse above was
+plain local-filesystem reuse of collected reports: a finished job could not be
+re-collected on a different machine, so accumulating a grid across sessions
+required every session to land on the same dispatch host, which the fleet does
+not guarantee — three whole-grid attempts (2026-10-09, 2026-10-10, 2026-11-14)
+each burned fleet time and minted nothing before this was understood. The
+handoff below removes that constraint; it does not make a grid small. One
+modulus (`--moduli N`) is the full 45-point DR-003 matrix and 9 stage-1 jobs —
+small enough to finish cold on any host — and one record per modulus covers the
+same declared cells (measured 2026-11-14, modulus 4: 737 probes, 34 batch
+jobs, ~2 h wall, `--klt-jobs 2`). Run one modulus per session with
+`--klt-cache <dir>` and a `--subset-reason` naming the slice, hand the cache on
+when a session ends early, and commit its record before starting the next; the
+aggregate rollup composes multiple current Fmax records, so per-modulus records
+need no parser change.
+
+**Handing the cache to another host (`--klt-handoff`, issue #765).** A group
+directory is more than its collected report. `klt sim` writes a submit receipt,
+`<group>/out/batch-receipt.json`, the moment a job launches and before it
+polls, bound to the request and the deck it submitted (`request_sha256`,
+`netlist_sha256`). When `--klt-cache` finds a directory with no usable report
+but a receipt for exactly its own `request.json` and `body.spice` -- the saved
+inputs byte-identical to the ones the run rebuilds, and the receipt's digests
+matching them -- it re-collects that job with `klt sim --attach <job_id>`
+instead of submitting it again. `--attach` uploads and launches nothing: it
+waits for the job the fleet already holds (still running, or finished with its
+outputs retained) and collects its report, waveform and log through the
+unchanged reducer, under the original submission's job id. This applies on the
+host that submitted (a client killed while polling leaves the receipt behind)
+and on any host that receives the directory:
+
+```bash
+# on the host whose session is ending, after the campaign command has
+# returned or aborted (no PDK, netlist or fleet access needed)
+python3 sim/run_fmax.py divider-fmax --klt-cache ~/fmax-cache-244 \
+    --klt-handoff ~/fmax-244-handoff.tar.gz
+# move the archive to the next host by whatever transfer the operator
+# permits, extract it under that host's cache root, and rerun the same
+# campaign with the same --klt-cache, --chunk-size and grid flags (the
+# rebuilt request and electrical deck must match the saved ones)
+mkdir -p ~/fmax-cache-244 && tar -xzf fmax-244-handoff.tar.gz -C ~/fmax-cache-244
+python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
+    --klt-cache ~/fmax-cache-244 ...
+```
+
+- **What travels.** Per receipt-bearing group directory, keeping its path
+  relative to the cache root: `request.json`, `body.spice` and
+  `out/batch-receipt.json` -- nothing else. Reports and simulator outputs
+  (`out/<corner>/...`) are left out and re-collected on the receiving host.
+  A reusable report covers every requested corner and matches the job ID in
+  any verified receipt. Each completed corner needs its local simulator log
+  and a readable waveform with the requested traces. If collection is
+  incomplete, rerunning with the receipt collects the same job again.
+  The command lists each carried group with its job id, a manifest to name in
+  an issue note. A group the fleet refused to launch has no receipt and is
+  not carried (the next run simply submits it); a group whose report was
+  already collected is carried, since its finished job is cheaper to
+  re-collect than to run again.
+- **When a receipt is not trusted.** The saved inputs must be byte-identical
+  to what the run rebuilds, and the receipt's `request_sha256` and
+  `netlist_sha256` must match them. An edited request or deck, a receipt for
+  another job's inputs, an unreadable receipt or a directory that only looks
+  like a group all take the ordinary submission path, which overwrites the
+  saved inputs (`submit receipt not trusted (...)`).
+- **Caches from before path canonicalization.** The harness also checks
+  earlier fingerprinted directories for the group. It verifies the saved
+  fingerprint and request and compares the decks with xschem path comments
+  ignored. Reuse and attach keep the original deck bytes, so the receipt
+  and the exported evidence still identify what ran on the fleet.
+- **What the client must support.** After an attach attempt only a job the
+  client confirms missing falls through to a fresh submission, and
+  `klt sim --attach` answers `error.code: batch_unknown_job` for an absent
+  job contract only since **klt 0.10.0**; older clients answered a credentials
+  or throttling failure with the same code. The harness reads `klt --version`
+  and resubmits only when a client at 0.10.0 or later returns that code in
+  a complete JSON error response. Everything else an attach can
+  report -- the job still `interrupted` (the fleet may still re-launch it), a
+  poll timeout (it may still be running), a malformed reply, an access or
+  transport error, a receipt whose include closure cannot be verified on this
+  host -- aborts the campaign with the diagnostic and leaves the receipt in
+  place: re-running attaches to the same job again, and nothing is submitted
+  twice or reduced to an electrical FAIL. To force a fresh submission for one
+  group, delete its `out/batch-receipt.json`.
+- **A session killed outright** still leaves every launched group's receipt on
+  disk (the client, not the harness, writes it), so `--klt-handoff` can be run
+  on that cache at any later time from any shell; only a group whose `klt
+  sim` never got past launch is absent from the archive.
+
+The client contract above was checked against the installed klt
+(0.10.1.dev779) with a read-only `--attach` to an absent job id (2026-12-07):
+the receipt digest the harness computes is the one the client verifies, and
+the missing-job answer is the stderr envelope named here. The handoff and
+each attach failure are covered PDK-free by the fake-runner tests
+(`python3 -m unittest discover -s sim/tests -p 'test_fmax*.py'`). A real
+cross-host collection has not been run yet; the N=63 and N=64 records of
+issue #244 are its first use.
 
 **Re-running a modulus that already has a committed record: pass
 `--supersedes <record-id>`.** A resume of the 2026-11-14 modulus-4 cache on the
@@ -706,7 +796,14 @@ of the charge throughput (the remedy is a new record with a longer window).
 the OP (REF = DIV = 0 via flat pulses, clamp at 0.5 VDD) to its own
 `<prefix>cp_op.raw`, then one transient per VCTRL x phase coordinate to
 `<prefix>cp_v<VV>_p<PP>.raw`, then the finer-grid diagnostic transients to
-`<prefix>cpdiag_v<VV>_p<PP>.raw`. `reduce_cp_sweep` consumes a
+`<prefix>cpdiag_v<VV>_p<PP>.raw`. `coordinates=` (a list of `(vi, pj)`
+pairs of `sweep_coordinates(spec)`), `include_op=` and `include_diagnostic=`
+restrict the block to part of the point; `waveform_names` takes the same
+three and names exactly that part's dumps. Every shard keeps the whole
+point's header, `save` set and completion marker and every transient keeps
+its dump name, so a point cut into such blocks reduces exactly as one deck
+-- which is how the batch route cuts a point into the shard decks of one
+job ("Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)"). `reduce_cp_sweep` consumes a
 `{filename: text}` mapping and returns a `CpSweepResult`; a missing, short,
 non-finite or malformed dump yields an *unavailable* result that keeps its
 sweep coordinates and a reason string. Nothing is silently defaulted.
@@ -742,9 +839,16 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `cp` manifest has no Monte Carlo mode: `--mc` refuses it instead of running
   it as a plumbing-only check.
 - **Preparation / execution**: the unit's control block is
-  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`; the
-  completion marker and per-point timeout are the `cp` block's. Local and
-  batch execution share this preparation and the same judge. Dumps are named
+  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`, the whole
+  point in one deck; the completion marker and whole-point local timeout
+  (`cp.timeout_s`) are the `cp` block's. Local execution runs that deck
+  as-is with `cp.timeout_s`. The batch route cuts the same deck into shard
+  decks (`cp.shard_timeout_s`, or `cp.timeout_s` capped at
+  `cp_klt.DEFAULT_SHARD_TIMEOUT_S`, bounds one shard deck there), judges
+  every shard's completion individually, checkpoints each completed point
+  and its job provenance before submitting the next point, and reduces the
+  returned files with the same code ("Batch-fleet route (`cp`, `measure`,
+  `ac`, bare plumbing)"). Dumps are named
   `<corner-id>-cp*.raw`, so `purge_unit_artifacts` (local) and
   `CpBatchBackend.stage` (batch) clear a previous attempt's files first and
   the collected dumps land where the local run writes them.
@@ -764,45 +868,153 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `spec_rows`/`spec_rows_note` supply the (mechanism-only) row citation that
   `measurements/aggregate.py` discovers without any aggregator change.
 
-### Batch-fleet route for `cp`: `--executor batch` (issue #290)
+### Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing): `--executor batch` (issue #290)
+
+The deck-list route carries four kinds of manifest: a `cp` block, a transient
+`measure` block, an `ac` block, and a bare-analysis **plumbing** manifest
+whose schematic carries its own analysis card and so has no analysis block at
+all. Each ships every PVT point's patched netlist as one `decks[]` entry and
+brings the unit's artifacts back beside it, so `runner.judge` and the
+unchanged reducers read them exactly as for a local run.
 
 `klt sim` corner requests own the deck's single `.control` block and cannot
 `alter` a PULSE source, so a `cp` manifest cannot be a corner request. It
 travels as a `klt sim` **deck-list request** (`decks[]`) instead, which runs a
 caller-composed deck byte-for-byte on the Spot batch fleet. `sim/harness/cp_klt.py`
-(`CpBatchBackend`, an `ExecutionBackend`) submits the whole pending unit set as
-one request: one `decks[]` entry per PVT point, `deck` = that point's patched
-netlist, `inputs` = `sim/spiceinit` as `.spiceinit`, `outputs` = every dump the
-control block writes (`cpmeasure.waveform_names`). The returned dumps land in
-each unit's own working directory and the returned streams become its log, so
+(`CpBatchBackend`, an `ExecutionBackend`) submits one request per PVT point:
+one `decks[]` entry per **shard** of the point (issue #625, below), `deck` =
+that shard's patched netlist, `inputs` = `sim/spiceinit` as `.spiceinit`,
+`outputs` = the dumps that shard's control block writes
+(`cpmeasure.waveform_names` over its coordinates). The returned dumps land in
+the unit's own working directory and the returned streams become its log, so
 `runner.judge` and the unchanged `cpmeasure` reducer read them exactly as for a
 local run.
 
 ```
 python3 sim/run_corners.py pfd-cp --executor batch      # explicit
 KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically for cp
+python3 sim/run_corners.py pfd-cp --executor batch --batch-transients-per-shard 5  # the default, explicit
+python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8       # once the runner honours the pool
 ```
 
-- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp`
-  manifest with no `--executor`/`"executor"` key resolves to `batch`
-  (`executor.resolve_name`). `--executor remote` is **refused** (retired, #425), and
-  `--executor batch` for a manifest with neither a `cp` nor a transient
-  `measure` block is refused. An explicit
-  `--executor local` is still honoured (a single debug point).
+- **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
+  the fleet's whole-job ceiling (`BATCH_MAX_JOB_SECONDS`, 3600 s on the
+  default `sim` profile; a job the fleet kills there returns every unit
+  `batch_job_timeout` and recovers nothing). The route therefore cuts a
+  point's transients, in execution order, into contiguous shards of at most
+  `--batch-transients-per-shard` (default `cp_klt.DEFAULT_TRANSIENTS_PER_SHARD`
+  = 5; `pfd-cp`'s 135 transients are 27 shards), the operating point riding in
+  the first and the finer-grid diagnostic re-runs in the last. Every shard is
+  the point's own patched netlist with only its share of the `.control` block
+  (`cpmeasure.build_cp_control_block(..., coordinates=...)`; the supply is read
+  back from the deck through the manifest's `supply_pattern`, so the `alter`
+  lines are byte-identical), and the shards travel in **one job** per point,
+  where they can run concurrently. The CLI stages, judges, reduces and
+  checkpoints one PVT point (result and job provenance) before submitting
+  the next, so an interrupted multi-point campaign resumes at the next
+  pending point without re-submitting earlier ones; `_ingest_cp_point` maps
+  every shard back to its unit (dumps beside it under their own names,
+  shard streams concatenated into its log, and per-shard outcomes checked
+  individually by `runner.judge` so a missing completion marker, nonzero
+  exit or timeout in any shard fails the point naming that shard ID).
+  `cp.timeout_s` stays the whole-point local timeout (21600 s for
+  `pfd-cp`); `cp.shard_timeout_s` (1800 s for `pfd-cp`, or `cp.timeout_s`
+  capped at `cp_klt.DEFAULT_SHARD_TIMEOUT_S` when omitted) is the
+  **per-shard-deck** budget on this route.
+- **What the fleet does with the shards (measured 2026-11-30)**: the fleet's
+  deck-list runner (image `klt` 0.9.0) ran every request with a **pool of 2**
+  whatever `options.max_workers` said -- asked for 8, ran 2 (job
+  `klt-sim-b78c29874f2a`); asked for 1, ran 2 (`klt-sim-dbbb3d157038`); each
+  job's report says `max_workers: 2` -- and a 3.2 us / 5 ps transient costs
+  about **72 s** on that pool (71-77 s per one-transient deck;
+  `cp_klt.FLEET_TRANSIENT_S`). So the 27 shards of `pfd-cp`'s nominal point
+  are about 85 min in one job, and three submitted runs (jobs
+  `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`, `klt-sim-3be9f3d53e97`) were
+  each killed at the 3600 s ceiling with 20 of 27 shards done and every unit
+  `batch_job_timeout`. Two things that did **not** matter: the thread count
+  (pinning each deck to one thread made it 90 s instead of 72 s, job
+  `klt-sim-f9dccabaf0ee`, so the route ships the repo's `.spiceinit`
+  untouched) and `options.ngspice_init` (ignored by that runner for a deck
+  unit: a job declaring it ran with ngspice's defaults, no `hsa`, SPARSE not
+  KLU, job `klt-sim-b78c29874f2a`; a unit-staged `.spiceinit` input is the
+  one init it honours, and is what this route ships).
+- **A bound from the measured pool, refused by the harness**: the point's
+  whole-job bound schedules its indivisible shard decks (at 72 s per
+  transient) onto at most `min(--batch-in-job-workers, options.max_workers)`
+  concurrent workers (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), then
+  applies x1.25 plus 300 s to the scheduled makespan: **6600 s** for
+  `pfd-cp`'s nominal point (27 shards over 2 workers: 14 shards on the
+  busier worker). Over the fleet's ceiling on the default `sim` profile
+  (`executor.BATCH_IMAGE_PROFILE_CEILING_S["sim"]`, the one mapping of
+  issue #639), and the route **refuses the point itself**
+  -- `CpBatchError` naming the bound, the ceiling and the knob, before any
+  deck is written or anything is billed, never a local run. It does not lean
+  on `klt` for this: `klt` assesses and enforces its ceiling on the corner
+  path only, and a deck-list request is launched whatever
+  `batch.job_ceiling_check` says (a probe stating a 6420 s bound under
+  `enforce` was submitted and ran, job `klt-sim-bed1d405999d`). The request
+  still states the bound under `enforce`, and still asks for
+  `options.max_workers` = `min(shards, cp_klt.FLEET_PHYSICAL_CORES)` (8 being
+  the physical-core count of the fleet's smallest `sim` instance), for a
+  runner that acts on them: with that pool the nominal point is bound at
+  2100 s (4 waves of 360 s), about 25 min, and `--batch-in-job-workers 8`
+  submits it. Passing an override above `options.max_workers` is capped at
+  the pool the request actually asks for. The record's execution note
+  carries the shard count, both knobs, the stated bound, the pool the job's
+  report shows and the shard durations.
+- **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
+  `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
+  (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
+  grid never runs locally there) applies to them without launching a job the
+  whole-job ceiling will kill. A `measure` manifest and a bare plumbing
+  manifest use the route only when asked for: a `measure` deck can outlast the
+  ceiling (below), and "no analysis block" is not a positive identification of
+  a deck the route knows how to carry, so a plumbing manifest is admitted only
+  with a `schematic` (one the PVT runner can run). `--executor remote` is
+  **refused** (retired, #425), and so is `--executor batch` for anything else
+  (`{}`; the Fmax driver's `search` manifest, which owns its own route, #417).
+  An explicit `--executor local` is still honoured (a single debug point).
 - **No fallback, ever**: a submit failure, a capacity refusal (retried by waiting
   and resubmitting the same job, never by running locally), a `klt` or fleet
-  runner that does not accept `decks[]` (`DecksUnsupported`), or a job-level
-  `batch_*` diagnostic raises `CpBatchError`; the CLI prints the exact error,
-  exits nonzero and writes no record. A unit that ran but returned a nonzero
-  exit, timed out or lacked a declared output (`missing_outputs`) is a failed
-  unit through the ordinary judge/reducer.
+  runner that does not accept `decks[]` (`DecksUnsupported`), a point the
+  harness refuses because its stated bound exceeds the fleet's ceiling, a
+  request `klt` itself refuses before launch, a shard missing from the
+  report, or a job-level `batch_*` diagnostic raises `CpBatchError`; the CLI
+  prints the exact error, exits nonzero and writes no record. A unit that ran
+  but returned a nonzero exit, timed out or lacked a declared output
+  (`missing_outputs`) -- in any of its shards -- is a failed unit through the
+  ordinary judge/reducer.
 - **Deck difference**: this host's absolute PDK root is rewritten to `$PDK_ROOT`
   in the shipped deck (a deck-list request leaves `$VAR` targets to the
   executing host); the record states this and carries the job id, instance type,
   lifecycle, ngspice version and runner/client `klt` versions. The model library
   is the fleet image's, not the local pinned install.
+- **Pool width and fleet profile**: `--jobs N` is the fleet job's worker-pool
+  width (`options.max_workers`): N decks run at once on the job instance, as N
+  units would locally, so keep N at or below the instance's physical cores
+  (8 on the 16-vCPU rows). A manifest's `"batch_image_profile"` key selects the
+  fleet profile the job launches under -- `"simlong"` for the opt-in 7200 s
+  whole-job ceiling instead of the default `sim`'s 3600 s (`executor.
+  batch_image_profile`; anything else is refused before a submit). The record's
+  Execution bullet carries the profile the fleet reported, the pool width the
+  fleet reported the job ran (`environment.max_workers`), the longest deck's
+  duration and any `environment.remote.pool_diagnostic` the report carried.
+  The width is stated as what ran, never as the request restated as fact: a
+  report whose width differs from `--jobs` reads "N deck(s) requested at a
+  time but the fleet ran M at a time", one with no `environment.max_workers`
+  reads "requested ...; the pool width the fleet ran was not reported" (both
+  land in the provenance as `job.observed_max_workers`, `None` when absent,
+  beside the requested `job.max_workers`; issue #674). Its whole-job ceiling
+  is the one the client `klt` reported in the job's
+  `environment.remote.job_ceiling` (with the source it resolved it from) when
+  the report carries one, else this repo's configured figure for the profile
+  (`executor.BATCH_IMAGE_PROFILE_CEILING_S`, the one mapping the profile names
+  are the keys of), labelled as such: a record must not state a configured
+  belief as a reported fact (issue #639).
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
-  `sim/loop-ripple` take the same route with `--executor batch`. Each point's
+  `sim/loop-ripple` take the same route with `--executor batch`, unsharded:
+  the whole pending set is one `klt sim` request (one job, `--jobs` decks at
+  a time) and each point's
   patched deck (manifest-owned `tran` window plus `wrdata` dumps) is one
   `decks[]` entry; `outputs` are `measure.waveform_names` (`<corner_id>-pointNNN.raw`),
   copied back beside the unit so the unchanged `measure` reducer and judge read
@@ -818,7 +1030,46 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
   gives -- the returned dump is byte-identical to the local run's. The smoke
   starts warm because from DR-005's discharged loop filter `CLK` is flat for
   the first ~20 us (see `sim/pll-lock-smoke/README.md`).
-- **Tests**: `sim/tests/test_cp_klt.py`, `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
+- **`ac` campaigns (issue #653)**: `sim/loop-ac` takes the same route. The
+  harness already composes the whole deck (`acmeasure.build_ac_control_block`:
+  one `alter` of the source's acmag + one `ac dec` + one `wrdata` per swept
+  loop-gain point, ending in the block's own completion marker), so the deck
+  ships as is and `outputs` are `acmeasure.waveform_names`
+  (`<corner_id>-ac000..NNN.raw`), copied back beside the unit for the
+  unchanged `acmeasure` reducer. An `ac` manifest **is** auto-routed on a
+  `KLT_SIM_BACKEND=batch` host, like `cp`: its decks are cheap (seconds), so
+  there is no ceiling to outlast. Same failure policy.
+- **Bare-analysis plumbing campaigns (issue #653)**: a manifest with no
+  `cp`/`measure`/`ac` block (`sim/pll`: the schematic carries its own
+  `.tran 50p 200n` plus the `.print` that makes it run in batch mode) ships
+  its patched netlist **unchanged** -- the harness injects no `.control` block
+  -- and the `decks[]` entry declares **no output**. The unit is judged on the
+  returned simulator log alone: the unchanged `runner.judge` requires ngspice's
+  exit 0, no `Error:` line, and ngspice's **own** `Total analysis time` banner
+  (`runner.COMPLETION_MARKER`) in the collected stdout+stderr. The harness never
+  echoes that marker and no file's existence is ever completion evidence, so a
+  run that exits 0 without finishing fails as `did not print 'Total analysis
+  time' (run did not finish)`. That the fleet accepts an output-less deck is
+  **measured, not assumed** -- route (a) of issue #653 shipped because the
+  smoke selected it: `sim/pll-smoke/records/20261201-022811-5fe81cc.md` (job
+  `klt-sim-14759c167d3f`, `c7i.4xlarge` spot, ngspice 47, unit 9.6 s, PASS).
+  The request went out with `"outputs": []`, the fleet ran it
+  (`exit_code` 0, `missing_outputs` `[]`), and the returned log carried the
+  native banner, which is what `runner.judge` read (see `sim/pll-smoke/README.md`).
+  Plumbing manifests are **not** auto-routed: pass `--executor batch`
+  explicitly. There is no "refuse before submit" outcome and no local fallback
+  for them.
+- **Fleet status of the `ac` route (2026-12-01)**: proven end to end.
+  `sim/loop-ac-smoke/records/20261201-022246-ef7ae8d.md` (job
+  `klt-sim-d02e92cd68d4`, `c7i.4xlarge` spot, ngspice 47, longest deck 3.9 s,
+  PASS): the fleet ran the harness-composed AC sweep set byte-for-byte, returned
+  the four declared dumps, and the unchanged judge and reducer read the nominal
+  point to the same crossover and phase margin a local run of the same deck
+  gives (`sim/loop-ac/records/20260904-204534-3fcd920.md`, tt/27 degC:
+  452.3 kHz / 56.0 deg, 219.4 kHz / 49.0 deg, 303.9 kHz / 53.7 deg,
+  678.6 kHz / 53.8 deg).
+- **Tests**: `sim/tests/test_cp_klt.py` (`cp`, `ac` and bare decks: mocked
+  `klt`, stdlib only), `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
   with `klt` 0.9.0) accepts `decks[]`, runs the caller-composed deck
   byte-for-byte, returns every declared dump, and the unchanged judge and
@@ -833,20 +1084,36 @@ KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically f
 - **Whole-job ceiling**: the fleet kills a job at `BATCH_MAX_JOB_SECONDS`
   (3600 s on the default `sim` profile, 7200 s on `simlong`; 2am
   `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
-  recovering nothing. `klt sim`'s ceiling check only warns by default, so an
-  over-long deck is launched and then lost. On the fleet a `cp` transient
-  (3.2 us at 5 ps) takes about 60 s; a whole `cp` point is 135 of them, about
-  2.3 h, and cannot be the one deck this route submits per PVT point --
-  `pfd-cp --executor batch` mints no record as it stands (issue #625, to
-  split a point across the decks of one job). Size a `cp` deck to the
-  ceiling, as `sim/pfd-cp-smoke/` does. A transient `measure` deck is bound
+  recovering nothing. `klt sim`'s ceiling check only warns by default, and
+  for a deck-list request it does not even do that (above), so an over-long
+  deck is launched and then lost. On the fleet a `cp` transient (3.2 us at
+  5 ps) takes about 72 s; a whole `cp` point is 135 of them, about 2.7 h in
+  one engine and about 85 min as the 27 shards of one job at the runner's
+  measured pool of 2 -- over the ceiling either way, so `pfd-cp --executor
+  batch` refuses the point and mints no record until the runner gives the
+  request the pool it asks for (issue #625; see "What the fleet does with
+  the shards"). Size a `cp` deck to the ceiling, as `sim/pfd-cp-smoke/`
+  does. A transient `measure` deck is bound
   the same way: on the fleet 1 us of the oscillating closed loop costs about
   83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
   is about 1.9 h in one engine and cannot be the one deck this route submits
   per PVT point either -- `--executor batch` on those manifests mints no
   record as they stand (the grid, #218, needs a point split across decks or a
   longer ceiling). Size a `measure` deck to the ceiling, as
-  `sim/pll-lock-smoke/` does.
+  `sim/pll-lock-smoke/` does. A deck-list job is one job: it cannot be
+  sharded, so its wall time is `ceil(n_decks / --jobs) x (longest deck)`, and
+  that product -- not the per-deck `timeout_s` -- has to fit the profile's
+  ceiling. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
+  spot, `simlong`, `--jobs 6`): six 50 us cold-start decks of the
+  `pll-lock-mc` DUT at `tt`/125 degC under `reltol=1e-4` (the negative
+  control's campaign, `sim/pll-lock-mc-negative-control/`) did **not**
+  finish inside the longest ceiling the fleet has (7200 s) and came back
+  `batch_job_timeout`, nothing recovered. So the warm 1 us smoke's 83 s/µs
+  does not extend to a cold start (it would have put a 50 µs draw near 70
+  minutes): a 50 us cold-start deck, and a fortiori a 100 us `pll-lock`
+  point, needs a longer ceiling than any profile offers today (issue #629's
+  decision); `simlong` with every deck at once is necessary for such a
+  campaign but not sufficient.
 
 ## Monte Carlo (`--mc`)
 
