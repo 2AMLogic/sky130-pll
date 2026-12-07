@@ -17,7 +17,7 @@
         "role": "hygiene",
         "path": ".github/workflows/ci.yml",
         "passed": true,
-        "content_hash": "sha256:e48193dcdd999a1391685ad6626d0c1d784c6f53ee2bedfdc656f41b207b4be2"
+        "content_hash": "sha256:a99845b8d4b140c410ed5c357d4d197864cba89a5fbf9cb87c4d1c9f7abfb8d6"
       },
       {
         "check": "present",
@@ -31,7 +31,7 @@
         "role": "hygiene",
         "path": "README.md",
         "passed": true,
-        "content_hash": "sha256:bb158cbc9f1030035886b7ef721ef45194126684920d831974f147157e937b64"
+        "content_hash": "sha256:b75ad3e03071512409e216d2dc6b29b599cf29c2cd5503aa1b7348c2c8ead463"
       },
       {
         "check": "present",
@@ -194,11 +194,14 @@
         "passed": true,
         "local_only": true
       }
-    ]
+    ],
+    "description": "Item 10: README, LICENSE, the CI workflow, and the spec tree, plus the PDK-free CI command (local_only: --check skips it and carries the committed outcome, because CI runs `npm run check:ci` as its own step just before `run-signoff.sh --check`). The PDK smoke job is label/schedule-gated and needs the PDK, so it is not declared; run-signoff.sh --check is the re-attestation itself and is not declared (it would recurse)."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {

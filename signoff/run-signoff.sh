@@ -43,12 +43,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MANIFEST="signoff/block-manifest.json"
 REPORT="signoff/tier-report.json"
 
-# The klt release this repo grades against. CI installs exactly this version
-# (see .github/workflows/ci.yml); a different one may parse a different
-# checklist revision or render a different report shape, which shows up as a
-# confusing `--check` diff rather than an obvious version mismatch -- hence
-# the warning below.
-KLT_PIN="0.8.0"
+# The klt release this repo grades against. It is the one statement of the
+# grader pin: CI's `checks` job and scripts/audit-headless.sh's own
+# KLT_VERSION are kept equal to it (CI reads this line; the audit wrapper's
+# test reads its own), and signoff/tests/ read it rather than restate it. A
+# different version may parse a different checklist revision or render a
+# different report shape, which shows up as a confusing `--check` diff rather
+# than an obvious version mismatch -- hence the warning below.
+KLT_PIN="0.10.0"
 
 mode="write"
 case "${1-}" in
@@ -85,40 +87,54 @@ esac
 
 # Three guards `klt signoff` does not apply for us, run before the render.
 #
-# 1. Artifact re-hash. `klt signoff` does re-hash a cited envelope's input
+# 1. Artifact re-hash. `klt signoff` re-hashes a cited envelope's input
 #    artifact when it can find it, and discloses the answer as the citation's
-#    `input_verified`. It cannot find this repo's: the layout flow's envelopes
-#    record the *absolute* path of the machine that produced them, and the
-#    grader only resolves a relative path against the evidence file's own
-#    directory -- so `input_verified` is `null` and the pinned hash is
-#    compared to another claim, never to a file. An edit to the committed
-#    artifact would then be invisible: the envelope still claims the old hash,
-#    the pin still matches it, the row stays green. This guard resolves the
+#    `input_verified`. Up to klt 0.8.0 it could not find this repo's layout
+#    artifact: the layout flow's envelopes record the *absolute* path of the
+#    machine that produced them, and the grader resolved a path against the
+#    evidence file's own directory only when that path was *relative* -- so
+#    `input_verified` was `null` and the pinned hash was compared to another
+#    claim, never to a file. An edit to the committed artifact would then be
+#    invisible: the envelope still claims the old hash, the pin still matches
+#    it, the row stays green. klt 0.10.0 ships the fix (klayout-tools#2771,
+#    closing #2340): the grader now also tries the basename beside the
+#    envelope, the same resolution this guard always made, and reports
+#    `input_verified: true` for item 3. The guard stays as defence in depth,
+#    and because it fails where the grader only discloses. It resolves the
 #    artifact by basename beside the envelope, in its own append-only record
-#    directory, and re-hashes it for real. The tool gap is tracked upstream
-#    as klayout-tools#2340; this guard retires when that lands.
+#    directory, and re-hashes it for real.
 #
 #    Which key names that artifact depends on the verb: `klt drc`/`lvs`/`erc`
 #    envelopes name it `file`, while a `klt yield` report names its sample-set
 #    document `samples`. Both are read here, so a yield citation's pin is
 #    re-hashed rather than skipped with a "names no input artifact" warning.
 #
-#    A `"kind": "generic"` envelope (T1 item 8's only accepted kind) is the
-#    third case, and the one the pinned grader verifies least: `klt signoff`
-#    0.6.0 never re-hashes a generic envelope's input at all, so it reports
-#    `input_verified: null` by construction. Its artifact is not committed
-#    beside the envelope either -- this repo's characterization report lives
-#    at `measurements/report.md` -- so the envelope names it in
-#    `provenance.input.path` as `{"path": <repo-relative>, "scope": "repo"}`,
-#    and the guard re-hashes that path from the repo root. That is the opt-in
-#    field klayout-tools#2403 added to later `klt` releases, so a grader newer
-#    than the pin will verify the same path itself (`input_verified: true`).
-#    A generic envelope that names no such path, names an absolute or
-#    escaping one, or names a file that is gone, fails here rather than
-#    warning: at the pin nothing else would ever check its pin. Its own
-#    `provenance.input.content_hash` must also equal the manifest's pin, so
-#    the envelope and the manifest cannot disagree about which bytes were
-#    cited.
+#    A `"kind": "generic"` envelope (T1 item 8's only accepted kind) names
+#    its input in one of two shapes, and both are verified here from the live
+#    bytes:
+#
+#    * one artifact in `provenance.input.path` -- a bare repo-relative string,
+#      or `{"path": <repo-relative>, "scope": "repo"}`, the opt-in field
+#      klayout-tools#2403 added. Item 8's hand-written envelope and the
+#      tool-attested item 9 and item 10 envelopes (each pins its inventory)
+#      use this shape; its artifact is not beside the envelope -- this repo's
+#      characterization report lives at `measurements/report.md` -- so the
+#      guard re-hashes the named path from the repo root.
+#    * a set in `provenance.input.paths` (klt >= 0.9.0, klayout-tools#4764):
+#      one `{"path": ..., "content_hash": ...}` member per inventoried file
+#      plus the inventory itself, and `provenance.input.content_hash` is the
+#      combined digest of the set. `klt signoff --attest 1` emits it, so a
+#      source or netlist edit fails the manifest row on its own. A present
+#      `paths` is the binding and never falls back to the singular form.
+#
+#    In either shape the envelope's own `provenance.input.content_hash` must
+#    equal the manifest's pin, so the envelope and the manifest cannot
+#    disagree about which bytes were cited. For a set, every member must
+#    moreover be a canonical repo-relative path that resolves inside the
+#    checkout, must re-hash to its recorded hash, and the recorded member
+#    hashes must combine to the recorded digest. A generic envelope that
+#    names neither shape, names an invalid or escaping path, names a file
+#    that is gone, or disagrees with the pin fails here rather than warning.
 #
 # 2. Superseded record.
 #
