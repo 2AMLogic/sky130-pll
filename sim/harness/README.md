@@ -1008,18 +1008,6 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   (`executor.BATCH_IMAGE_PROFILE_CEILING_S`, the one mapping the profile names
   are the keys of), labelled as such: a record must not state a configured
   belief as a reported fact (issue #639).
-- **Returned trees are read from the harness's own `-o` (2026-12-07).**
-  `_submit` names the collection directory (`<request dir>/out`,
-  `cp_klt.COLLECTED_DIR`) and `_ingest` / `_ingest_cp_point` read the
-  returned unit trees from there, never from the report's `outdir`. Since
-  `schema_version` 4 (klayout-tools#9226) that field is a `{path, scope}`
-  object, and for a directory outside the request's checkout -- this
-  backend's case -- it is `{"path": null, "scope": "external"}` and names no
-  path at all. Reading it as a path (`Path(report["outdir"])`) crashed the
-  ingest of the first full `clk-output` job (`klt-sim-fdf9c7121149`, every
-  unit pass) after the fleet had done the work, and no record was written.
-  `sim/tests/test_cp_klt.py` and `sim/tests/test_measure_batch.py` pin the
-  ingest for that shape, a checkout-relative one and the version-3 string.
 - **Transient `measure` campaigns (issue #365)**: `sim/pll-lock` and
   `sim/loop-ripple` take the same route with `--executor batch`, unsharded:
   the whole pending set is one `klt sim` request (one job, `--jobs` decks at

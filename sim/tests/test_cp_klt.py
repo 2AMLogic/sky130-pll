@@ -113,22 +113,11 @@ def fake_environ(root: Path) -> dict:
 class FakeKlt:
     """A `subprocess.run` stand-in modelling `klt sim --backend batch` on a decks[] request."""
 
-    def __init__(self, spec, mode=None, outdir_shape="object"):
+    def __init__(self, spec, mode=None, outdir_object=False):
         self.spec, self.mode, self.calls, self.requests = spec, mode, [], []
-        #: How the report states `outdir`: `"object"` is the schema_version-4
-        #: `{path, scope}` field every client since klt 0.10.1 emits
-        #: (klayout-tools#9226), `{"path": None, "scope": "external"}` for a
-        #: directory outside the request's checkout -- this backend's case;
-        #: `"repo"` the same field with a checkout-relative path; `"string"`
-        #: the absolute path a version-3 report carried.
-        self.outdir_shape = outdir_shape
-
-    def _outdir(self, outdir: Path):
-        if self.outdir_shape == "string":
-            return {"schema_version": 3, "outdir": str(outdir)}
-        if self.outdir_shape == "repo":
-            return {"schema_version": 4, "outdir": {"path": "sim/build/out", "scope": "repo"}}
-        return {"schema_version": 4, "outdir": {"path": None, "scope": "external"}}
+        # klt >= schema_version 4 (klayout-tools#9226) reports `outdir` as a
+        # `{path, scope}` object that never carries the absolute path.
+        self.outdir_object = outdir_object
 
     def __call__(self, cmd, capture_output=True, text=True, timeout=None):
         self.calls.append(cmd)
@@ -203,8 +192,9 @@ class FakeKlt:
                 "basis": "caller_job_timeout", "job_bound_s": req["batch"].get("job_timeout_s"),
                 "max_job_seconds": 3600, "exceeds_ceiling": False,
             }
-        report = {"mode": "decks", "status": "ok", "units": units, "environment": env,
-                  **self._outdir(outdir)}
+        report = {"mode": "decks", "status": "ok", "units": units,
+                  "outdir": ({"path": None, "scope": "external"} if self.outdir_object else str(outdir)),
+                  "environment": env}
         return SimpleNamespace(returncode=0 if all(u["status"] in ("ok", "pass") for u in units) else 4,
                                stdout=json.dumps(report), stderr="")
 
@@ -637,34 +627,11 @@ class IngestTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        outdir_shape = kw.pop("outdir_shape", "object")
-        klt = FakeKlt(SPEC, mode=mode, outdir_shape=outdir_shape)
+        klt = FakeKlt(SPEC, mode=mode)
         be = make_backend(root, SPEC, klt, **kw)
         (unit,) = make_units(root)
         be.stage([unit])
         return root, klt, be, unit
-
-    def test_the_collected_trees_are_read_from_the_outdir_this_backend_named(self):
-        # A schema_version-4 report carries `outdir` as `{path, scope}` and,
-        # for a directory outside the request's checkout, says nothing about
-        # where it is (`{"path": None, "scope": "external"}`) -- the caller
-        # that passed `-o` already knows. Observed 2026-12-07: the fleet ran
-        # all 45 `clk-output` decks (job `klt-sim-fdf9c7121149`) and the
-        # backend then crashed on `Path(report["outdir"])`, a dict. Every
-        # shape a client has emitted must ingest the same way.
-        for shape in ("object", "repo", "string"):
-            with self.subTest(outdir_shape=shape):
-                root, klt, be, unit = self.stage(outdir_shape=shape)
-                outcome = be.execute(unit)
-                passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
-                self.assertTrue(passed, reason)
-                self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 5)
-                for name in cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"):
-                    self.assertTrue((root / name).is_file(), name)
-                (result,), ok, why = runner._reduce_cp_measurements(
-                    SPEC, 1.8, root, f"{unit.corner_id}-")
-                self.assertTrue(ok, why)
-                self.assertEqual(len(result.points), 25)
 
     def test_returned_dumps_reduce_through_cpmeasure_like_a_local_run(self):
         root, klt, be, unit = self.stage()
@@ -739,6 +706,24 @@ class IngestTests(unittest.TestCase):
         with self.assertRaises(K.CpBatchError) as cm:
             self.stage("drop_shard")
         self.assertIn("shard missing from the deck-list report", str(cm.exception))
+
+    def test_a_schema4_report_ingests_every_shards_streams_and_dumps(self):
+        # klayout-tools#9226: `outdir` is `{path, scope}` and an external
+        # directory is deliberately not named -- the harness resolves it from
+        # the `-o` it passed, so every shard's streams and dumps still land.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        klt = FakeKlt(SPEC, outdir_object=True)
+        be = make_backend(root, SPEC, klt)
+        (unit,) = make_units(root)
+        be.stage([unit])
+        outcome = be.execute(unit)
+        passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+        self.assertTrue(passed, reason)
+        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 5)
+        for name in cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"):
+            self.assertTrue((root / name).is_file(), name)
 
 
 class FailurePathTests(unittest.TestCase):
@@ -860,8 +845,8 @@ class BareFakeKlt(FakeKlt):
     stdout carries ngspice's own completion banner -- or does not
     (`marker=False`), as a run that exited 0 without finishing would leave it."""
 
-    def __init__(self, mode=None, marker=True):
-        super().__init__(None, mode)
+    def __init__(self, mode=None, marker=True, outdir_object=False):
+        super().__init__(None, mode, outdir_object=outdir_object)
         self.marker = marker
 
     def _dump(self, name):
@@ -981,6 +966,17 @@ class BareDeckTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("did not print 'Total analysis time' (run did not finish)", reason)
 
+    def test_a_schema4_report_ingests_the_log_from_the_outdir_the_harness_passed(self):
+        # klayout-tools#9226: `outdir` is `{path, scope}`; an external directory
+        # is deliberately not named in the report, and the harness -- the caller
+        # that passed `-o` -- resolves it itself.
+        with tempfile.TemporaryDirectory() as d:
+            unit, be = self.stage(Path(d), BareFakeKlt(outdir_object=True))
+            outcome = be.execute(unit)
+            passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+        self.assertTrue(passed, reason)
+        self.assertIn("Total analysis time", outcome.log_text)
+
     def test_a_failed_submit_raises_and_never_runs_locally(self):
         for mode in ("submit_failure", "capacity", "unsupported", "job_error"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
@@ -991,6 +987,30 @@ class BareDeckTests(unittest.TestCase):
                 for c in klt.calls:
                     if len(c) > 1 and c[1] == "sim":
                         self.assertEqual(c[c.index("--backend") + 1], "batch")
+
+
+class ReportOutdirTests(unittest.TestCase):
+    """`_report_outdir`: where a list report's unit evidence lives."""
+
+    BDIR = Path("/stage/batch-cp")
+
+    def test_a_schema3_report_echoes_the_absolute_outdir_and_it_is_honoured(self):
+        self.assertEqual(K._report_outdir({"outdir": "/elsewhere/out"}, self.BDIR), Path("/elsewhere/out"))
+
+    def test_a_schema4_external_outdir_resolves_to_the_outdir_the_harness_passed(self):
+        report = {"schema_version": 4, "outdir": {"path": None, "scope": "external"}}
+        self.assertEqual(K._report_outdir(report, self.BDIR), self.BDIR / "out")
+
+    def test_a_schema4_repo_outdir_resolves_the_same_way(self):
+        # The harness always passes an absolute `-o`, so whatever scope klt
+        # reports, the collection directory is the one it passed.
+        report = {"schema_version": 4, "outdir": {"path": "sim/build/x/batch-cp/out", "scope": "repo"}}
+        self.assertEqual(K._report_outdir(report, self.BDIR), self.BDIR / "out")
+
+    def test_a_report_with_no_outdir_falls_back_to_the_passed_one(self):
+        for report in ({}, {"outdir": None}, {"outdir": ""}):
+            with self.subTest(report=report):
+                self.assertEqual(K._report_outdir(report, self.BDIR), self.BDIR / "out")
 
 
 class SelectionTests(unittest.TestCase):

@@ -37,6 +37,25 @@ v {xschem version=3.4.7 file_version=1.2
 * behavior) -- long enough to guarantee the divider's registers see at least
 * one full RESETB-low interval before the first REF edge.
 *
+* Discharged cold start (.ic cards in the MODELS block below, issue #782):
+* sim/pll-smoke uses this schematic directly, including these four cards.
+* DR-005's four initial-condition cards, over node names this DUT shares
+* verbatim with sim/pll-lock/testbench/tb.json -- the VCO ring's ring0 and
+* the loop filter's three storage nodes (VCTRL, CP, C1's internal node Z1)
+* held at 0 V for the operating-point solve and released at t=0, the
+* physical power-on state. They live in this schematic rather than in a
+* manifest `measure.ic` block because this campaign is a plumbing manifest:
+* it carries no `measure` block, so its schematic owns the whole analysis
+* (the .tran card and these .ic cards) and the harness injects nothing
+* (sim/harness/executor.py, is_plumbing). Without them the unconstrained t=0
+* operating-point solve diverged at tt/-40 C/1.80 V and fs/27 C/1.98 V in an
+* ngspice Newton iteration, printing "Error: <~1e155..1e162>, 2 out of range
+* for ^" from b.xxxtop.xxlf.xr3.brbody (loop-filter R3's behavioural body,
+* whose expression squares the body voltage) -- the same t=0 solver artefact
+* sim/pll-lock-25mhz's manifest records under #633, not a bias extreme the
+* circuit reaches. With the cards, that solve no longer overflows; see the
+* manifest's methodology_note for the paired measurement.
+*
 * Provenance: schematic-capture convention (label-based wiring, one
 * ipin/opin/iopin/lab_pin per net, zero drawn wire segments) matches
 * design/top/top.sch's own convention and this repo's sim/pdk-smoke/testbench/
@@ -81,6 +100,15 @@ value="
 ** first landed in the committed testbench by issue #52.
 .include $::SKYWATER_STDCELLS/sky130_fd_sc_hd.spice
 .tran 50p 200n
+** DR-005 discharged cold start (issue #782): the loop filter's three storage
+** nodes and the VCO ring start at 0 V -- the physical power-on state -- for
+** the operating-point solve only (no uic; every other node still starts from
+** a consistent DC solution given these). Same four cards sim/pll-lock's
+** measure.ic carries.
+.ic v(xxxtop.xxvco.ring0)=0
+.ic v(xxxtop.vctrl)=0
+.ic v(xxxtop.cp)=0
+.ic v(xxxtop.xxlf.z1)=0
 ** Some ngspice builds treat a bare .tran card as inert in batch (-b) mode
 ** without an accompanying .plot/.print/.fourier/.control (no simulations
 ** run); this .print costs nothing and makes the analysis run portably.
