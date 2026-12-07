@@ -602,8 +602,10 @@ python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
   relative to the cache root: `request.json`, `body.spice` and
   `out/batch-receipt.json` -- nothing else. Reports and simulator outputs
   (`out/<corner>/...`) are left out and re-collected on the receiving host.
-  A report is reusable only when it covers the requested corners and has
-  the waveforms needed to judge completed simulations.
+  A reusable report covers every requested corner and matches the job ID in
+  any verified receipt. Each completed corner needs its local simulator log
+  and a readable waveform with the requested traces. If collection is
+  incomplete, rerunning with the receipt collects the same job again.
   The command lists each carried group with its job id, a manifest to name in
   an issue note. A group the fleet refused to launch has no receipt and is
   not carried (the next run simply submits it); a group whose report was

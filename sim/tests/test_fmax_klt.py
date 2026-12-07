@@ -452,17 +452,20 @@ class CampaignViaFakeKlt(unittest.TestCase):
     def test_short_row_is_inconclusive_and_next_probe_passes(self):
         cells = make_cells(corners=("ss", "tt"))
         with tempfile.TemporaryDirectory() as tmp:
-            backend = backend_for(tmp, FakeKlt(mode="short_row"))
+            fake = FakeKlt(mode="short_row")
+            backend = backend_for(tmp, fake)
             backend.preflight = lambda: None
-            bad, good = backend.run(
-                [(cell, 0, 1e9) for cell in cells],
-                netlists={25: NETLIST},
-                stage_no=1,
-                probe_id=C.probe_id,
-            )
-        self.assertEqual(bad.verdict.status, F.INCONCLUSIVE)
-        self.assertIn("row 2: expected 2 columns, got 1", bad.verdict.reason)
-        self.assertEqual(good.verdict.status, F.PASS, good.verdict.reason)
+            requests = [(cell, 0, 1e9) for cell in cells]
+            args = dict(netlists={25: NETLIST}, stage_no=1, probe_id=C.probe_id)
+            bad, good = backend.run(requests, **args)
+            self.assertEqual(bad.verdict.status, F.INCONCLUSIVE)
+            self.assertIn("row 2: expected 2 columns, got 1", bad.verdict.reason)
+            self.assertEqual(good.verdict.status, F.PASS, good.verdict.reason)
+            fake.mode = None
+            recovered = backend.run(requests, **args)
+            self.assertTrue(all(probe.verdict.status == F.PASS for probe in recovered))
+            self.assertEqual(len(fake.calls), 1)
+            self.assertEqual([job for job, _ in fake.attaches], [bad.extra["batch_job_id"]])
 
     def test_finds_the_modeled_boundary_as_an_adjacent_bracket(self):
         cells = make_cells(ns=(4, 25), corners=("tt", "ss"))
@@ -1275,24 +1278,99 @@ class CacheHandoff(unittest.TestCase):
 
     def test_a_report_for_another_job_is_not_cached(self):
         class WrongJob(FakeKlt):
-            def _attach(self, cmd):
-                proc = super()._attach(cmd)
-                report = json.loads(proc.stdout)
+            def _report(self, *args):
+                report = super()._report(*args)
                 report["environment"]["remote"]["job_id"] = "another-job"
-                proc.stdout = json.dumps(report)
-                return proc
+                return report
 
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "cache"
-            fake = WrongJob(mode="die_after_launch")
+            fake = WrongJob()
             backend = self._backend(tmp, cache, fake)
-            with self.assertRaises(K.KltBatchError):
-                self._probe(backend)
-            fake.mode = None
-            with self.assertRaisesRegex(K.KltBatchError, "report names job 'another-job'"):
-                self._probe(backend)
-            self.assertFalse(list(cache.glob("*/report.json")))
-            self.assertEqual(len(fake.calls), 1)
+            for source in ("submit", "attach"):
+                with self.subTest(source=source):
+                    with self.assertRaisesRegex(K.KltBatchError, "report names job 'another-job'"):
+                        self._probe(backend)
+                    self.assertFalse(list(cache.glob("*/report.json")))
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 1))
+
+    def test_local_report_must_identify_the_job_in_the_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            fake = FakeKlt()
+            backend = self._backend(tmp, cache, fake)
+            passing, = self._probe(backend)
+            self.assertEqual(passing.verdict.status, F.PASS)
+            fake.fmax_for = lambda n, corner: 0
+            changed_deck = NETLIST + "Rextra a b 1k\n"
+            failing, = self._probe(backend, changed_deck)
+            self.assertEqual(failing.verdict.status, F.FAIL)
+            self.assertNotEqual(passing.netlist_sha256, failing.netlist_sha256)
+            job = failing.extra["batch_job_id"]
+            source = cache / passing.extra["batch_group"] / "report.json"
+            dest = cache / failing.extra["batch_group"] / "report.json"
+            for missing_id in (False, True):
+                with self.subTest(missing_id=missing_id):
+                    foreign = json.loads(source.read_bytes())
+                    if missing_id:
+                        del foreign["environment"]["remote"]["job_id"]
+                    dest.write_text(json.dumps(foreign))
+                    recovered, = self._probe(backend, changed_deck)
+                    self.assertEqual(recovered.verdict.status, F.FAIL)
+                    self.assertEqual(recovered.extra["batch_job_id"], job)
+                    self.assertEqual(backend.jobs[-1]["collected_by"], "attach")
+            self.assertEqual([j for j, _ in fake.attaches], [job, job])
+            self.assertEqual(len(fake.calls), 2)
+
+    def test_incomplete_artifacts_recover_on_the_recorded_job(self):
+        def damage(artifacts, defect):
+            if defect == "missing log":
+                Path(artifacts["log"]).unlink()
+            else:
+                Path(artifacts["waveform"]).write_text('{"variables":')
+
+        class DamagedCollection(FakeKlt):
+            defect = None
+
+            def _report(self, *args):
+                report = super()._report(*args)
+                if self.defect:
+                    damage(report["corners"][0]["artifacts"], self.defect)
+                return report
+
+        for source in ("local", "attach", "submit"):
+            for defect in ("missing log", "unreadable waveform"):
+                with self.subTest(source=source, defect=defect), tempfile.TemporaryDirectory() as tmp:
+                    cache = Path(tmp) / "cache"
+                    fake = DamagedCollection()
+                    backend = self._backend(tmp, cache, fake)
+                    if source == "local":
+                        self._probe(backend)
+                        report_path, = cache.glob("*/report.json")
+                        damage(json.loads(report_path.read_bytes())["corners"][0]["artifacts"], defect)
+                    elif source == "attach":
+                        first = self._backend(tmp, Path(tmp) / "sender", fake)
+                        fake.mode = "die_after_launch"
+                        with self.assertRaises(K.KltBatchError):
+                            self._probe(first)
+                        _handoff(first.cache_dir, cache, Path(tmp) / "handoff.tgz")
+                        fake.mode = None
+                    if source != "local":
+                        fake.defect = defect
+                        with self.assertRaisesRegex(K.KltBatchError, defect):
+                            self._probe(backend)
+                        self.assertFalse(list(cache.glob("*/report.json")))
+                    fake.defect = None
+                    job, = fake.retained
+                    for collected_by in ("attach", "reuse"):
+                        result, = self._probe(backend)
+                        self.assertEqual(backend.jobs[-1]["collected_by"], collected_by)
+                        self.assertEqual(result.extra["batch_job_id"], job)
+                        self.assertEqual(result.verdict.status, F.PASS)
+                        self.assertEqual(result.log_sha256, R.sha256_file(Path(tmp) / result.log_file))
+                    self.assertEqual(len(fake.calls), 1)
+                    self.assertEqual([j for j, _ in fake.attaches],
+                                     [job, job] if source == "attach" else [job])
 
     def test_attach_retries_malformed_corners_without_caching_them(self):
         class DamagedReport(FakeKlt):

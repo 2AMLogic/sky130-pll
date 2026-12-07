@@ -79,7 +79,7 @@ from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
 from .klt_submit import preflight_batch, resolve_klt, submit_with_capacity_retry
-from .klt_waveform import read_klt_waveform
+from .klt_waveform import WaveformRowError, read_klt_waveform
 
 #: Executor name accepted by `run_fmax.py --executor`.
 BATCH_EXECUTOR = "batch"
@@ -212,36 +212,31 @@ def read_receipt(gdir: Path):
     return receipt if isinstance(receipt, dict) else None
 
 
-def handoff_job_id(gdir: Path, body: str, request_text: str) -> tuple:
-    """The job id a group directory's submit receipt names, when the
-    directory holds exactly this group's `(body, request_text)` and a
-    receipt klt wrote for them: `(job_id, "")`. Anything else is a cache
-    miss, `(None, why)`, and the caller takes the fresh submission path,
-    which overwrites the saved inputs."""
+def receipt_job_id(gdir: Path, body: str, request_text: str) -> tuple:
+    """Identify the job bound to these inputs, including on a local report hit."""
     receipt = read_receipt(gdir)
     if receipt is None:
         return None, f"no readable submit receipt under out/{RECEIPT_NAME}"
     job_id = receipt.get("job_id")
     if not isinstance(job_id, str) or not _JOB_ID_RE.fullmatch(job_id):
         return None, "the submit receipt names no job id"
-    saved = {}
-    for name, text in ((REQUEST_NAME, request_text), (NET_NAME, body)):
-        try:
-            saved[name] = (gdir / name).read_bytes()
-        except OSError:
-            return None, f"saved {name} is missing"
-        if saved[name] != text.encode():
-            return None, f"saved {name} is not the group's current input"
-    # The saved request is byte-identical to the text `build_request`
-    # serialized, so it parses; it is read back only to hash it as klt did.
-    request = json.loads(saved[REQUEST_NAME])
-    if receipt.get("request_sha256") != receipt_request_sha256(request):
+    if receipt.get("request_sha256") != receipt_request_sha256(json.loads(request_text)):
         return None, "the submit receipt was not written for the saved request"
-    # A receipt that does not name the deck it was launched for cannot show
-    # the saved deck is that one: an absent digest is a miss, not a pass.
-    if receipt.get("netlist_sha256") != report_mod.sha256_bytes(saved[NET_NAME]):
+    if receipt.get("netlist_sha256") != report_mod.sha256_bytes(body.encode()):
         return None, "the submit receipt was not written for the saved netlist"
     return job_id, ""
+
+
+def handoff_job_id(gdir: Path, body: str, request_text: str) -> tuple:
+    """Attach only with the exact files the job was submitted with."""
+    for name, text in ((REQUEST_NAME, request_text), (NET_NAME, body)):
+        try:
+            saved = (gdir / name).read_bytes()
+        except OSError:
+            return None, f"saved {name} is missing"
+        if saved != text.encode():
+            return None, f"saved {name} is not the group's current input"
+    return receipt_job_id(gdir, body, request_text)
 
 
 def handoff_groups(cache_dir: Path) -> list:
@@ -497,43 +492,101 @@ def artifact_path(path, gdir: Path):
     return None
 
 
-def report_gap(report, needed, gdir: Path) -> str | None:
-    """Check the report and artifacts before caching or grading its corners."""
+def validate_report(report, group: Group, gdir: Path, expected_job_id: str | None,
+                    *, for_reuse: bool = False) -> str | None:
+    """Raise for an incomplete collection or return the fleet failure diagnostic.
+    Freshly collected malformed samples can still be graded per corner (#602).
+    Re-collect them on a later run instead of reusing that report.
+    """
     if not isinstance(report, dict) or not isinstance(report.get("corners"), list):
-        return "expected a report object with a corners array"
+        raise ValueError("expected a report object with a corners array")
     environment = report.get("environment", {})
     if not isinstance(environment, dict) or not isinstance(environment.get("remote", {}), dict):
-        return "invalid report environment"
+        raise ValueError("invalid report environment")
     seen = set()
     for corner in report["corners"]:
         if not isinstance(corner, dict):
-            return "expected a corner object"
+            raise ValueError("expected a corner object")
         process, temp = corner.get("process"), corner.get("temperature_c")
         try:
             valid_temp = type(temp) in (int, float) and math.isfinite(temp)
         except OverflowError:
             valid_temp = False
         if not isinstance(process, str) or not valid_temp:
-            return "invalid corner process or temperature"
+            raise ValueError("invalid corner process or temperature")
         if (process, temp) in seen:
-            return f"duplicate record for corner {process} {temp}C"
+            raise ValueError(f"duplicate record for corner {process} {temp}C")
         seen.add((process, temp))
         status = corner.get("status")
         if status not in _COMPLETED_CORNER + _SIMULATOR_TROUBLE:
-            return f"unsupported status {status!r} for corner {process} {temp}C"
+            raise ValueError(f"unsupported status {status!r} for corner {process} {temp}C")
         diagnostics = corner.get("diagnostics", [])
         if not isinstance(diagnostics, list) or any(not isinstance(d, dict) for d in diagnostics):
-            return f"invalid diagnostics for corner {process} {temp}C"
+            raise ValueError(f"invalid diagnostics for corner {process} {temp}C")
         if not isinstance(corner.get("artifacts", {}), dict):
-            return f"invalid artifacts for corner {process} {temp}C"
-    for process, temp_c in sorted(needed):
+            raise ValueError(f"invalid artifacts for corner {process} {temp}C")
+    if not report["corners"]:
+        raise ValueError("no corner records in report")
+    # Job-level failures can omit the id. Preserve their fleet diagnostics.
+    failure = job_level_failure(report)
+    reported_job = environment.get("remote", {}).get("job_id")
+    if not failure and expected_job_id is not None and reported_job != expected_job_id:
+        raise ValueError(f"report names job {reported_job!r}, expected {expected_job_id!r}")
+
+    for process, temp_c in sorted(group.needed):
         corner = find_corner(report, process, temp_c)
+        where = f"corner {process} {temp_c:g}C"
         if corner is None:
-            return f"no usable record for corner {process} {temp_c:g}C"
-        if (corner["status"] in _COMPLETED_CORNER
-                and artifact_path(corner.get("artifacts", {}).get("waveform"), gdir) is None):
-            return f"missing waveform for corner {process} {temp_c:g}C"
-    return None
+            raise ValueError(f"no usable record for {where}")
+        if corner["status"] in _COMPLETED_CORNER:
+            complete = _check_corner_artifacts(corner.get("artifacts", {}), group, gdir, where)
+            if for_reuse and not complete:
+                raise ValueError(f"incomplete waveform samples for {where}")
+
+    return failure
+
+
+def _check_corner_artifacts(artifacts, group: Group, gdir: Path, where: str) -> bool:
+    log = artifact_path(artifacts.get("log"), gdir)
+    if log is None:
+        raise ValueError(f"missing log for {where}")
+    try:
+        with log.open("rb") as stream:
+            stream.read(1)
+    except OSError as exc:
+        raise ValueError(f"unreadable log for {where}: {exc}") from exc
+
+    wave = artifact_path(artifacts.get("waveform"), gdir)
+    if wave is None:
+        raise ValueError(f"missing waveform for {where}")
+    try:
+        names, points = read_klt_waveform(wave)
+        if names[:1] != ["time"]:
+            raise ValueError("missing time column")
+        columns = [0] + [names.index(f"v(fbclk_{k})") for k in group.freqs.values()]
+        if any(type(row[col]) not in (float, int) or not math.isfinite(row[col])
+               for row in points for col in columns):
+            raise ValueError("non-numeric or non-finite sample")
+        return bool(points)
+    except WaveformRowError:
+        # The reducer reports this corner as INCONCLUSIVE and grades its peers.
+        return False
+    except (OSError, ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise ValueError(f"unreadable waveform for {where}: {exc}") from exc
+
+
+def save_collected_report(report, group: Group, gdir: Path, job_id: str | None,
+                          *, attached: bool) -> str | None:
+    source = f"klt sim --attach {job_id}" if attached else "klt sim"
+    try:
+        failure = validate_report(report, group, gdir, job_id)
+    except ValueError as exc:
+        raise KltBatchError(f"{gdir.name}: {source}: incomplete report, not cached: {exc}") from exc
+    if failure and attached:
+        raise KltBatchError(f"{gdir.name}: {source}: the job produced no usable "
+                            f"corner results: {failure}")
+    (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+    return failure
 
 
 def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.ProbeVerdict:
@@ -684,9 +737,11 @@ class KltBatchBackend:
             report_path = gdir / "report.json"
             try:
                 report = json.loads(report_path.read_bytes())
+                expected_id, _ = receipt_job_id(gdir, submitted_body, request_text)
+                reusable = validate_report(report, group, gdir, expected_id, for_reuse=True) is None
             except (OSError, ValueError):
-                report = None
-            if not report_gap(report, group.needed, gdir) and not job_level_failure(report):
+                reusable = False
+            if reusable:
                 self.log(f"  {gkey}: reusing collected report {report_path}")
                 collected_by = "reuse"
                 # Keep exported evidence consistent with the report's fingerprint.
@@ -703,7 +758,7 @@ class KltBatchBackend:
             # fleet holds. Attach with the exact deck bound to the receipt.
             job_id, why = handoff_job_id(gdir, submitted_body, request_text)
             if job_id:
-                report = self._attach(gdir, gkey, job_id, timeout_s, group.needed)
+                report = self._attach(gdir, gkey, job_id, timeout_s, group)
                 if report is not None:
                     collected_by = "attach"
                     break
@@ -714,7 +769,7 @@ class KltBatchBackend:
             gdir.mkdir(parents=True, exist_ok=True)
             (gdir / NET_NAME).write_bytes(body.encode())
             (gdir / REQUEST_NAME).write_bytes(request_text.encode())
-            report, failure = self._submit(group, gdir, gkey, n_dut, timeout_s, gdir / "report.json")
+            report, failure = self._submit(group, gdir, gkey, timeout_s, body, request_text)
             if failure:
                 raise KltBatchError(f"{gkey}: batch job produced no usable corner results: {failure}")
             collected_by = "submit"
@@ -756,8 +811,8 @@ class KltBatchBackend:
                     and gdir.name == prefix + group_fingerprint(saved_body, request_text)[:FINGERPRINT_LEN]):
                 yield gdir, saved_body
 
-    def _submit(self, group: Group, gdir: Path, gkey: str, n_dut: int, timeout_s: int,
-                report_path: Path) -> tuple:
+    def _submit(self, group: Group, gdir: Path, gkey: str, timeout_s: int,
+                body: str, request_text: str) -> tuple:
         """Submit and collect the group's report, including job-level failures."""
         # A Spot reclaim loses the job without producing any corner result,
         # so re-launching the identical request is safe and is the only way
@@ -765,7 +820,7 @@ class KltBatchBackend:
         # every per-corner outcome, is left exactly as the fleet reported it.
         attempt = 0
         while True:
-            self.log(f"  {gkey}: submitting {n_dut} DUT(s) x "
+            self.log(f"  {gkey}: submitting {len(group.freqs)} DUT(s) x "
                      f"{len(group.needed)} corner(s) to the batch fleet")
             cmd = [self.klt, "sim", str(gdir / REQUEST_NAME), "-o", str(gdir / "out"),
                    "--backend", "batch", "--format", "json"]
@@ -791,11 +846,8 @@ class KltBatchBackend:
                     f"{gkey}: klt sim exit {proc.returncode}: "
                     f"{json.dumps(report.get('error', report))[:1500]}"
                 )
-            gap = report_gap(report, group.needed, gdir)
-            if gap:
-                raise KltBatchError(f"{gkey}: klt sim: incomplete report, not cached: {gap}")
-            report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-            failure = job_level_failure(report)
+            job_id, _ = receipt_job_id(gdir, body, request_text)
+            failure = save_collected_report(report, group, gdir, job_id, attached=False)
             if (failure and attempt < self.interrupt_retries
                     and is_job_interruption(failure)):
                 attempt += 1
@@ -809,7 +861,7 @@ class KltBatchBackend:
     # -- re-collecting a submitted job (issue #765) ----------------------- #
 
     def _attach(self, gdir: Path, gkey: str, job_id: str, timeout_s: int,
-                needed) -> dict | None:
+                group: Group) -> dict | None:
         """Re-collect the job a group's submit receipt names (`klt sim
         --attach`, which uploads and launches nothing) -> its report, or
         None only when the client confirms the job is gone. Every other
@@ -845,21 +897,8 @@ class KltBatchBackend:
         # Only a report that is this job's and covers every corner the group
         # asked for is cached: a partial answer written here would be reused
         # forever. Raising leaves the receipt, so the next run attaches again.
-        gap = report_gap(report, needed, gdir)
-        if gap:
-            raise KltBatchError(f"{gkey}: klt sim --attach {job_id}: incomplete report, "
-                                f"not cached: {gap}")
-        failure = job_level_failure(report)
-        if failure:
-            raise KltBatchError(f"{gkey}: klt sim --attach {job_id}: the job produced no "
-                                f"usable corner results: {failure}")
-        reported_job = report.get("environment", {}).get("remote", {}).get("job_id")
-        if reported_job != job_id:
-            raise KltBatchError(f"{gkey}: klt sim --attach {job_id}: incomplete report, "
-                                f"not cached: report names job {reported_job!r}")
-        report_path = gdir / "report.json"
-        report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-        self.log(f"  {gkey}: collected batch job {job_id} by attach ({report_path})")
+        save_collected_report(report, group, gdir, job_id, attached=True)
+        self.log(f"  {gkey}: collected batch job {job_id} by attach")
         return report
 
     def client_version(self) -> tuple | None:
