@@ -365,13 +365,14 @@ report as pinned:
   records), row 8 (lock time: every record), row 9 (period jitter, ratified by
   DR-006: both deterministic `sim/pll-lock` records; only the
   `sim/pll-lock-mc` Monte Carlo record passes) and row 14 (output duty cycle:
-  every closed-loop record; the one-point `sim/clk-output` loaded-pin subset
-  record, `sim/clk-output/records/20261206-232850-cf885c8.md`, is the row's
-  only PASS).
+  every closed-loop record; the 45-point `sim/clk-output` loaded-pin record,
+  `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
+  PASS).
 - **No-evidence rows.** Rows 0, 1, 10, 11, 12, 16, 17, 18, 19 and 20. Row 15
-  (output levels and drive) left this list with that same one-point
-  `sim/clk-output` subset record, a PASS against DRAFT bounds at tt / 27 C /
-  1.80 V only.
+  (output levels and drive) left this list with a `sim/clk-output` loaded-pin
+  record, a PASS against DRAFT bounds — since 2026-12-07 the same 45-point
+  record, at every point of the grid. Rows 2 and 5 list the buffered VCO
+  tuning sweep `sim/vco-buffered` beside the unbuffered `sim/vco` records.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
