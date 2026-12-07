@@ -11,6 +11,23 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-07
 
+- **PR #784**: sim: record divider Fmax boundaries for N=64 across the 45-point PVT matrix
+- **PR #781**: fix: record buffered-CLK campaigns and read batch trees from -o
+- **PR #783**: fix(sim): discharged cold start for sim/pll; re-mint grid 45/45
+- **PR #358**: layout: re-qualify layout evidence under open_pdks f6eeac7
+- **PR #776**: perf: decode each packed Fmax corner waveform once per reduction pass
+- **PR #777**: fix: cold-start pll-lock-25mhz (DR-005) and re-mint its 45-point grid
+- **PR #778**: refactor(sim): retire the schema-1 checkpoint resume shim
+- **PR #779**: perf(sim): stage each divider Fmax batch corner log once
+- **PR #772**: refactor(measurements): read Supersedes through records_guard.supersedes_ids
+- **Issue #232** (closed): design: CLK is the raw VCO node — add an output stage so rows 14/15 have a pin to measure
+- **Issue #782** (closed): sim/pll: two PVT points fail on the same t=0 operating-point overflow that measure.ic resolved for sim/pll-lock-25mhz
+- **Issue #298** (closed): Re-qualify cited layout reference records under open_pdks f6eeac7 (part of #295)
+- **Issue #774** (closed): Decode each packed divider Fmax waveform once per corner
+- **Issue #633** (closed): sim/pll-lock-25mhz: five PVT points abort with an ngspice 'out of range for ^' numeric blow-up on the first full-grid run
+- **Issue #769** (closed): sim/harness: retire the schema-1 checkpoint resume shim; the PDK re-pin already refuses every checkpoint it covered
+- **Issue #773** (closed): Stage each divider Fmax batch corner log once
+- **Issue #766** (closed): Remove measurements/aggregate.py's private Supersedes parser: read the field with records_guard.supersedes_ids, the one definition
 - **PR #771**: docs(sim): append buffered-CLK sizing note to negative-control README
 - **PR #770**: feat(sim): make the divider-Fmax batch cache portable across hosts
 - **PR #775**: chore: bump klayout-tools grader pin to 0.10.0 and re-attest
@@ -534,13 +551,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #226**: signoff: cite the characterization report for T1 item 8 (analog partition)
 - **Issue #227** (closed): README status section is stale: claims no PLL sim or layout evidence
 - **Issue #224** (closed): T1 item 8: decide and record the characterization-report citation now that #22 has closed
-
-### 2026-10-07
-
-- **PR #222**: ci: run on GitHub-hosted runners; the shared self-hosted runner is retired
-
-### 2026-10-04
-
-- **PR #221**: Consolidate duplicated C1/C2 variant generator mechanics
-- **Issue #220** (closed): Consolidate duplicated C1/C2 variant generator mechanics
 
