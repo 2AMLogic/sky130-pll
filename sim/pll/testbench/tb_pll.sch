@@ -38,6 +38,7 @@ v {xschem version=3.4.7 file_version=1.2
 * one full RESETB-low interval before the first REF edge.
 *
 * Discharged cold start (.ic cards in the MODELS block below, issue #782):
+* sim/pll-smoke uses this schematic directly, including these four cards.
 * DR-005's four initial-condition cards, over node names this DUT shares
 * verbatim with sim/pll-lock/testbench/tb.json -- the VCO ring's ring0 and
 * the loop filter's three storage nodes (VCTRL, CP, C1's internal node Z1)
