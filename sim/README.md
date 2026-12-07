@@ -676,6 +676,13 @@ experiment's `testbench/tb.json` instead — mutable by the sentence above —
 and `measurements/aggregate.py` resolves it from there, saying so in the
 report. Every record minted from here on carries the field itself.
 
+When committing a new summary record, regenerate the
+[measurement report](../measurements/README.md) with
+`python3 measurements/aggregate.py --out measurements/report.md` and run
+`python3 -m unittest discover -s measurements/tests`. Follow the
+[item 8 signoff instructions](../signoff/README.md#item-8-met-analog-partition-only-and-what-it-does-and-does-not-say)
+to re-pin the report and re-render the signoff verdict.
+
 One deliberate non-exception: `corners/<record-id>/checkpoint.json` (see
 "Interrupted and parallel runs" above) is transient run state that is
 rewritten as a run progresses and deleted when the record is written. It is
