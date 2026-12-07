@@ -15,7 +15,9 @@ and `--attach <job_id>` re-collecting a retained job without submitting.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import io
 import json
 import re
 import subprocess
@@ -251,7 +253,9 @@ class FakeKlt:
                     continue
                 cdir = outdir / f"{p}_novdd_{t:g}C"
                 cdir.mkdir(parents=True, exist_ok=True)
-                (cdir / "ngspice.log").write_text(f"log {p} {t}\n")
+                # `logless`: the report names a log the job never left behind
+                if self.mode != "logless" or p != "ss":
+                    (cdir / "ngspice.log").write_text(f"log {p} {t}\n")
                 c = {"corner_id": f"{p}/novdd/{t:g}C", "process": p, "temperature_c": t,
                      "supply_v": {}, "status": "pass", "diagnostics": [], "measurements": [],
                      "artifacts": {"log": str(cdir / "ngspice.log"),
@@ -1571,6 +1575,211 @@ class CacheHandoff(unittest.TestCase):
         self.assertIsNone(K.error_envelope('{"status": "pass", "corners": []}'))
         self.assertIsNone(K.error_envelope(""))
         self.assertIsNone(K.error_envelope("klt sim: error: boom"))
+
+
+class LogStaging(unittest.TestCase):
+    """A packed group runs one ngspice log per (group, corner) and every probe
+    of that corner cites it (issue #773): the reducer prepares that file once
+    per pass and the record writer stages it once, while the probe rows, their
+    verdicts and the staged evidence stay exactly what a per-probe copy gave."""
+
+    CAP = {"tt": 1337e6, "ss": 1110e6}
+    RID = "20260101-000000-abcdef0"
+
+    @contextlib.contextmanager
+    def _counted(self):
+        """Count every `shutil.copy2` and `report.sha256_file` call made inside
+        the block: `(copies, hashes)`, copies as `(src, dst)`."""
+        copies, hashes = [], []
+        copy2, sha256_file = K.shutil.copy2, K.report_mod.sha256_file
+
+        def counted_copy2(src, dst, *a, **kw):
+            copies.append((Path(src), Path(dst)))
+            return copy2(src, dst, *a, **kw)
+
+        def counted_sha256_file(path, *a, **kw):
+            hashes.append(Path(path))
+            return sha256_file(path, *a, **kw)
+
+        with mock.patch.object(K.shutil, "copy2", counted_copy2), \
+                mock.patch.object(K.report_mod, "sha256_file", counted_sha256_file):
+            yield copies, hashes
+
+    @staticmethod
+    def _by_log(rows) -> dict:
+        shared = {}
+        for p in rows:
+            shared.setdefault(p["log_file"], []).append(p)
+        return shared
+
+    @staticmethod
+    def _source_log(tmp, p) -> Path:
+        """The fake's own `ngspice.log` for a row's (group, corner)."""
+        return (Path(tmp) / "klt" / p["batch_group"] / "out"
+                / f"{p['corner']}_novdd_{p['temp_c']:g}C" / "ngspice.log")
+
+    def test_reducer_prepares_each_group_corner_log_once(self):
+        cells = make_cells(ns=(25,), corners=("tt", "ss"))
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._counted() as (copies, hashes):
+                run_campaign(cells, FakeKlt(lambda n, c: self.CAP[c]), tmp)
+            shared = self._by_log([p for c in cells for p in c.probes])
+            # the default four-DUT packing: several probes per (group, corner)
+            self.assertGreater(max(len(ps) for ps in shared.values()), 1)
+            self.assertLess(len(shared), sum(len(ps) for ps in shared.values()))
+            # one copy into the work dir and one hash of the source per log
+            self.assertEqual(Counter(d.name for _, d in copies), Counter({n: 1 for n in shared}))
+            self.assertEqual(Counter(hashes),
+                             Counter({self._source_log(tmp, ps[0]): 1 for ps in shared.values()}))
+            # the rows share the file's name and digest, and both are the file's
+            for name, ps in shared.items():
+                self.assertEqual({p["log_sha256"] for p in ps},
+                                 {R.sha256_file(Path(tmp) / name)})
+
+    def test_probe_rows_match_a_per_probe_reference(self):
+        """Order, verdicts, filenames, digests and provenance are what
+        resolving, copying and hashing the log separately per probe gives."""
+        cells = make_cells(ns=(25,), corners=("tt", "ss"))
+        with tempfile.TemporaryDirectory() as tmp:
+            run_campaign(cells, FakeKlt(lambda n, c: self.CAP[c]), tmp)
+            rows = [p for c in cells for p in c.probes]
+            members = {}
+            for p in rows:
+                members.setdefault(p["batch_group"], set()).add(p["freq_hz"])
+            grid = F.grid(SPEC.search)
+            stage1 = F.stage1_indices(grid, SPEC)
+            for cell in cells:
+                # stage 2 refines from the stage-1 observations alone
+                stage2 = F.refine_indices({i: cell.observed[i] for i in stage1})
+                expected = [(1, grid[i]) for i in stage1] + [(2, grid[i]) for i in stage2]
+                self.assertEqual([(p["stage"], p["freq_hz"]) for p in cell.probes], expected)
+                cap = self.CAP[cell.point.corner]
+                for p in cell.probes:
+                    gdir = Path(tmp) / "klt" / p["batch_group"]
+                    self.assertEqual(p["probe_id"], C.probe_id(cell, p["freq_hz"]))
+                    self.assertEqual(p["status"], F.PASS if p["freq_hz"] <= cap else F.FAIL)
+                    self.assertEqual(p["log_file"],
+                                     f"{p['batch_group']}_{p['corner']}_{p['temp_c']:g}C.log")
+                    self.assertEqual(p["log_sha256"], R.sha256_file(self._source_log(tmp, p)))
+                    self.assertEqual(R.sha256_file(Path(tmp) / p["log_file"]), p["log_sha256"])
+                    self.assertEqual(p["netlist_sha256"], R.sha256_file(gdir / K.NET_NAME))
+                    self.assertEqual(p["dut_index"],
+                                     sorted(members[p["batch_group"]]).index(p["freq_hz"]))
+            for g in members:
+                self.assertEqual(len({p["batch_job_id"] for p in rows if p["batch_group"] == g}), 1)
+
+    def _check_missing_log(self, mode, *, judged):
+        """Run the campaign with every `ss` corner lacking its log: its rows
+        keep `("", None)`, are never copied or hashed and stage nothing,
+        while the collected `tt` logs are still prepared once."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._counted() as (copies, hashes):
+                cells = make_cells(ns=(25,), corners=("tt", "ss"))
+                run_campaign(cells, FakeKlt(lambda n, c: self.CAP[c], mode=mode), tmp)
+            rows = [p for c in cells for p in c.probes]
+            gone = [p for p in rows if p["corner"] == "ss"]
+            kept = self._by_log([p for p in rows if p["corner"] == "tt"])
+            self.assertTrue(gone and kept)
+            self.assertEqual({(p["log_file"], p["log_sha256"]) for p in gone}, {("", None)})
+            if judged:
+                self.assertNotIn(F.INCONCLUSIVE, {p["status"] for p in gone})
+            else:
+                self.assertEqual({p["status"] for p in gone}, {F.INCONCLUSIVE})
+            self.assertEqual(Counter(d.name for _, d in copies), Counter({n: 1 for n in kept}))
+            self.assertEqual(Counter(hashes),
+                             Counter({self._source_log(tmp, ps[0]): 1 for ps in kept.values()}))
+            corners_dir = Path(tmp) / "corners"
+            corners_dir.mkdir()
+            C.stage_probe_logs(rows, Path(tmp), corners_dir)
+            self.assertEqual(sorted(p.name for p in corners_dir.iterdir()), sorted(kept))
+
+    def test_a_corner_without_artifacts_keeps_an_empty_name_and_a_null_digest(self):
+        """`corner_error`: the `ss` corners are simulator trouble and carry no
+        artifacts."""
+        self._check_missing_log("corner_error", judged=False)
+
+    def test_a_named_log_that_is_absent_keeps_an_empty_name_and_a_null_digest(self):
+        """`logless`: the `ss` corners completed and name a log the job never
+        left behind. Since #765 the collection refuses such a report
+        (`missing log for corner`), so the reducer's own guard is pinned by
+        letting one through."""
+        with mock.patch.object(K, "save_collected_report", return_value=None):
+            self._check_missing_log("logless", judged=True)
+
+    def _write_record(self, runner, tmp):
+        """`run_fmax.py --executor batch` end to end (N=25 at tt/ss, 27 C,
+        nominal supply, default packing) through the record writer. The PDK,
+        netlister, store and record id are stubbed; the reducer and the
+        staging are the real ones. Returns `(rc, probes.json rows, the files
+        given to the store, the corners directory, the work directory)`."""
+
+        class FakeBackend(K.KltBatchBackend):
+            def __init__(self, **kw):
+                super().__init__(runner=runner, **kw)
+                self.preflight = lambda: None
+                work_dirs.append(Path(kw["work_dir"]))
+
+        root = Path(tmp)
+        work_dirs = []
+        manifest = root / "sim" / "divider-fmax" / "testbench" / "fmax.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_bytes((SIM_DIR / "divider-fmax" / "testbench" / "fmax.json").read_bytes())
+        stored = []
+        with mock.patch.object(C, "REPO_ROOT", root), \
+                mock.patch.object(C.pdk_mod, "resolve",
+                                  return_value=make_resolved_pdk(process_corners=("tt", "ss"))), \
+                mock.patch.object(C.pdk_mod, "tool_versions", return_value={}), \
+                mock.patch.object(C.runner_mod, "netlist_schematic", return_value=NETLIST), \
+                mock.patch.object(C.evidence_store_mod, "preflight", return_value=None), \
+                mock.patch.object(C.evidence_store_mod, "store_files",
+                                  side_effect=lambda files, **kw: stored.append((files, kw))), \
+                mock.patch.object(C.records_guard, "check", return_value=None), \
+                mock.patch.object(R, "make_record_id", return_value=self.RID), \
+                mock.patch.object(C.fmax_report, "render", return_value="record"), \
+                mock.patch.object(K, "KltBatchBackend", FakeBackend), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc = C.main(["divider-fmax", "--executor", "batch", "--moduli", "25",
+                         "--corners", "tt,ss", "--temps", "27", "--supply-tol", "0",
+                         "--subset-reason", "test"])
+        files, kw = stored[0]
+        corners_dir = root / "sim" / "build" / "divider-fmax" / self.RID
+        self.assertEqual(kw["rid"], self.RID)
+        self.assertEqual(len(work_dirs), 1)
+        return (rc, json.loads((corners_dir / "probes.json").read_text()), files, corners_dir,
+                work_dirs[0])
+
+    def test_record_writer_stages_each_collected_log_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self._counted() as (copies, hashes):
+                rc, rows, files, corners_dir, work_dir = self._write_record(
+                    FakeKlt(lambda n, c: self.CAP[c]), tmp)
+            self.assertEqual(rc, 0)
+            shared = self._by_log(rows)
+            self.assertGreater(max(len(ps) for ps in shared.values()), 1)
+            sources = Counter({self._source_log(work_dir, ps[0]): 1 for ps in shared.values()})
+            # the reducer: each (group, corner) log copied into the work dir
+            # and hashed once (the per-job export under the corners dir is apart)
+            reducer = [(s, d) for s, d in copies if d.parent == work_dir and d.suffix == ".log"]
+            self.assertEqual(Counter(d.name for _, d in reducer), Counter({n: 1 for n in shared}))
+            self.assertEqual(Counter(h for h in hashes if h.name == "ngspice.log"), sources)
+            # the record writer: each distinct log copied into the corners dir once
+            staged = [(s, d) for s, d in copies if d.parent == corners_dir]
+            self.assertEqual(Counter(d.name for _, d in staged), Counter({n: 1 for n in shared}))
+            # the store is given each log once, under the name the rows cite,
+            # with the bytes the rows' digests were taken from; the rest of
+            # the corners directory is the probe rows and the per-job export
+            names = [name for _, name in files]
+            prefix = f"sim/divider-fmax/corners/{self.RID}/"
+            inside = [n[len(prefix):] for n in names if n.startswith(prefix)]
+            self.assertEqual(sorted(n for n in inside if "/" not in n),
+                             sorted({*shared, "probes.json"}))
+            self.assertTrue(all(n.startswith("jobs/") for n in inside if "/" in n))
+            self.assertEqual([n for n in names if not n.startswith(prefix)],
+                             [f"sim/divider-fmax/netlist-snapshots/{self.RID}.spice"])
+            for path, name in files:
+                if name.startswith(prefix) and name[len(prefix):] in shared:
+                    self.assertEqual(R.sha256_file(path), shared[name[len(prefix):]][0]["log_sha256"])
 
 
 class CliBatchRoute(unittest.TestCase):

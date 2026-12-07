@@ -9,6 +9,19 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-07
+
+- **PR #771**: docs(sim): append buffered-CLK sizing note to negative-control README
+- **PR #770**: feat(sim): make the divider-Fmax batch cache portable across hosts
+- **PR #775**: chore: bump klayout-tools grader pin to 0.10.0 and re-attest
+- **PR #763**: test(sim): prove the buffered-CLK batch route on the loaded CLK pin
+- **PR #767**: refactor(sim): drop cp_klt's second copy of the fleet job ceiling
+- **Issue #667** (closed): sim(pll-lock-mc-negative-control): re-read the C1-over-C2 sizing bracket against the buffered-CLK DUT
+- **Issue #765** (closed): sim(harness): make the divider-Fmax batch cache portable by re-collecting jobs by id (N=63/N=64 cannot land in one step)
+- **Issue #645** (closed): signoff: bump klayout-tools grader pin past 0.8.0 once klayout-tools#2771 ships in a release
+- **Issue #761** (closed): Buffered-CLK campaigns: fleet-native request path and reducer
+- **Issue #764** (closed): sim(harness): retire cp_klt.FLEET_JOB_CEILING_S, a second copy of the fleet ceiling #639 unified, read by a cp guard that ignores the request's image_profile
+
 ### 2026-12-05
 
 - **PR #759**: docs(layout): measure the gen-compose layer-suggestion search on the PLL blocks
