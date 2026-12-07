@@ -28,6 +28,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from harness import cli  # noqa: E402
 from harness import corners  # noqa: E402
 from harness import cpmeasure as cp_mod  # noqa: E402
+from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
 from harness import pdk as pdk_mod  # noqa: E402
 from harness import report  # noqa: E402
@@ -457,9 +458,6 @@ class PllLockSmokeManifestTests(unittest.TestCase):
     a whole 100 us pll-lock point cannot) and started warm, because from
     DR-005's discharged loop filter the ring is off for the first ~20 us."""
 
-    #: The batch fleet's whole-job ceiling on its default `sim` profile
-    #: (2am `BATCH_MAX_JOB_SECONDS`); a job older than that is killed.
-    FLEET_JOB_CEILING_S = 3600
     VALID_CORNERS = tuple(json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())["process_corners"])
     NETLIST = (
         "**.subckt tb_pll_lock\n"
@@ -530,7 +528,8 @@ class PllLockSmokeManifestTests(unittest.TestCase):
         # `klt sim` bounds a one-unit job at its per-unit timeout plus 120 s,
         # and the fleet kills the job at the ceiling; the main campaign's own
         # point (100 us, timeout_s 172800) cannot, which is why this smoke exists.
-        self.assertLessEqual(self.spec.timeout_s + 120, self.FLEET_JOB_CEILING_S)
+        ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+        self.assertLessEqual(self.spec.timeout_s + 120, ceiling_s)
         self.assertGreater(self.main["measure"]["timeout_s"], self.spec.timeout_s)
 
     def test_cites_no_spec_row_and_gates_on_nothing_but_execution(self):

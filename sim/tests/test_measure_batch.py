@@ -299,6 +299,7 @@ class CeilingTests(unittest.TestCase):
         self.assertEqual(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S,
                          {"sim": 3600, "simlong": 7200})
         self.assertFalse(hasattr(K, "PROFILE_CEILING_S"))
+        self.assertFalse(hasattr(K, "FLEET_JOB_CEILING_S"))
 
     def test_long_deck_campaign_opts_into_simlong(self):
         self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")

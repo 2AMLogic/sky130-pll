@@ -859,8 +859,9 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   concurrent workers (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), then
   applies x1.25 plus 300 s to the scheduled makespan: **6600 s** for
   `pfd-cp`'s nominal point (27 shards over 2 workers: 14 shards on the
-  busier worker). Over the fleet's ceiling
-  (`cp_klt.FLEET_JOB_CEILING_S`), and the route **refuses the point itself**
+  busier worker). Over the fleet's ceiling on the default `sim` profile
+  (`executor.BATCH_IMAGE_PROFILE_CEILING_S["sim"]`, the one mapping of
+  issue #639), and the route **refuses the point itself**
   -- `CpBatchError` naming the bound, the ceiling and the knob, before any
   deck is written or anything is billed, never a local run. It does not lean
   on `klt` for this: `klt` assesses and enforces its ceiling on the corner
