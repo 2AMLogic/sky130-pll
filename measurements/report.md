@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-07T16:13:40Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-07T19:17:12Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -117,7 +117,7 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 | sim | pfd-cp-resolution | 20261201-013019-77885db | Nominal-point numerical-resolution diagnostic for the pfd-cp campaign (issue #250): re-runs the zero and +/-0.1 ns phase offsets at midrail VCTRL with 2.5 ps d… | FAIL | 0/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pfd-cp-resolution/records/20261201-013019-77885db.md` |
 | sim | pfd-cp-smoke | 20261130-033845-43995c2 | One-point batch-route smoke for the pfd-cp campaign (issue #290): runs the nominal point (tt, 27 degC, 1.8 V) of the unchanged design/pfd-cp/pfd_cp.sch through… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pfd-cp-smoke/records/20261130-033845-43995c2.md` |
 | sim | phase-quadrature-model | 20261020-001830-e786d18 | A PDK-free deterministic event model of the proposed two-flip-flop I/Q /2 (DR-010, Proposed) reproduces the closed-form quadrature relationship under the decla… | PASS | 117 of 117 criterion-bearing cases passed; 3 informational FINDING cases carry no pass/fail criterion; 120 cases total | declares it measures no spec row (declared by `sim/phase-quadrature-model/testbench/tb.json`; the record itself predates the citation convention and is append-only) | `sim/phase-quadrature-model/records/20261020-001830-e786d18.md` |
-| sim | pll | 20261201-113841-7477182 | first PLL-specific harness campaign -- proves xschem netlisting + sim/harness PVT-point substitution (process corner, supply, temperature) + ngspice execution… | FAIL | 43/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll/records/20261201-113841-7477182.md` |
+| sim | pll | 20261207-185536-2577c2e | first PLL-specific harness campaign -- proves xschem netlisting + sim/harness PVT-point substitution (process corner, supply, temperature) + ngspice execution… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll/records/20261207-185536-2577c2e.md` |
 | sim | pll-lock-smoke | 20261130-060721-b431652 | One-point batch-route smoke for the pll-lock campaign (issue #365): runs the nominal point (tt, 27 degC, 1.8 V) of the unchanged four-block closed-loop PLL (de… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll-lock-smoke/records/20261130-060721-b431652.md` |
 | sim | pll-smoke | 20261201-022811-5fe81cc | One-point batch-route smoke for the pll plumbing campaign (issue #653): runs the nominal point (tt, 27 degC, 1.80 V) of the unchanged four-block closed-loop PL… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll-smoke/records/20261201-022811-5fe81cc.md` |
 | sim | vco-2x-iq-25mhz | 20261110-182507-04538e4 | Graded transistor-level measurement of the DR-010 (Proposed) I/Q divide-by-2 driven by the open-loop 2x VCO at 25 MHz output (50 MHz VCO): CLK-to-CLK90 offset… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/vco-2x-iq-25mhz/records/20261110-182507-04538e4.md` |
@@ -139,9 +139,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 142
+- Evidence records scanned: 143
 - Current (non-superseded): 88
-- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 54
+- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 55
 - Spec-row citation stated by the record itself: 83
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**
