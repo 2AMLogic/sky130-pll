@@ -13,8 +13,11 @@ manifest-evidence and generic-envelope path parsing.
 Stdlib only, like the rest of signoff/. Nothing here needs `klt`.
 
   1. check_artifact_hashes -- re-hash the artifact each cited envelope names,
-     which the pinned grader cannot find (layout envelopes) or did not
-     re-hash (generic envelopes).
+     which the pinned grader could not find (layout envelopes, up to 0.8.0)
+     or did not re-hash (generic envelopes). A generic envelope names one
+     artifact (``provenance.input.path``) or a set of them
+     (``provenance.input.paths``); a set is verified member by member and
+     against its combined digest.
   2. check_superseded_layout_records -- every cited
      `layout/<block>/reports/<record-id>/` path must be the record that
      `layout/<block>/reports/LATEST` names.
@@ -72,16 +75,38 @@ def _provenance_input(envelope):
     return provenance.get("input") if isinstance(provenance, dict) else None
 
 
-def provenance_input_path(envelope):
-    """The string a generic envelope names in ``provenance.input.path`` --
-    a bare string, or the ``path`` of a ``{"path": ..., "scope": "repo"}``
-    object (the opt-in field klayout-tools#2403 added) -- or ``None`` when it
-    names none."""
-    input_block = _provenance_input(envelope)
-    named = input_block.get("path") if isinstance(input_block, dict) else None
+def _repo_path_string(named):
+    """The path string a ``path`` value names -- a bare string, or the
+    ``path`` of a ``{"path": ..., "scope": "repo"}`` object (the opt-in
+    field klayout-tools#2403 added) -- or ``None`` when it names none."""
     if isinstance(named, dict) and named.get("scope") == "repo":
         named = named.get("path")
     return named if isinstance(named, str) and named else None
+
+
+def provenance_input_path(envelope):
+    """The string a generic envelope names in ``provenance.input.path``, or
+    ``None`` when it names none. A ``provenance.input.paths`` set is a
+    separate binding and is read by `provenance_input_paths`."""
+    input_block = _provenance_input(envelope)
+    return _repo_path_string(input_block.get("path") if isinstance(input_block, dict) else None)
+
+
+def declares_input_paths(envelope):
+    """True when the envelope carries a ``provenance.input.paths`` key at
+    all, even an empty or malformed one. The grader treats a present set as
+    the binding that never falls back to ``path``; the guard must read the
+    same key, or a malformed set would slip through as "names no path"."""
+    input_block = _provenance_input(envelope)
+    return isinstance(input_block, dict) and "paths" in input_block
+
+
+def provenance_input_paths(envelope):
+    """The raw ``provenance.input.paths`` value a generic envelope declares
+    (``None`` when the key is absent), unvalidated -- `generic_input_members`
+    validates it."""
+    input_block = _provenance_input(envelope)
+    return input_block.get("paths") if isinstance(input_block, dict) else None
 
 
 def generic_input_path(envelope):
@@ -90,6 +115,69 @@ def generic_input_path(envelope):
     that is not a canonical repo-relative path (``is_repo_relative``)."""
     named = provenance_input_path(envelope)
     return named if named is not None and is_repo_relative(named) else None
+
+
+_SHA256_TAG_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def generic_input_members(envelope):
+    """The members of a generic envelope's ``provenance.input.paths`` set, as
+    ``(path, recorded content_hash)`` in envelope order.
+
+    Raises ``ValueError`` naming the fault when the set is not a non-empty
+    list of objects, each naming one path (spelled exactly as the singular
+    ``path`` is: a bare string or a ``{"path": ..., "scope": "repo"}``
+    object) with a ``sha256:`` digest, or when two members name the same
+    path. Those are the grader's own ``unanchored_evidence`` rules, restated
+    so the guard refuses what it would refuse. Whether each path is
+    repo-relative is checked separately, so an invalid one can be reported
+    by name."""
+    raw = provenance_input_paths(envelope)
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("is not a non-empty list")
+    members = []
+    for index, member in enumerate(raw):
+        if not isinstance(member, dict):
+            raise ValueError(f"member {index} is not an object")
+        named = _repo_path_string(member.get("path"))
+        if named is None:
+            raise ValueError(f"member {index} names no path")
+        recorded = member.get("content_hash")
+        if not isinstance(recorded, str) or not _SHA256_TAG_RE.match(recorded):
+            raise ValueError(f"member '{named}' records no sha256 content_hash")
+        members.append((named, recorded))
+    paths = [named for named, _ in members]
+    repeated = sorted({named for named in paths if paths.count(named) > 1})
+    if repeated:
+        raise ValueError("names the same path more than once: " + ", ".join(repeated))
+    return members
+
+
+def input_set_digest(members):
+    """The combined digest `klt signoff` records in
+    ``provenance.input.content_hash`` for a set of local-path members: the
+    sha256 of the lines ``<hex>  <path>\\n``, one per member -- ``<hex>`` the
+    member's hash without its ``sha256:`` prefix, ``<path>`` the path as the
+    envelope names it -- sorted bytewise by path, so member order does not
+    matter. This is ``klayout_tools.signoff.input_set_digest`` restated in
+    stdlib so the guard needs no `klt`."""
+    ordered = sorted(members, key=lambda member: member[0].encode("utf-8"))
+    body = "".join(f"{recorded.removeprefix('sha256:')}  {named}\n" for named, recorded in ordered)
+    return _sha256_tag(body.encode("utf-8"))
+
+
+def _resolves_inside_checkout(repo_root, artifact):
+    """True when ``artifact`` either does not exist (its absence is the
+    re-hash's finding, not an escape) or resolves -- symlinks followed --
+    to a location inside ``repo_root``. `is_repo_relative` already refuses
+    every ``..`` and absolute spelling; this closes the one door it leaves,
+    a symlink inside the tree that points outside the checkout."""
+    try:
+        resolved = (repo_root / artifact).resolve(strict=True)
+    except OSError:
+        return True
+    root = repo_root.resolve()
+    return resolved == root or root in resolved.parents
 
 
 def _sha256_tag(data):
@@ -113,6 +201,69 @@ def _rehash(repo_root, item, envelope_file, artifact, pinned, mismatched):
         )
 
 
+def _check_generic_path_set(repo_root, item, envelope_file, envelope, pinned, mismatched):
+    """Guard 1, generic branch, set binding: verify a ``provenance.input.paths``
+    set -- what ``klt signoff --attest 1`` emits since klt 0.9.0 -- from the
+    live bytes. The findings, in the order they short-circuit:
+
+    * the set is malformed (`generic_input_members`), or a member is not a
+      canonical repo-relative path or resolves outside the checkout;
+    * the envelope's combined ``provenance.input.content_hash`` is not the
+      manifest's pin;
+    * the recorded member hashes do not combine to the recorded digest (a
+      member hash rewritten without the digest);
+    * a member is gone, or no longer hashes to its recorded hash."""
+    try:
+        members = generic_input_members(envelope)
+    except ValueError as exc:
+        mismatched.append(
+            f"item {item}: {envelope_file} declares provenance.input.paths that {exc} -- "
+            "a present path set is the binding and never falls back to "
+            "provenance.input.path"
+        )
+        return
+    outside = [
+        named
+        for named, _ in members
+        if not is_repo_relative(named)
+        or not _resolves_inside_checkout(repo_root, pathlib.Path(named))
+    ]
+    if outside:
+        mismatched.append(
+            f"item {item}: {envelope_file} names provenance.input.paths members that are "
+            "not repo-relative paths inside this repository: "
+            + ", ".join(f"'{named}'" for named in outside)
+        )
+        return
+    claimed = _provenance_input(envelope).get("content_hash")
+    if claimed != pinned:
+        mismatched.append(
+            f"item {item}: {envelope_file} claims provenance.input.content_hash "
+            f"{claimed}, but the manifest pins {pinned}"
+        )
+        return
+    derived = input_set_digest(members)
+    if derived != claimed:
+        mismatched.append(
+            f"item {item}: {envelope_file}'s provenance.input.paths member hashes combine "
+            f"to {derived}, but it claims provenance.input.content_hash {claimed}"
+        )
+    for named, recorded in members:
+        if not (repo_root / named).is_file():
+            mismatched.append(
+                f"item {item}: {named} is missing -- {envelope_file}'s "
+                "provenance.input.paths records it as a member, and its content_hash "
+                "cannot be re-verified because the cited artifact is gone, not merely changed"
+            )
+            continue
+        actual = _sha256_tag((repo_root / named).read_bytes())
+        if actual != recorded:
+            mismatched.append(
+                f"item {item}: {named} hashes to {actual}, but {envelope_file}'s "
+                f"provenance.input.paths records {recorded}"
+            )
+
+
 def check_artifact_hashes(repo_root, cited):
     """Guard 1: re-hash the artifact each cited envelope names.
 
@@ -121,10 +272,12 @@ def check_artifact_hashes(repo_root, cited):
     sample-set document `samples`; either is resolved by basename beside the
     envelope, in its own append-only record directory, because the envelope
     records the absolute path of the machine that produced it. A `"kind":
-    "generic"` envelope names its artifact in `provenance.input.path`, which
-    is re-hashed at that repo-relative path; at the pinned klt nothing else
-    re-hashes it, so every way that could go unchecked fails here rather
-    than warning.
+    "generic"` envelope names its input in one of two shapes, both
+    re-hashed from the live bytes: a single artifact in
+    `provenance.input.path`, or a set in `provenance.input.paths` whose
+    members are each re-hashed and checked against the combined digest
+    (`_check_generic_path_set`). Every way that could go unchecked fails
+    here rather than warning.
 
     Returns ``(diagnostics, envelopes)``, where ``envelopes`` maps each item
     whose envelope parsed to ``(file, envelope)`` -- the input guard 3 needs,
@@ -145,13 +298,16 @@ def check_artifact_hashes(repo_root, cited):
             continue
         envelopes[item] = (path, envelope)
         if envelope.get("kind") == "generic":
+            if declares_input_paths(envelope):
+                _check_generic_path_set(repo_root, item, path, envelope, pinned, mismatched)
+                continue
             named = provenance_input_path(envelope)
             if named is None:
                 mismatched.append(
                     f"item {item}: {path} is a generic envelope that names no "
-                    "repo-relative provenance.input.path artifact -- its pinned "
-                    "content_hash cannot be re-hashed, and klt signoff at the "
-                    "pinned version never re-hashes it either"
+                    "repo-relative provenance.input.path artifact and no "
+                    "provenance.input.paths set -- its pinned content_hash is "
+                    "compared with nothing, here or by the grader"
                 )
                 continue
             if not is_repo_relative(named):
@@ -311,7 +467,9 @@ def main(argv=None):
             "cite the new record, and re-render with `bash signoff/run-signoff.sh`. "
             "For a generic envelope (item 8), re-read the artifact first: re-pin it "
             "in both the envelope and the manifest only after its summary still "
-            "describes the new bytes (signoff/README.md).",
+            "describes the new bytes (signoff/README.md). For a tool-attested envelope "
+            "(items 1, 9 and 10), re-attest it from its inventory rather than editing "
+            f"it, then re-pin with `klt signoff --manifest {args.manifest} --repin`.",
         )
         return 1
 

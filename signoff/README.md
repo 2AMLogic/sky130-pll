@@ -32,7 +32,7 @@ reason this directory exists before the evidence does rather than after.
 ## Reproducing
 
 ```sh
-pip install 'klayout-tools==0.8.0'
+pip install 'klayout-tools==0.10.0'
 bash signoff/run-signoff.sh --check    # verify the committed report
 bash signoff/run-signoff.sh            # re-render it after changing the manifest
 
@@ -47,27 +47,35 @@ reads committed JSON plus its own bundled checklist. The CI `checks` job runs
 rotting — see "Negative controls" below for the eight ways it is demonstrated to
 fail rather than rot.
 
-The two pins here remain deliberately **independent**: the **grader** is `klt`
-0.7.0 (pinned in `.github/workflows/ci.yml`), and the DRC envelope it grades is
+The pins here remain deliberately **independent**: the **grader** is `klt`
+0.10.0 -- `KLT_PIN` in `run-signoff.sh`, which CI's `checks` job reads and
+installs and which `scripts/audit-headless.sh` keeps equal to its own
+`KLT_VERSION` -- and the DRC envelope it grades is
 produced by whatever `layout/requirements.txt` pins, which moves on the layout
-flow's own schedule. They coincided at 0.6.0 as of issue #157 and diverged when the grader
+flow's own schedule. The sim harness's `pdk-smoke` job and the layout flow keep
+their own 0.8.0 literals on purpose; each pin governs one thing. They coincided at 0.6.0 as of issue #157 and diverged when the grader
 moved to 0.7.0 (issue #200) — a coincidence of timing, never a coupling, and neither pin may be bumped on
 the assumption the other moved with it. Both versions are recorded in the
 report — the grader's as `build`, the envelope's inside the citation's own
 provenance — so the two pins never have to be inferred.
 
-Note also that item 3's `input_verified` is committed as `null`. That is the value every grading context sees except the exact worktree
-that produced the envelope (which is deleted when its PR merges): the layout
-flow's envelopes record a host-specific absolute path, so the grader cannot
-resolve the artifact and correctly declines to claim it re-hashed it. For item
-item 8 it was `null` by construction at the 0.6.0 pin (`klt` 0.6.0 never
+Note also that item 3's `input_verified` is committed as `true` since the
+grader moved to 0.10.0 (issue #645). Up to 0.8.0 it was `null` in every grading
+context except the exact worktree that produced the envelope: the layout
+flow's envelopes record a host-specific absolute path, and the grader resolved
+a path against the evidence file's own directory only when it was relative, so
+it correctly declined to claim it had re-hashed the artifact. 0.10.0 ships
+[klayout-tools#2771](https://github.com/2AMLogic/klayout-tools/pull/2771)
+(closing #2340): the grader now also tries the basename beside the envelope --
+the resolution guard 1 below always made -- and re-hashes `pll_top.gds` for
+real. For item 8 it was `null` by construction at the 0.6.0 pin (`klt` 0.6.0 never
 re-hashed a `generic` envelope's input) and is `true` since the grader moved to
 0.7.0 (issue #200), which verifies the repo-relative path an envelope names in
 `provenance.input.path` — the opt-in field
 [klayout-tools#2403](https://github.com/2AMLogic/klayout-tools/issues/2403)
-added. Guard 1 below still re-hashes both: item 3's by basename beside the
-envelope, item 8's at that repo-relative path. For item 8 it is now defence in
-depth rather than the only check.
+added. Guard 1 below still re-hashes both -- item 3's by basename beside the
+envelope, item 8's at that repo-relative path -- as defence in depth, and
+because the guard fails where the grader only discloses.
 
 ## Block kind: `mixed-signal`, and the partition boundary
 
@@ -106,21 +114,31 @@ as written, so it is stated here rather than borrowed.
 ## Items 1, 9, 10: tool-attested inventories
 
 Items 1, 9 and 10 are cited from envelopes produced by `klt signoff --attest
-{1,9,10} --inventory <file>` (klt 0.8.0, the pin). Nothing here hand-writes an
+{1,9,10} --inventory <file>` (klt 0.10.0, the pin). Nothing here hand-writes an
 envelope or a hash; each envelope's `status` is derived from the checks klt ran.
 
 - `signoff/inventory/` -- one `schema_version: 1` inventory per attested row
   (`item1-analog`, `item1-digital`, `item9-analog`, `item9-digital`,
   `item10`).
 - `signoff/evidence/attest-<inventory>.json` -- the produced envelope. The
-  manifest keys `1.analog`, `1.digital`, `9.analog`, `9.digital` and `10` pin
-  each inventory's content hash (the artifact the envelope binds).
+  manifest keys `1.analog`, `1.digital`, `9.analog`, `9.digital` and `10` each
+  pin the envelope's `provenance.input.content_hash`. For items 9 and 10 that
+  is the inventory's own content hash (the one artifact the envelope binds).
+  For item 1, since klt 0.9.0
+  ([klayout-tools#4764](https://github.com/2AMLogic/klayout-tools/issues/4764)),
+  it is the **combined digest** of the set the envelope binds -- every
+  inventoried source and netlist plus the inventory itself, listed one
+  `{"path", "content_hash"}` member each in `provenance.input.paths` -- so a
+  source edit fails the manifest row without `--attest --check` having to run.
 - `run-signoff.sh --check` re-attests every envelope
   (`klt signoff --attest N --inventory F --check ENVELOPE`), so editing an
   inventoried file, a netlist snapshot, or a pin fails the build instead of
   leaving a stale `met`. Regenerate with
   `klt signoff --attest N --inventory F -o signoff/evidence/attest-<name>.json`,
-  re-pin the inventory hash in the manifest, then `bash signoff/run-signoff.sh`.
+  re-pin with `klt signoff --manifest signoff/block-manifest.json --repin`
+  (it rewrites a pin only where the grader itself re-derived the live hash, and
+  reports every entry it left alone), then `bash signoff/run-signoff.sh`. A
+  tool-produced envelope is never hand-edited.
 
 What each attests, and what it does not:
 
@@ -132,9 +150,30 @@ What each attests, and what it does not:
 - Item 9: the testbench definitions (`tb.json`, `tb_*.sch`, power requests)
   of the bench directories backing each partition, `sim/selftest.sh` and
   `sim/pdk.json`; the cold start is the headless default `bash
-  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.8.0.
+  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.10.0.
   It does not run simulations. The open_pdks re-pin (#295-#299) changes
   `sim/pdk.json` and will turn item 9 stale by design.
+  **`pins.tools.klt` tracks the attestor.** Since klt 0.10.0 the attestor
+  compares it with its own version, at generation and again under `--check`,
+  so a grader bump fails item 9 until the pin follows. It is not the sim
+  harness's klt pin (the `pdk-smoke` job keeps its own literal in
+  `.github/workflows/ci.yml`): it records which klt attested the shipped
+  testbenches. After a bump, move it with the released form rather than by
+  hand, once per partition, and verify through the ordinary check:
+
+  ```sh
+  for partition in analog digital; do
+    klt signoff --attest 9 --inventory "signoff/inventory/item9-${partition}.json" \
+      --update-tool-pin -o "signoff/evidence/attest-item9-${partition}.json"
+    klt signoff --attest 9 --inventory "signoff/inventory/item9-${partition}.json" \
+      --check "signoff/evidence/attest-item9-${partition}.json"
+  done
+  ```
+
+  `--update-tool-pin` rewrites the inventory's klt pin only after the
+  re-attestation passed, and the second command is the same check CI runs.
+  Since 0.10.0 every testbench also emits a `dependency_binding` row, so an
+  envelope from before it is drift until re-attested once.
 - Item 10: README, LICENSE, `ci.yml` and the tracked `spec/` files, with
   `npm run check:ci` as a `local_only` check: `--check` carries its committed
   outcome rather than re-running it (CI runs it as the preceding step, and
@@ -164,13 +203,15 @@ text, specialized to item 10):
    so an unlisted record is not attested, and following steps 1-3 alone ends
    green with the new record silently missing; for a removal, drop its path;
 1. `klt signoff --attest 10 --inventory signoff/inventory/item10.json -o
-   signoff/evidence/attest-item10.json` (klt 0.8.0, the pin -- e.g. via
-   `uvx --from "klayout-tools==0.8.0"` where the host `klt` is not 0.8.0);
+   signoff/evidence/attest-item10.json` (klt 0.10.0, the pin -- e.g. via
+   `uvx --from "klayout-tools==0.10.0"` where the host `klt` is not 0.10.0).
+   This runs `npm run check:ci`, so finish every other edit first;
 2. when the record set changed, re-pin the inventory hash for key `10` in
    `signoff/block-manifest.json` (the manifest pins the inventory's content
    hash, which the envelope's `provenance.input.content_hash` repeats -- an
    index-row-only edit leaves the inventory byte-identical and this pin
-   unchanged);
+   unchanged). `klt signoff --manifest signoff/block-manifest.json --repin`
+   does this mechanically;
 3. `bash signoff/run-signoff.sh` to re-render `signoff/tier-report.json`.
 
 Worked precedent: `092453b`, `a0201ae` and `33872097` (the DR-015, DR-016 and
@@ -649,25 +690,28 @@ because the grader's freshness model leaves two doors open that matter for an
 append-only evidence repo; the third because, even at `klt` 0.7.0, the grader renders a `klt yield`
 citation with no declared negative control (or a malformed `sample_size`) `met`. All three are demonstrated below.
 
-1. **The cited artifact is re-hashed.** `klt signoff` does re-hash a citation's
+1. **The cited artifact is re-hashed.** `klt signoff` re-hashes a citation's
    input artifact when it can find it, and discloses the answer as the
-   citation's `input_verified`. It cannot find this repo's: the layout flow's
-   envelopes record the absolute path of the machine that produced them
-   (`/Users/…/pll_top.gds`), and the grader resolves a path against the
-   evidence file's own directory only when that path is *relative* — so this
-   citation reports `input_verified: null` and `input: not re-hashed`, and the
-   pinned hash is only ever compared to another claim. An edit to the committed
-   `pll_top.gds` would then leave the envelope claiming the old hash, the pin
-   matching it, and the row green. The guard resolves the artifact by basename
-   beside the envelope in its own record directory and hashes it for real. If
-   the artifact cannot be found there at all — deleted, not merely edited —
-   that is a failure too, not a warning: an unreadable pin is exactly as
-   unverified as a missing re-hash, and the guard fails loudly rather than
-   silently declining to check (issue #163; see negative control 5 below). The
-   tool gap is tracked upstream as
+   citation's `input_verified`. Up to `klt` 0.8.0 it could not find this
+   repo's: the layout flow's envelopes record the absolute path of the machine
+   that produced them (`/Users/…/pll_top.gds`), and the grader resolved a path
+   against the evidence file's own directory only when that path was
+   *relative* — so item 3's citation reported `input_verified: null`, and the
+   pinned hash was only ever compared to another claim. An edit to the
+   committed `pll_top.gds` would then have left the envelope claiming the old
+   hash, the pin matching it, and the row green. The tool gap was tracked
+   upstream as
    [klayout-tools#2340](https://github.com/2AMLogic/klayout-tools/issues/2340)
-   (cross-confirmed from this repo, per `CLAUDE.md`'s friction protocol); this
-   guard retires when that lands.
+   (cross-confirmed from this repo, per `CLAUDE.md`'s friction protocol) and is
+   fixed in 0.10.0 (klayout-tools#2771, issue #645): the grader now also tries
+   the basename beside the envelope, and reports `input_verified: true`. The
+   guard stays as defence in depth, and because it *fails* where the grader
+   only discloses. It resolves the artifact by basename beside the envelope in
+   its own record directory and hashes it for real. If the artifact cannot be
+   found there at all — deleted, not merely edited — that is a failure too,
+   not a warning: an unreadable pin is exactly as unverified as a missing
+   re-hash, and the guard fails loudly rather than silently declining to check
+   (issue #163; see negative control 5 below).
 
    **Which key names the artifact depends on the verb**: `klt drc`/`lvs`/`erc`
    envelopes call it `file`, a `klt yield` report calls its sample-set document
@@ -692,6 +736,24 @@ citation with no declared negative control (or a malformed `sample_size`) `met`.
    guard became redundant with the grader once the pin moved past
    klayout-tools#2403 (0.7.0, issue #200); it is kept as defence in depth, and
    its tests still pin the failure cases.
+
+   **A path set (`provenance.input.paths`) is checked member by member**
+   (issue #645). That is the other shape a generic envelope takes: since
+   `klt` 0.9.0 (klayout-tools#4764) `klt signoff --attest 1` binds every
+   inventoried source and netlist plus the inventory itself, one
+   `{"path", "content_hash"}` member each, and records the combined digest of
+   the set as `provenance.input.content_hash` -- which is what the manifest
+   pins for `1.analog` and `1.digital`. The guard requires a non-empty,
+   well-formed set; refuses a member that is not a canonical repo-relative
+   path or that resolves -- symlinks followed -- outside the checkout;
+   re-hashes every member against its recorded hash; re-derives the combined
+   digest from the recorded member hashes and refuses one that was rewritten
+   without it; and, as for the singular shape, refuses an envelope whose
+   digest disagrees with the manifest's pin. A present `paths` is the binding
+   and never falls back to `path`, malformed set included -- the grader's own
+   rule, so the two never disagree about what an envelope binds. Items 9 and
+   10 stay singular: each pins its inventory alone. The cases are pinned in
+   `signoff/tests/test_path_set_envelope_guard.py`.
 2. **The cited record must be the one `LATEST` names.** A pinned hash catches
    an artifact that *changed*; it cannot catch one that was *superseded*.
    `layout/` records are append-only, so a fresh flow run mints a new
@@ -762,7 +824,7 @@ The sibling canary `2AMLogic/gf180-pll` vendors a pinned copy of
 `design-evidence-tiers.md` and passes `--tiers-doc`, because the `klt` release
 available when it was written (0.5.0) bundled a **ten**-item checklist and T1
 item 11 had landed upstream days earlier. That bridge is unnecessary here:
-`klayout-tools` 0.7.0 bundles the eleven-item checklist, so this repo grades
+`klayout-tools` 0.10.0 (the pin) bundles the eleven-item checklist, so this repo grades
 against the copy inside the pinned wheel and vendors nothing. The report
 records which document it used and pins its content
 (`source_doc` plus `source_doc_content_hash`), so a checklist that changes

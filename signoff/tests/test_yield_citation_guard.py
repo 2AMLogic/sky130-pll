@@ -17,10 +17,12 @@ Two layers:
   * GuardPolicyTests drive `manifest_guards.main` in-process over the same
     disposable citations (no install, no shell, runs in `npm run test`) and
     check which citations the guard lets through to the grader.
-  * Release0_7_0RenderTests run the *real* `klt signoff` over the same
-    disposable citations and assert the status and reason each renders, so the
-    table in run-signoff.sh and signoff/README.md case 4b is measured rather
-    than assumed. They are skipped unless `klt` 0.8.0 is on PATH (CI installs it).
+  * ReleaseRenderTests run the *real* `klt signoff` over the same disposable
+    citations and assert the status and reason each renders, so the table in
+    run-signoff.sh and signoff/README.md case 4b is measured rather than
+    assumed. They are skipped unless the pinned `klt` -- the `KLT_PIN`
+    run-signoff.sh grades with, read via `pinned_klt_version()` rather than
+    restated here -- is on PATH (CI installs it).
 """
 
 import copy
@@ -40,6 +42,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.test_support import load_module, sha256_tag  # noqa: E402
+from test_manifest_guards import pinned_klt_version  # noqa: E402
 YIELD_DIR = REPO_ROOT / "sim" / "pll-lock-mc" / "analysis" / "yield-evidence"
 
 guards = load_module("manifest_guards", SIGNOFF_DIR / "manifest_guards.py")
@@ -169,20 +172,20 @@ class GuardPolicyTests(unittest.TestCase):
         return self._run("signoff/block-manifest.json")
 
 
-def _real_klt_is_0_8_0():
+def _real_klt_is_pinned():
     try:
         out = subprocess.run(["klt", "--version"], capture_output=True, text=True)
     except OSError:
         return False
-    return out.returncode == 0 and "0.8.0" in out.stdout
+    return out.returncode == 0 and out.stdout.split()[:2] == ["klt", pinned_klt_version()]
 
 
-@unittest.skipUnless(_real_klt_is_0_8_0(), "needs klt 0.8.0 on PATH")
-class Release0_7_0RenderTests(unittest.TestCase):
+@unittest.skipUnless(_real_klt_is_pinned(), "needs the pinned klt on PATH")
+class ReleaseRenderTests(unittest.TestCase):
     """What the real grader renders for item 6 (analog column).
 
-    The class name is historical (0.7.0 introduced the render); the skip
-    guard above now requires 0.8.0.
+    The 0.7.0 render is what the table below pins; it is re-measured on
+    every grader bump, since the skip guard requires the pinned version.
     """
 
     EXPECTED = {

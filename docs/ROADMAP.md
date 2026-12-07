@@ -42,7 +42,7 @@ is in `design/divider-iq` (PR #423). The LOCK timing primitives exist
 - LOCK timing primitives (#259, PR #411): the watchdog passes at 45/45 PVT
   points; both phase-window chains miss the DR-007 Table 2 bands.
 
-**T1 checklist** (`klayout-tools==0.8.0`, eleven items, two partitions): 9 of
+**T1 checklist** (`klayout-tools==0.10.0`, eleven items, two partitions): 9 of
 22 rows met, `tier: null`.
 
 | Item | State | Owner |
