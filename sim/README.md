@@ -134,11 +134,11 @@ sim/
   | `loop-ripple` | how large is the closed-loop PLL's own self-generated disturbance, in lock, on its shared `VDD` rail and on `VCTRL` — `DR-006`'s row 13 Budget 1 transient ripple measurement. Same DUT (`design/top/top.sch`), `DR-005` cold start, 100 µs window and lock criterion as `pll-lock`, but the ideal supply feeds the block's `VDD` through a 1 Ω resistive power-delivery stand-in (`RPDN`, a testbench assumption — without it `v(VDD)` ripple is zero by construction); reports `v(VDD)` and `v(VCTRL)` peak-to-peak over the final 5 µs via `sim/harness/measure.py`'s `ripple_pp`, labelled with whether that window was in lock. **Testbench only, no record yet** — see the manifest's `methodology_note` for the supply model, bandwidth and cost caveats (inherits `pll-lock`'s per-point cost, issue #103). **Re-tuned by issue #210's ngspice-tolerance audit before its first record is minted**: `.options reltol=1e-4`, a 20 ps dump grid, TMAX pinned at 200 ps, matching `pll-lock` (an invariant `sim/tests/test_harness.py` pins, so the two campaigns' lock columns stay comparable). Having *no* record is what made this the cheapest of the four campaigns to fix — there was no default-tolerance figure on file to audit, and nothing to supersede. A campaign whose entire output is the SIZE of a small self-generated disturbance must not run at a tolerance that manufactures disturbance of its own; the finer grid also widens the reported `v(VDD)` peak-to-peak, which stays an upper bound on `DR-006`'s 100 kHz–100 MHz band but a looser one — see the manifest's **Bandwidth** paragraph and `sim/tolerance-audit/README.md` | #166, #210 |
   | `vco` | frequency-vs-`VCTRL` characterization of `design/vco/vco_ring5.sch` alone (open loop, no PFD/charge pump/loop filter/divider), replacing the informal single-corner sanity check `design/vco/DESIGN.md` disclaims with real committed `sim/` evidence across the full PVT matrix. **Audited by issue #210 and cleared — no re-run, no accuracy change**: a paired comparison at tt/27 °C/1.80 V on one host, `20260927-081603-25bc597.md` (ngspice defaults) against `20260927-093607-25bc597.md` (`reltol=1e-4`, 5 ps grid, TMAX at this campaign's own 50 ps), moved f_out by **+0.03 %** at VCTRL = 0.900 V and **+1.35 %** at 1.600 V, and the endpoint-to-endpoint mean slope by **+1.96 %** (1022 → 1042 MHz/V). Rows 2 and 5 are both DRAFT and this ring clears the only numbers ever floated for them by ~5× and ~7×, so nothing in the reading changes. Leg A also reproduced the standing record on a second platform (Linux x86-64 against its Darwin arm64). The shift is **not uniform across the sweep** — it tracks dump-grid steps per output period, and the VCTRL ≥ 1.4 V rows sit at ~14–27 — so see the manifest's own caveat and `sim/tolerance-audit/README.md` before quoting a top-of-band figure as a number. **Re-qualified under open_pdks `f6eeac7` (#297)**: `sim/vco/records/20261130-070036-4154748.md` (45/45 PASS on the batch fleet, job `klt-sim-599aaa168a30`; supersedes `20260904-163130-f3ae976`, which was minted under `c6d73a3` and swept six VCTRL values where this record sweeps ten). At the six VCTRL values the two records share, f_out moved by a mean of 0.025 % and at most 0.256 % (ff/27 °C/1.80 V, VCTRL = 1.6 V, 1170 → 1173 MHz) across all 270 shared (point, VCTRL) metrics — inside the 1.35 % band the tolerance audit measured for simulator settings alone, so no row's reading changes. The #210 audit legs (`20260927-081603-25bc597.md`, `20260927-093607-25bc597.md`) are **not re-run under #297**: they are the audit's own paired evidence rather than this campaign's standing record, and the re-qualified record reproduces the default-settings leg at the audit's point (tt/27 °C/1.80 V: 318.1 MHz at VCTRL = 0.900 V, 1.034 GHz at 1.600 V), so the audit's reading does not move with the pin | #52, #210, #297 |
   | `vco-supply-pushing` | sibling of `vco`, same DUT and open-loop harness, opposite independent variable: `VCTRL` is held FIXED at four operating points (0.8, 0.9, 1.2, 1.5 V) while `VDD` is the swept quantity, supplied by the corner runner's own 1.62/1.80/1.98 V axis — frequency-vs-`VDD` supply-pushing characterization (fractional `%/V`), the first of the two prerequisites `DR-006` names for a future ratification of spec row 13 Budget 1 (the AC supply-ripple limit), replacing the 1.67x realized-over-floor ratio borrowed from gf180-pll. The cross-point `%/V` derivation (`sim/vco-supply-pushing/analysis/pushing.py`) is appended to the record, not rendered by `sim/harness/report.py` itself. **Run and recorded**: `sim/vco-supply-pushing/records/20260923-141525-e514bb0.md` (45/45 PASS). **Audited by issue #210 and cleared — no re-run, no accuracy change.** What this campaign claims per triple is an ABOVE/BELOW-floor classification, so the audit ran the triple whose classification the smallest shift can flip: **ff/125 °C/VCTRL=0.900 V**, `|S_span|` = 56.1 %/V against the 55.6 %/V floor — 0.5 %/V, 0.9 % of its own magnitude, the tightest of all 60 triples. Paired legs `20260927-093811-25bc597.md` (defaults) / `20260927-093854-25bc597.md` (`reltol=1e-4`, 5 ps grid, TMAX 50 ps) moved `S_span` from **−56.1 to −56.3 %/V**: no flip, and the margin *widens*. A second pair at sf/125 °C/VCTRL=1.200 V (`20260927-072223-25bc597.md` / `20260927-080253-25bc597.md`) moved it +49.9 → +51.9 %/V (+4.0 % of itself, 35 % of that triple's margin) and also did not flip. Both leg-A runs reproduced the standing record's rows exactly on a second platform. The first pair's own claim text wrongly calls sf/125/1.200 the tightest triple — it is sixth; `sim/tolerance-audit/README.md` carries that correction, since the append-only rule forbids editing the record. **Re-qualified under open_pdks `f6eeac7` (#297)**: `sim/vco-supply-pushing/records/20261130-070617-4154748.md` (45/45 PASS on the batch fleet, job `klt-sim-ea49f18ec209`; supersedes `20260923-141525-e514bb0`, minted under `c6d73a3`). All 180 shared (point, VCTRL) frequency figures are identical to the superseded record's, so every ABOVE/BELOW-floor classification stands unchanged. The four #210 audit legs (`20260927-093811-25bc597.md`, `20260927-093854-25bc597.md`, `20260927-072223-25bc597.md`, `20260927-080253-25bc597.md`) are **not re-run under #297**: they are the audit's own paired evidence rather than this campaign's standing record, and the re-qualified record reproduces both default-settings legs' figures exactly (ff/125 °C at VCTRL = 0.900 V: 383.7 / 352 / 313.3 MHz; sf/125 °C at 1.200 V: 677.3 / 766.2 / 810.9 MHz), so the audit's reading does not move with the pin | #165, #210, #297 |
-  | `clk-output` | **V_OH, V_OL, duty and 10–90 % edge time at the buffered `CLK` pin** (`design/clk-buf`, issue #232) into the provisional 1 pF `CLK`-to-`GND` characterization load of `DR-008`, over the full 45-point PVT grid. Open loop, `VCTRL` fixed at 0.865 V (the near-250 MHz point `vco-clk-transition` uses), measured at the pin rather than the ring-side net, reduced by `sim/harness/measure.py`'s new `measure.levels` block (settled V_OH/V_OL as medians, true extremes printed beside them) next to the existing `duty_cycle`/`transition` reductions. Reported against the DRAFT rows 14/15 bounds and never gated on them; the load is lumped, so no figure is pad/package/ESD capability. **Manifest and testbench committed; the 45-point campaign has not been run** — the harness's batch executor only accepts `cp` manifests, and this dispatch host does not run grids locally (see the PR for #232). Any single-point record minted for it is labeled as a subset | #232 |
+  | `clk-output` | **V_OH, V_OL, duty and 10–90 % edge time at the buffered `CLK` pin** (`design/clk-buf`, issue #232) into the provisional 1 pF `CLK`-to-`GND` characterization load of `DR-008`, over the full 45-point PVT grid. Open loop, `VCTRL` fixed at 0.865 V (the near-250 MHz point `vco-clk-transition` uses), measured at the pin rather than the ring-side net, reduced by `sim/harness/measure.py`'s new `measure.levels` block (settled V_OH/V_OL as medians, true extremes printed beside them) next to the existing `duty_cycle`/`transition` reductions. Reported against the DRAFT rows 14/15 bounds and never gated on them; the load is lumped, so no figure is pad/package/ESD capability. **Manifest and testbench committed; the 45-point campaign has not been run.** **The batch route is proven on one point (issue #761)**: `sim/clk-output/records/20261206-232850-cf885c8.md` — tt/27 °C/1.80 V, 1/1 PASS on the batch fleet (job `klt-sim-3d1ee90db175`, `m7i.4xlarge` spot, `simlong` profile, one deck of 4.5 s; supersedes `20261206-231056-4012529`, the same deck — SHA-256 `f5edb009…` — under the default `sim` profile, job `klt-sim-a2a330e1bc55`, deck 4.4 s, where klt's stated bound of 3720 s sat 120 s over that profile's 3600 s ceiling). Reduced by the unchanged `measure` reducer from the returned `CLK` dump: f_out 253.7 MHz, duty 50.4 %, 10–90 % rise 541.3 ps (n=35) / fall 355.3 ps (n=36), settled V_OH 1.786 V, V_OL 348.5 µV, extremes −6.006 mV .. 1.81 V — inside the DRAFT row 14 band (45–55 %) and the DRAFT row 15 bounds (V_OH ≥ 0.9·VDD = 1.62 V, V_OL ≤ 0.1·VDD = 180 mV), so **no miss at this point**; both records read identically to the printed digit. The measured edges are longer than the "~100–200 ps loaded edges" the manifest's own methodology note anticipated, which only widens the margin its 10 ps grid resolves them with. A declared subset of one point, not the grid: the campaign commands are under "Buffered-CLK campaigns on the batch route" | #232, #761 |
   | `vco-2x-duty` | **Operator-ruled single-corner (tt / 27 °C / 1.80 V) measurement of open-loop VCO oscillation and output duty at the VCTRL values reaching 50 / 100 / 200 / 400 MHz** (`docs/phase-output-proposal.md` §10.3, DR-010 interface question). Run on the batch fleet (`--executor batch`), two records, one job each: `20261102-172016-7b7f96b` (11-value grid, 0.3–1.0 V; no oscillation at VCTRL ≤ 0.60 V, none of its points within ±10 % of 50/100/200 MHz) and the one allowed refinement `20261102-172209-7b7f96b` (10 values; it refines the first record, it does not supersede it). Result: 51.97 MHz @ 0.720 V (D 50.6 %), 103.9 MHz @ 0.770 V (50.6 %), 200.6 MHz @ 0.835 V (50.6 %), 395.3 MHz @ 0.940 V (50.3 %) — all within ±10 % of target and oscillating, every duty inside the consumer window (5–95 / 10–90 / 20–80 %), so **no ruled stop condition fired**. Derived (closed form, not measured; no ÷2 stage simulated) CLK–CLK90 offset `180·D` ≈ 91.1° at each of 50 / 100 / 200 MHz (≈ 9.7 / 4.9 / 2.5 ns) and ≈ 90.5° at the 400 MHz check. Cost: two ~26 s Spot jobs on `c7i.8xlarge`, far under the $20 cap (the fleet reports no billed dollars; at the on-demand rate ≲ $0.02 total — an upper bound, not an invoice). Open loop, one corner; DR-010 stays Proposed and nothing is ratified | #387 |
   | `vco-2x-iq-scan` | **Stage 1 of issue #422 (parent #332): VCTRL-vs-frequency scan of the open-loop 2x VCO driving the transistor-level I/Q ÷2 (`design/divider-iq`) over the 45-point DR-003 PVT set**; locates each corner's VCTRL for 25 / 50 MHz output. `analysis/make_vctrl_tables.py` turns its record into the per-corner VCTRL brackets in the two graded manifests. Frequency characterization only; ratifies nothing. |
   | `vco-2x-iq-25mhz`, `vco-2x-iq-50mhz` | **Stage 2 of issue #422: graded CLK-to-CLK90 offset and CLK/CLK90 duty, measured from simulated waveforms of the DR-010 (Proposed) I/Q ÷2 over the 45-point DR-003 PVT set at 25 / 50 MHz output (50 / 100 MHz VCO)**, graded against #332's DRAFT consumer window (90° ± 81° / ± 72°) and the DRAFT 45–55 % duty bound. Simulated, not measured silicon; ratifies nothing, DR-010 stays Proposed. |
-  | `vco-buffered` | Buffered half of the paired VCO tuning sweep. It keeps `sim/vco`'s original six `VCTRL` values (0.8, 0.9, 1.0, 1.2, 1.4, 1.6 V), 45-point PVT grid, transient and simulator defaults for point-for-point comparison with the [unbuffered baseline](vco/records/20260904-163130-f3ae976.md). The ring drives `design/clk-buf`, which drives the 1 pF `DR-008` load. The frequency difference at the ring-side divider tap measures the tuning shift caused by the buffer's input capacitance. **Manifest and testbench committed; the 45-point campaign has not been run** (same executor limitation as `clk-output`) | #232 |
+  | `vco-buffered` | Buffered half of the paired VCO tuning sweep. It keeps `sim/vco`'s original six `VCTRL` values (0.8, 0.9, 1.0, 1.2, 1.4, 1.6 V), 45-point PVT grid, transient and simulator defaults for point-for-point comparison with the [unbuffered baseline](vco/records/20260904-163130-f3ae976.md). The ring drives `design/clk-buf`, which drives the 1 pF `DR-008` load. The frequency difference at the ring-side divider tap measures the tuning shift caused by the buffer's input capacitance. **Manifest and testbench committed; the 45-point campaign has not been run.** It travels the same batch route as `clk-output` (`--executor batch`: one deck per PVT point, declaring six dumps, pinned by `sim/tests/test_measure_batch.py`) and opts into the `simlong` profile for the same reason — its 3600 s per-point budget plus klt's 120 s job overhead is over the default `sim` ceiling; no deck of it has run on the fleet yet. The campaign commands are under "Buffered-CLK campaigns on the batch route" | #232, #761 |
 
   | `loop-ac` | linearized open-loop AC characterization of the loop dynamics — unity-gain crossover frequency (row 6, loop bandwidth) and phase margin (row 7), from a real ngspice `ac` sweep of `design/loop-filter/loop_filter.sch`'s own sky130 R/C network, with the charge pump / VCO / divider applied as a swept scalar loop gain `A = Icp*Kvco/N`. Replaces `design/loop-filter/DESIGN.md`'s explicitly hand-calculated, single-design-point, no-stated-corner `f_c` and phase-margin figures with committed `sim/` evidence. It is the AC/linearized-model testbench `sim/harness/measure.py`'s own docstring defers these two rows to. **Run and recorded**: `sim/loop-ac/records/20260904-204534-3fcd920.md` (21/21 PASS under `c6d73a3`, 7 corners × 3 temperatures; supersedes `20260904-184005-51dae17`, the pre-#95 filter's record) — at the `lf-sizing-point-v2` loop gain the worst case is 53.9° phase margin (`ll`/125 °C) and 495.2 kHz `f_c` (`hh`/27 °C); every `lf-sizing-point-v2`, `measured-kvco-min` and `measured-kvco-max` row meets both DRAFT bounds (PM ≥ 45°, `f_c` < 800 kHz), and the three `cp-landed-icp` × `ll` rows miss row 7's DRAFT 45° at 42.2–42.4°, which the record calls a continuity artefact of a loop gain below the measured Kvco floor, not a design verdict. **Re-qualified under open_pdks `f6eeac7` (#297)**: `sim/loop-ac/records/20261201-113507-7477182.md` (21/21 PASS on the batch fleet, job `klt-sim-64d01d690218`, 21 decks in one job; supersedes `20260904-204534-3fcd920`, minted under `c6d73a3`). **Identical in every figure to the printed digit**: all 84 loop-dynamics rows (21 points × 4 loop-gain points: `f_c`, phase margin, gain margin), the 21 result rows, the worst-case table and the same three row-7 DRAFT misses. This is the clean re-pin of the family: the DUT and testbench are unchanged since the superseded record — the two frozen netlists differ only in the PDK install path (volare → ciel) and the checkout-path comments — so with ngspice 46 → 47 and local → fleet also inside the comparison, the sky130 passive R/C models at `f6eeac7` move this filter's poles by nothing visible at 0.1 kHz / 0.1°, at the five transistor corners and at the load-bearing `ll`/`hh` passive-skew corners alike; no row's reading changes | #52, #297 |
   | `divider` | does the standalone programmable integer-N feedback divider (`design/divider/divider_intN.sch`, retimed to a dual-modulus /2-/3 prescaler front-end by issue #114) divide a fixed ~1.10 GHz ideal CLK — at or above the VCO's own characterized top free-running frequency — by N=25 (`NSEL[5:0]`=`011000`, the same modulus `sim/pll-lock` straps) cleanly across the full PVT corner matrix, turning `design/divider/DESIGN.md`'s informal, uncommitted "Issue #114" diagnostic table into a committed `sim/` evidence record. **Run and recorded**: `sim/divider/records/20260910-234943-ec91425.md` (45/45 PASS). **Re-qualified under open_pdks `f6eeac7` (#297)**: `sim/divider/records/20261130-070617-4154748.md` (45/45 PASS on the batch fleet, job `klt-sim-64e1c28c1118`; supersedes `20260910-234943-ec91425`, minted under `c6d73a3`). Every one of the 225 verdict and metric cells (locked, time-to-lock, f_out, duty) is identical to the superseded record's | #129, #297 |
@@ -291,6 +291,110 @@ resume it, or delete it to run that record id from scratch.
 This preserves the append-only contract in both directions: a run produces
 **one complete record with every requested point, or no record at all** —
 never a record silently missing points, and never one counting a point twice.
+
+### Buffered-CLK campaigns on the batch route (DR-008)
+
+DR-008's five campaigns are transient `measure` manifests, and `--executor
+batch` carries each of them: a PVT point ships as one `decks[]` entry (its
+patched deck — the manifest-owned `tran` window plus its `wrdata` dumps), the
+declared outputs are `<corner_id>-pointNNN.raw` (one for `clk-output`, six for
+`vco-buffered`'s VCTRL sweep, one each for `pll-lock`, `pll-lock-1mhz` and
+`pll-lock-25mhz`), and the returned dumps are reduced by the unchanged
+`sim/harness/measure.py`. The pin campaign measures duty, edge times and
+output levels. All three closed-loop campaigns measure lock. Only `pll-lock`
+declares `measure.jitter` and can report row-9 RMS period jitter from enough
+post-lock cycles. Even a locked `pll-lock-1mhz` or `pll-lock-25mhz` point
+leaves that comparison open for #232 because both manifests omit the measurement.
+`sim/tests/test_measure_batch.py` pins the batch request shape for all five
+without a PDK. The nominal-point proof for #761 is in
+`sim/clk-output/records/20261206-232850-cf885c8.md`. The fleet ran the
+loaded-pin deck, returned its dump, and the reducer read duty 50.4 %, V_OH
+1.786 V, V_OL 348.5 µV and 10–90 % edges of 541.3 / 355.3 ps from it, inside
+the DRAFT rows 14 and 15 bounds.
+
+```sh
+# Loaded CLK pin and the buffered half of the paired VCO sweep: each grid is
+# one request, one job
+python3 sim/run_corners.py clk-output --executor batch --jobs 8
+python3 sim/run_corners.py vco-buffered --executor batch --jobs 8
+
+# The 3 us closed-loop runs at the nominal point, the 1 pF load on CLK
+python3 sim/run_corners.py pll-lock-25mhz --executor batch \
+  --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
+python3 sim/run_corners.py pll-lock-1mhz --executor batch \
+  --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
+
+# The full-window pll-lock point waits on the longer fleet profile in #629.
+# python3 sim/run_corners.py pll-lock --executor batch \
+#   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
+```
+
+- **Pass `--executor batch` explicitly.** A `measure` manifest is not
+  auto-routed on a `KLT_SIM_BACKEND=batch` host (issue #366): without the
+  flag these grids run `ngspice` on the submitting host. With it, a refused or
+  failed submit fails the run and writes no record — there is no local
+  fallback — and the harness passes `--wait-for-capacity 600` on every submit.
+  The schematic is netlisted once on the submitting host through `klt netlist`
+  (xschem 3.4.7 for the proof record); the decks run on the fleet against the
+  fleet image's models, and the record says so and carries the job id.
+- **What must fit the ceiling.** With a pool of `w` effective workers,
+  `ceil(n_decks / w) × longest_deck_time` bounds the time spent executing
+  decks. Budget job overhead as well when comparing with the whole-job ceiling.
+  `--jobs 8` requests eight workers. With the two workers reported by the
+  fleet (`environment.max_workers`), budget up to 23 longest-deck times for
+  45 decks. Separately, klt warns when its serial timeout bound
+  (`n_decks × timeout_s + 120 s`) exceeds the ceiling. The warning allows
+  submission, and the fleet enforces the ceiling on actual job wall time.
+
+  | Manifest | Full grid | Deck on the fleet | Profile | Single-deck bound |
+  |---|---|---|---|---|
+  | `clk-output` | 45 decks, 1 dump each | 4.4–4.5 s at tt/27 °C/1.80 V (both proof jobs) | `simlong`, 7200 s | 3720 s |
+  | `vco-buffered` | 45 decks, 6 dumps each | not yet run | `simlong`, 7200 s | 3720 s |
+  | `pll-lock-1mhz`, `pll-lock-25mhz` | 45 decks, 1 dump each | 31 s / 40 s at the nominal point; 28–582 s across the 25 MHz grid | `sim`, 3600 s | 1920 s |
+  | `pll-lock` | 45 decks, 1 dump each | about 1.9 h per 100 us point, more from a cold start | none fits | 172,920 s |
+
+  At the measured deck, 45 `clk-output` decks are about 200 s of engine time.
+  The 25 MHz 3 us grid took 2678 s of wall time for 45 decks on two workers,
+  leaving 922 s of headroom on `sim`.
+- **Profile.** `clk-output` and `vco-buffered` opt into `simlong` through
+  their manifests' `batch_image_profile`: each carries a 3600 s per-point
+  budget, and that budget plus klt's 120 s job overhead is over the default
+  `sim` ceiling. The superseded proof record `20261206-231056-4012529` was
+  submitted that way and carries klt's warning in its stored `stderr.log`.
+  The three lock manifests stay on the default `sim` profile.
+- **The full-window `pll-lock` point does not fit: #629.** A 100 us point is
+  one unsplit transient of about 1.9 h in one engine even at the measured
+  warm-start cost, and the cold start costs more: the six 50 us cold-start
+  decks of job `klt-sim-5849d2befba1` did not finish inside the longest
+  ceiling the fleet has (7200 s; `sim/harness/README.md` → "Whole-job
+  ceiling"). No profile this repo can name covers the point, so
+  `pll-lock --executor batch` would be launched, billed and lost with every
+  unit `batch_job_timeout`. It waits on the longer profile (about 4 h) in
+  #629. The ceiling test in `sim/tests/test_measure_batch.py` checks that
+  `pll-lock` leaves `batch_image_profile` unset and that its declared
+  single-deck bound of 172,920 s exceeds every listed ceiling. Adding a
+  14,400 s profile alone still passes both checks. When #629 opts the manifest
+  in, its `assertIsNone` check must change to assert the selected profile.
+  The two 3 us runs can use the existing `sim` profile.
+- **Records.** Each command above mints an append-only record. A nominal-only
+  run is a declared subset (its `--subset-reason` is part of the record) and
+  is its own matrix: never give it `--supersedes` naming a full-grid record,
+  because `--supersedes` marks the named record superseded in the rollup.
+  The re-run guard refuses a repeat of an already-recorded claim, matrix,
+  netlist and analysis until `--supersedes` names that record — the
+  nominal-point 3 us runs already have records on the buffered top from issue
+  #303 (`sim/pll-lock-1mhz/records/20261104-193837-d1e79d4.md`,
+  `sim/pll-lock-25mhz/records/20261104-194108-d1e79d4.md`), both **no
+  oscillation** within the 3 us window that DR-005's cold start outlasts.
+  Those buffered records each name and supersede a pre-buffer record in the
+  same campaign at tt / 27 °C / 1.80 V. For the paired reads, use
+  `20260904-152129-f00ce3e` at 1 MHz and `20260904-152213-f00ce3e` at 25 MHz.
+  Each pair used different PDK pins. For the VCO comparison, read the new
+  `vco-buffered` grid alongside the separate unbuffered campaign's baseline,
+  `sim/vco/records/20260904-163130-f3ae976.md`. Cite it as the comparison
+  record in the buffered run.
+  Regenerate `measurements/report.md` when a record lands
+  (`measurements/README.md`).
 
 ## Monte Carlo evidence
 
