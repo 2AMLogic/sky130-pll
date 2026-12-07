@@ -732,7 +732,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         """Turn each reported unit into the outcome the judge reads, copying its
         returned dumps into the unit's own work dir for the reducer."""
         by_id = {u.get("id"): u for u in report["units"]}
-        out_root = Path(report.get("outdir") or (bdir / "out"))
+        out_root = _report_outdir(report, bdir)
         for unit in units:
             entry = by_id.get(unit.corner_id)
             if entry is None:
@@ -769,7 +769,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         point's reason). The unit's `.spice` is the whole point's deck the
         shards were cut from."""
         by_id = {u.get("id"): u for u in report["units"]}
-        out_root = Path(report.get("outdir") or (bdir / "out"))
+        out_root = _report_outdir(report, bdir)
         prefix = f"{unit.corner_id}-"
         logs, missing_all, returncodes, shard_outcomes = [], set(), [], []
         timed_out = False
@@ -973,6 +973,21 @@ def _read_stream(udir: Path, rel) -> str:
         return cand.read_bytes().decode("utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def _report_outdir(report: dict, bdir: Path) -> Path:
+    """The directory `klt sim` collected the job into: the ``-o`` this harness
+    passed. A ``schema_version`` 3 list report echoed it back as an absolute
+    string (still honoured). Since klayout-tools#9226 (``schema_version`` 4)
+    ``outdir`` is a ``{path, scope}`` object that never carries the absolute
+    path -- the report is committed as evidence -- and a caller that controls
+    the run resolves it from the ``--outdir`` it passed, which is
+    ``<bdir>/out`` whatever the scope says.
+    """
+    outdir = report.get("outdir")
+    if isinstance(outdir, dict):
+        return bdir / "out"
+    return Path(outdir or (bdir / "out"))
 
 
 def _looks_like_decks_unsupported(text: str) -> bool:

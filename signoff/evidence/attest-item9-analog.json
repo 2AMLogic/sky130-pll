@@ -262,14 +262,14 @@
         "role": "testbench",
         "path": "sim/pll/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:0265f2632d5a187cb3aa34ef1d426685b739621597aa150f1e357cb7b4b7bfbc"
+        "content_hash": "sha256:0edd80c874aa6d3c30e5b872a06f227363c95181ddd69c18c516c8dd2193c752"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/pll/testbench/tb_pll.sch",
         "passed": true,
-        "content_hash": "sha256:30ef0d041c8810a1d583337ed71648640ee59945cb32c27c42f95520925f2ca9"
+        "content_hash": "sha256:ab7ae9e16fa654bc12c3b62506b006feabf05ec7975d83ea721ddac58d1e121f"
       },
       {
         "check": "present",
@@ -708,11 +708,6 @@
         "scope": "repo"
       },
       "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68"
-    },
-    "tool_pin_bump": {
-      "tool": "klt",
-      "from": "0.8.0",
-      "to": "0.10.0"
     }
   }
 }

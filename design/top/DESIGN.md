@@ -851,15 +851,42 @@ ten FAILs all PASS, one predecessor PASS now FAILs, and one of the 18 new
 tolerance, so there is no ratified bound to miss, and nothing in it is
 attributed to `open_pdks`.
 
-The overflow failure mode is consistent with the open
-`Icp`/loop-filter/`Kvco` coordination gap described below (the `sim/pll-lock`
-cold-start lock campaign) rather than with a new testbench or harness defect:
-this testbench's 200 ns window captures the loop in its initial, uncontrolled
-transient, which is exactly where an under-damped or badly-conditioned loop
-would produce large swings and slow convergence. Reconciling that
-coordination gap is out of scope for issue #52 (measurement/campaign work
-only, no block redesign) — see the `sim/pll-lock` section below for the
-tracking context.
+That record is superseded in turn, not edited (#782): the standing record
+is `sim/pll/records/20261207-185536-2577c2e.md`, the same manifest with
+`DR-005`'s four `.ic` discharged-cold-start cards added to `tb_pll.sch`'s
+own `MODELS` block beside its `.tran` card, run on the batch fleet (job
+`klt-sim-72c647392d7d`). It is **PASS, 45/45 points**, with zero `Error:`
+lines — the campaign's first grid with no solver-abort row. It stays a
+plumbing verdict about the harness, not about the loop: `CLK` is flat
+for the whole 200 ns window at every point, now from the physical
+discharged start (near 0 V) rather than a solver-chosen operating point
+(the VDD rail at the two probed corners). Measured cost of the cards:
+each deck takes 76–160 s on the fleet against ≤ 38.6 s before, inside the
+300 s budget, and dynamic gmin stepping still occurs at 28 of the 45
+points (a `Note:`, not an `Error:`); neither is explained here.
+
+The overflow failure mode was read as consistent with the open
+`Icp`/loop-filter/`Kvco` coordination gap described below (the
+`sim/pll-lock` cold-start lock campaign) rather than with a new testbench
+or harness defect: this testbench's 200 ns window captures the loop in
+its initial, uncontrolled transient, which is exactly where an
+under-damped or badly-conditioned loop would produce large swings and
+slow convergence. **That reading is refuted for the two overflow points
+of the superseded record (#782)**: a paired single-corner A/B on their
+exact stored decks reproduced both `Error:` lines and values
+byte-identically without initial-condition cards and removed them with
+`DR-005`'s four, and under line-buffered stdout the line precedes all
+transient output — it is the t=0 operating-point solve diverging in a
+Newton iteration through R3's behavioural body (the same artefact #633
+measured for `sim/pll-lock-25mhz`), not a `VCTRL` bias extreme the
+circuit reaches during the transient. The predecessor's four overflow
+points (`c6d73a3`, R1 and R3) were not re-probed and are not re-attributed
+here. The coordination gap itself is a separate, still-open matter with
+its own evidence in the `sim/pll-lock` section below; this 200 ns window
+was never evidence for it. Reconciling that gap remains out of scope for
+the testbench issues (#52, #782: measurement/campaign work only, no block
+redesign) — see the `sim/pll-lock` section below for the tracking
+context.
 
 ## `sim/pll-lock` (issue #52): the closed loop does not lock within a few
 microseconds of cold start, at the corners run so far
