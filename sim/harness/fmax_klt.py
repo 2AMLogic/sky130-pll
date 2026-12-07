@@ -585,6 +585,7 @@ class KltBatchBackend:
     """Runs [(cell, grid_index, freq)] request lists through `klt sim`."""
 
     name = BATCH_EXECUTOR
+    _artifact = staticmethod(artifact_path)  # also used by the lock-timing harness
 
     def __init__(self, *, spec, manifest, work_dir: Path, cache_dir: Path | None = None,
                  klt: str | None = None, runner=None, log=print, max_jobs: int = 2,
@@ -909,8 +910,8 @@ class KltBatchBackend:
             log_name, log_sha = "", None
             if corner is not None:
                 arts = corner.get("artifacts") or {}
-                wave = artifact_path(arts.get("waveform"), gdir)
-                lg = artifact_path(arts.get("log"), gdir)
+                wave = self._artifact(arts.get("waveform"), gdir)
+                lg = self._artifact(arts.get("log"), gdir)
                 if lg and lg.is_file():
                     log_name = f"{gdir.name}_{corner_dir_key(cell.point.corner, cell.point.temp_c)}.log"
                     shutil.copy2(lg, self.work_dir / log_name)
