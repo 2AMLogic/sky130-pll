@@ -147,19 +147,97 @@
         "exit_status": 0,
         "passed": true
       }
-    ]
+    ],
+    "description": "Item 1, analog partition: schematic sources and derived netlist snapshots. design/top integrates the divider (it instantiates sky130_fd_sc_hd cells) and is listed here, under the integration level; the divider's own sources are inventoried under item1-digital. design/lock-detector has no .sch of its own at block level (Python reference plus timing/ schematics); not inventoried until the klt inventory schema is known."
   },
   "provenance": {
-    "klt_version": "0.8.0",
-    "klayout_version": null,
+    "klt_version": "0.10.0",
+    "klt_git_commit": "9152898a2cde84ba0ec2d95b1053ba3274053108",
+    "klt_reinstall_spec": "klayout-tools==0.10.0",
+    "klayout_version": "0.30.14",
     "pdk": null,
     "deck": null,
     "input": {
-      "path": {
-        "path": "signoff/inventory/item1-analog.json",
-        "scope": "repo"
-      },
-      "content_hash": "sha256:e68515a9bff37cf0c063314a85134f9c023c3d499cc77e53e9f53d7fba98893a"
+      "paths": [
+        {
+          "path": {
+            "path": "design/clk-buf/clk_buf.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:71301ba2d57db271a12e09e65721155001257d08f1bf0b72bad53da1e0fa86ad"
+        },
+        {
+          "path": {
+            "path": "design/clk-buf/netlist/clk_buf.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:16f266152370f6253d486c70db9ad7bc7711fecf2afad63a8294e167e0533f5a"
+        },
+        {
+          "path": {
+            "path": "design/loop-filter/loop_filter.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:68d1fb112a8eda67d3f56968c56b163638dcd7bf54e6710060cb0dae6c21d8a6"
+        },
+        {
+          "path": {
+            "path": "design/loop-filter/netlist/loop_filter.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:642f25a9d5316e040e7e224cb87969ff2b110a7b5baacd52d47521a5298cd5b8"
+        },
+        {
+          "path": {
+            "path": "design/pfd-cp/netlist/pfd_cp.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:51446ffdf49ca061b96d64e994b7cc334f8e153ecd85faf6cb2b4f9e4d5d84d7"
+        },
+        {
+          "path": {
+            "path": "design/pfd-cp/pfd_cp.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:d07e253af795f47665c9f46e3fca2e45b51da74d1bcb44d330e4e3cf340d53e6"
+        },
+        {
+          "path": {
+            "path": "design/top/netlist/top.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:4885e951d6be249431152b47568369b20e6ea64cddcbc7cc3e7e437b15a3c042"
+        },
+        {
+          "path": {
+            "path": "design/top/top.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:bd64a7688cc4d4879b551c7c78d2616e87e566cd5ba3f110c5ddb5f5349f41f3"
+        },
+        {
+          "path": {
+            "path": "design/vco/netlist/vco_ring5.spice",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:5cbf1d5ef5a0c511573de1eeaf2767f1dc8ab570fc8339bf943626c98ed18a2a"
+        },
+        {
+          "path": {
+            "path": "design/vco/vco_ring5.sch",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:49f0291c760b202a66ba64a1e2ad6de9c10a83e9f7189c64bdb2e2a6dafaab18"
+        },
+        {
+          "path": {
+            "path": "signoff/inventory/item1-analog.json",
+            "scope": "repo"
+          },
+          "content_hash": "sha256:e68515a9bff37cf0c063314a85134f9c023c3d499cc77e53e9f53d7fba98893a"
+        }
+      ],
+      "content_hash": "sha256:c8adf4da386049ca384df8c8781f72e8234c3dc95883c290f61018f3fd3ccd07"
     }
   }
 }
