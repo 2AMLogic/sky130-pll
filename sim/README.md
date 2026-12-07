@@ -300,10 +300,14 @@ patched deck — the manifest-owned `tran` window plus its `wrdata` dumps), the
 declared outputs are `<corner_id>-pointNNN.raw` (one for `clk-output`, six for
 `vco-buffered`'s VCTRL sweep, one each for `pll-lock`, `pll-lock-1mhz` and
 `pll-lock-25mhz`), and the returned dumps are reduced by the unchanged
-`sim/harness/measure.py` — `duty_cycle`, `transition` and `levels` for the
-pin, `lock` and `jitter` for the closed loop. `sim/tests/test_measure_batch.py`
-pins that shape for all five without a PDK. Proven live on one point (issue
-#761): `sim/clk-output/records/20261206-232850-cf885c8.md` — the fleet ran the
+`sim/harness/measure.py`. The pin campaign measures duty, edge times and
+output levels. All three closed-loop campaigns measure lock. Only `pll-lock`
+declares `measure.jitter` and can report row-9 RMS period jitter from enough
+post-lock cycles. Even a locked `pll-lock-1mhz` or `pll-lock-25mhz` point
+leaves that comparison open for #232 because both manifests omit the measurement.
+`sim/tests/test_measure_batch.py` pins the batch request shape for all five
+without a PDK. The nominal-point proof for #761 is in
+`sim/clk-output/records/20261206-232850-cf885c8.md`. The fleet ran the
 loaded-pin deck, returned its dump, and the reducer read duty 50.4 %, V_OH
 1.786 V, V_OL 348.5 µV and 10–90 % edges of 541.3 / 355.3 ps from it, inside
 the DRAFT rows 14 and 15 bounds.
@@ -320,9 +324,9 @@ python3 sim/run_corners.py pll-lock-25mhz --executor batch \
 python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 
-# Not yet: the full-window pll-lock point waits on #629 (below)
-python3 sim/run_corners.py pll-lock --executor batch \
-  --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
+# The full-window pll-lock point waits on the longer fleet profile in #629.
+# python3 sim/run_corners.py pll-lock --executor batch \
+#   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 ```
 
 - **Pass `--executor batch` explicitly.** A `measure` manifest is not
@@ -333,13 +337,16 @@ python3 sim/run_corners.py pll-lock --executor batch \
   The schematic is netlisted once on the submitting host through `klt netlist`
   (xschem 3.4.7 for the proof record); the decks run on the fleet against the
   fleet image's models, and the record says so and carries the job id.
-- **What must fit the ceiling.** A deck-list job is one job: its wall time is
-  `ceil(n_decks / --jobs) × (longest deck)`, and that product — not the
-  per-deck `timeout_s` — has to fit the profile's ceiling. klt's own stated
-  bound (`timeout_s × decks + 120 s`) only warns for a deck-list request.
-  Measured so far:
+- **What must fit the ceiling.** With a pool of `w` effective workers,
+  `ceil(n_decks / w) × longest_deck_time` bounds the time spent executing
+  decks. Budget job overhead as well when comparing with the whole-job ceiling.
+  `--jobs 8` requests eight workers. With the two workers reported by the
+  fleet (`environment.max_workers`), budget up to 23 longest-deck times for
+  45 decks. Separately, klt warns when its serial timeout bound
+  (`n_decks × timeout_s + 120 s`) exceeds the ceiling. The warning allows
+  submission, and the fleet enforces the ceiling on actual job wall time.
 
-  | Manifest | Request | Deck on the fleet | Profile | Single-deck bound |
+  | Manifest | Full grid | Deck on the fleet | Profile | Single-deck bound |
   |---|---|---|---|---|
   | `clk-output` | 45 decks, 1 dump each | 4.4–4.5 s at tt/27 °C/1.80 V (both proof jobs) | `simlong`, 7200 s | 3720 s |
   | `vco-buffered` | 45 decks, 6 dumps each | not yet run | `simlong`, 7200 s | 3720 s |
@@ -347,10 +354,8 @@ python3 sim/run_corners.py pll-lock --executor batch \
   | `pll-lock` | 45 decks, 1 dump each | about 1.9 h per 100 us point, more from a cold start | none fits | 172,920 s |
 
   At the measured deck, 45 `clk-output` decks are about 200 s of engine time.
-  The 45 decks of the 25 MHz 3 us grid ran in 2678 s of wall time at the pool
-  of 2 the fleet's runner has given every request so far — under `sim`'s
-  3600 s with about a quarter to spare — so a grid of 3 us closed-loop decks
-  is the one here that is close to its ceiling.
+  The 25 MHz 3 us grid took 2678 s of wall time for 45 decks on two workers,
+  leaving 922 s of headroom on `sim`.
 - **Profile.** `clk-output` and `vco-buffered` opt into `simlong` through
   their manifests' `batch_image_profile`: each carries a 3600 s per-point
   budget, and that budget plus klt's 120 s job overhead is over the default
@@ -364,10 +369,13 @@ python3 sim/run_corners.py pll-lock --executor batch \
   ceiling the fleet has (7200 s; `sim/harness/README.md` → "Whole-job
   ceiling"). No profile this repo can name covers the point, so
   `pll-lock --executor batch` would be launched, billed and lost with every
-  unit `batch_job_timeout`. It waits on the longer profile (about 4 h) ruled
-  for in #629, and `sim/tests/test_measure_batch.py` pins that it is the one
-  DR-008 request that fits no profile — landing that profile turns that pin
-  red until the manifest opts in. The two 3 us runs carry no such dependency.
+  unit `batch_job_timeout`. It waits on the longer profile (about 4 h) in
+  #629. The ceiling test in `sim/tests/test_measure_batch.py` checks that
+  `pll-lock` leaves `batch_image_profile` unset and that its declared
+  single-deck bound of 172,920 s exceeds every listed ceiling. Adding a
+  14,400 s profile alone still passes both checks. When #629 opts the manifest
+  in, its `assertIsNone` check must change to assert the selected profile.
+  The two 3 us runs can use the existing `sim` profile.
 - **Records.** Each command above mints an append-only record. A nominal-only
   run is a declared subset (its `--subset-reason` is part of the record) and
   is its own matrix: never give it `--supersedes` naming a full-grid record,
@@ -378,10 +386,13 @@ python3 sim/run_corners.py pll-lock --executor batch \
   #303 (`sim/pll-lock-1mhz/records/20261104-193837-d1e79d4.md`,
   `sim/pll-lock-25mhz/records/20261104-194108-d1e79d4.md`), both **no
   oscillation** within the 3 us window that DR-005's cold start outlasts.
-  DR-008's baselines are records of other matrices or other campaigns —
-  `vco-buffered`'s manifest `claim` names its unbuffered baseline,
-  `sim/vco/records/20260904-163130-f3ae976.md` — so a loaded run is compared
-  against them by being read beside them, never by superseding them.
+  Those buffered records each name and supersede a pre-buffer record in the
+  same campaign at tt / 27 °C / 1.80 V. For the paired reads, use
+  `20260904-152129-f00ce3e` at 1 MHz and `20260904-152213-f00ce3e` at 25 MHz.
+  Each pair used different PDK pins. For the VCO comparison, read the new
+  `vco-buffered` grid alongside the separate unbuffered campaign's baseline,
+  `sim/vco/records/20260904-163130-f3ae976.md`. Cite it as the comparison
+  record in the buffered run.
   Regenerate `measurements/report.md` when a record lands
   (`measurements/README.md`).
 
