@@ -472,6 +472,73 @@ class CampaignViaFakeKlt(unittest.TestCase):
             self.assertEqual(len(fake.calls), 1)
             self.assertEqual([job for job, _ in fake.attaches], [bad.extra["batch_job_id"]])
 
+    def test_each_corner_waveform_is_decoded_once_per_reduction_pass(self):
+        cells = make_cells(corners=("ss", "tt"))
+        freqs = (0.5e9, 1e9, 1.5e9, 2e9)  # one packed group: four DUTs per waveform
+        requests = [(cell, k, f) for cell in cells for k, f in enumerate(freqs)]
+        reads: list[Path] = []
+        grading_reads: list[Path] = []
+        decode = K.read_klt_waveform
+
+        def counting_decode(path):
+            reads.append(Path(path))
+            return decode(path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = backend_for(tmp, FakeKlt(mode="short_row"))
+            backend.preflight = lambda: None
+            grade_corner = backend._grade_corner
+
+            def record_grading_reads(*args):
+                start = len(reads)
+                graded = grade_corner(*args)
+                grading_reads.extend(reads[start:])
+                return graded
+
+            with (mock.patch.object(K, "read_klt_waveform", counting_decode),
+                  mock.patch.object(backend, "_grade_corner", record_grading_reads)):
+                results = backend.run(requests, netlists={25: NETLIST}, stage_no=1,
+                                      probe_id=C.probe_id)
+                gdir = Path(tmp) / "klt" / backend.jobs[0]["dir"]
+                waves = sorted(gdir.glob("out/*/waveform.raw.json"))
+                self.assertEqual(len(waves), 2)
+                self.assertCountEqual(grading_reads, waves)
+                # Collection validation also reads each waveform before grading.
+                self.assertCountEqual(reads, waves * 2)
+                # The same probes, each graded on a decode of its own: the
+                # rows a per-probe reader would record.
+                reads.clear()
+                report = json.loads((gdir / "report.json").read_text())
+                expected = []
+                for cell in cells:
+                    corner = K.find_corner(report, cell.point.corner, 27.0)
+                    wave_file = gdir / "out" / f"{cell.point.corner}_novdd_27C" / "waveform.raw.json"
+                    for k, f in enumerate(freqs):
+                        expected.append(K.judge_corner_probe(
+                            corner, K.CornerWaveform(wave_file), k,
+                            F.stimulus_for(SPEC, 25, f, 1.8), SPEC))
+                self.assertEqual(sorted(reads), sorted(waves * len(freqs)))
+            self.assertEqual(
+                [(r.probe_id, r.verdict) for r in results],
+                [(C.probe_id(cell, f), v) for (cell, _, f), v in zip(requests, expected)],
+            )
+            ss = results[:len(freqs)]
+            self.assertEqual([r.cell.point.corner for r in ss], ["ss"] * len(freqs))
+            short_row = f"ss_novdd_27C/waveform.raw.json: row 1: expected {len(freqs) + 1} columns, got 2"
+            for r in ss:
+                self.assertEqual(r.verdict.status, F.INCONCLUSIVE)
+                self.assertTrue(r.verdict.reason.endswith(short_row), r.verdict.reason)
+            self.assertEqual([r.verdict.status for r in results[len(freqs):]],
+                             [F.PASS, F.PASS, F.FAIL, F.FAIL])
+            self.assertEqual([r.extra["dut_index"] for r in results], list(range(len(freqs))) * 2)
+            for r in results:
+                self.assertEqual(r.extra["batch_group"], gdir.name)
+                self.assertEqual(r.netlist_sha256, R.sha256_file(gdir / K.NET_NAME))
+                self.assertEqual(r.log_file, f"{gdir.name}_{r.cell.point.corner}_27C.log")
+                self.assertTrue((Path(tmp) / r.log_file).is_file())
+                cdir = gdir / "out" / f"{r.cell.point.corner}_novdd_27C"
+                self.assertEqual(r.log_sha256, R.sha256_file(cdir / "ngspice.log"))
+
     def test_finds_the_modeled_boundary_as_an_adjacent_bracket(self):
         cells = make_cells(ns=(4, 25), corners=("tt", "ss"))
         cap = {"tt": 1337e6, "ss": 1110e6}
