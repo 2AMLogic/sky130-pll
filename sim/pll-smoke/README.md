@@ -19,13 +19,16 @@ performance claim**: a 200 ns window is two reference periods and far short of
 a lock transient.
 
 - `testbench/tb.json` -- the `../pll/` contract cut to **one deck**: the
-  nominal point (tt, 27 degC, 1.80 V) of the 27-point grid. No `measure`,
+  nominal point (tt, 27 degC, 1.80 V) of the full PLL grid. No `measure`,
   `ac` or `cp` block; the harness's plumbing default applies (300 s per
   point).
-- The schematic is `../pll/testbench/tb_pll.sch`, shared, not copied. It
-  carries its own analysis card, `.tran 50p 200n`, plus the
-  `.print tran v(CLK)` that makes a bare `.tran` run in batch mode.
-- `records/20261201-022811-5fe81cc.md` -- the smoke, **PASS** (see "Status").
+- Both campaigns use `../pll/testbench/tb_pll.sch` directly. Its four DR-005
+  `.ic` cards discharge the VCO ring and loop-filter storage nodes for the
+  operating-point solve. The schematic also supplies `.tran 50p 200n` and
+  `.print tran v(CLK)`.
+- The **PASS** in [the December 1 smoke record](records/20261201-022811-5fe81cc.md)
+  covers the earlier deck, which started from the unconstrained DC operating
+  point. The shared schematic gained its cold-start cards in #782.
 
 ## What the route does with a bare deck
 
