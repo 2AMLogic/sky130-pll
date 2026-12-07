@@ -501,6 +501,9 @@ it was understood (measured 2026-11-14 on klt 0.9.2.dev1022).
   the earlier generation's evidence in place. Directories from before the
   fingerprint lack it and are always cold misses.
   A record is written only by the invocation in which every cell completes.
+  A group that has a submit receipt but no usable report -- its client died
+  while polling -- is re-collected from the fleet rather than submitted
+  again (see the handoff below).
 - **The saved node set must stay narrow.** `build_body` emits
   `.save v(fbclk_0) ... v(fbclk_k)`, which is exactly what the reducer reads
   and what the `.meas` cards name. klt's default `options.save_mode: "all"`
@@ -548,22 +551,96 @@ recorded needs `--subset-reason`. The per-cell bounds roll up into
 make signoff item 8 met (power and area have no evidence) and does not ratify
 spec row 4.
 
-**Land the grid one modulus at a time.** The `--klt-cache` reuse above is
-plain local-filesystem reuse of collected reports: a completed job cannot be
-re-collected from the batch backend by its job id on a different machine, and
-without `--klt-cache` the cache defaults inside the deleted scratch
-`TemporaryDirectory`, so nothing accumulates at all. Accumulating the whole
-225-cell grid across sessions therefore requires every session to land on the
-same dispatch host, which the fleet does not guarantee — three whole-grid
-attempts (2026-10-09, 2026-10-10, 2026-11-14) each burned fleet time and minted
-nothing before this was understood. One modulus (`--moduli N`) is the full
-45-point DR-003 matrix and 9 stage-1 jobs — small enough to finish cold on any
-host — and one record per modulus covers the same declared cells (measured
-2026-11-14, modulus 4: 737 probes, 34 batch jobs, ~2 h wall, `--klt-jobs 2`).
-Run one modulus per session, always with `--klt-cache <dir>` and a
-`--subset-reason` naming the slice, and commit its record before starting the
-next; the aggregate rollup composes multiple current Fmax records, so
-per-modulus records need no parser change.
+**Land the grid one modulus at a time.** Without `--klt-cache` the cache
+defaults inside the deleted scratch `TemporaryDirectory`, so nothing
+accumulates at all, and until issue #765 the `--klt-cache` reuse above was
+plain local-filesystem reuse of collected reports: a finished job could not be
+re-collected on a different machine, so accumulating a grid across sessions
+required every session to land on the same dispatch host, which the fleet does
+not guarantee — three whole-grid attempts (2026-10-09, 2026-10-10, 2026-11-14)
+each burned fleet time and minted nothing before this was understood. The
+handoff below removes that constraint; it does not make a grid small. One
+modulus (`--moduli N`) is the full 45-point DR-003 matrix and 9 stage-1 jobs —
+small enough to finish cold on any host — and one record per modulus covers the
+same declared cells (measured 2026-11-14, modulus 4: 737 probes, 34 batch
+jobs, ~2 h wall, `--klt-jobs 2`). Run one modulus per session with
+`--klt-cache <dir>` and a `--subset-reason` naming the slice, hand the cache on
+when a session ends early, and commit its record before starting the next; the
+aggregate rollup composes multiple current Fmax records, so per-modulus records
+need no parser change.
+
+**Handing the cache to another host (`--klt-handoff`, issue #765).** A group
+directory is more than its collected report. `klt sim` writes a submit receipt,
+`<group>/out/batch-receipt.json`, the moment a job launches and before it
+polls, bound to the request and the deck it submitted (`request_sha256`,
+`netlist_sha256`). When `--klt-cache` finds a directory with no usable report
+but a receipt for exactly its own `request.json` and `body.spice` -- the saved
+inputs byte-identical to the ones the run rebuilds, and the receipt's digests
+matching them -- it re-collects that job with `klt sim --attach <job_id>`
+instead of submitting it again. `--attach` uploads and launches nothing: it
+waits for the job the fleet already holds (still running, or finished with its
+outputs retained) and collects its report, waveform and log through the
+unchanged reducer, under the original submission's job id. This applies on the
+host that submitted (a client killed while polling leaves the receipt behind)
+and on any host that receives the directory:
+
+```bash
+# on the host whose session is ending, after the campaign command has
+# returned or aborted (no PDK, netlist or fleet access needed)
+python3 sim/run_fmax.py divider-fmax --klt-cache ~/fmax-cache-244 \
+    --klt-handoff ~/fmax-244-handoff.tar.gz
+# move the archive to the next host by whatever transfer the operator
+# permits, extract it under that host's cache root, and rerun the same
+# campaign with the same --klt-cache, --chunk-size and grid flags (the
+# rebuilt request and deck must be byte-identical to the saved ones)
+mkdir -p ~/fmax-cache-244 && tar -xzf fmax-244-handoff.tar.gz -C ~/fmax-cache-244
+python3 sim/run_fmax.py divider-fmax --executor batch --klt-jobs 2 \
+    --klt-cache ~/fmax-cache-244 ...
+```
+
+- **What travels.** Per receipt-bearing group directory, keeping its path
+  relative to the cache root: `request.json`, `body.spice` and
+  `out/batch-receipt.json` -- nothing else. Reports and simulator outputs
+  (`out/<corner>/...`) are left out: they are re-collected, and a report
+  copied without its waveforms would only judge every probe INCONCLUSIVE.
+  The command lists each carried group with its job id, a manifest to name in
+  an issue note. A group the fleet refused to launch has no receipt and is
+  not carried (the next run simply submits it); a group whose report was
+  already collected is carried, since its finished job is cheaper to
+  re-collect than to run again.
+- **When a receipt is not trusted.** The saved inputs must be byte-identical
+  to what the run rebuilds, and the receipt's `request_sha256` and
+  `netlist_sha256` must match them. An edited request or deck, a receipt for
+  another job's inputs, an unreadable receipt or a directory that only looks
+  like a group all take the ordinary submission path, which overwrites the
+  saved inputs (`submit receipt not trusted (...); submitting`).
+- **What the client must support.** After an attach attempt only a job the
+  client confirms missing falls through to a fresh submission, and
+  `klt sim --attach` answers `error.code: batch_unknown_job` for an absent
+  job contract only since **klt 0.10.0**; older clients answered a credentials
+  or throttling failure with the same code. The harness reads `klt --version`
+  and resubmits on that code only for 0.10.0 or later; on an older client it
+  is reported like any other attach failure. Everything else an attach can
+  report -- the job still `interrupted` (the fleet may still re-launch it), a
+  poll timeout (it may still be running), a malformed reply, an access or
+  transport error, a receipt whose include closure cannot be verified on this
+  host -- aborts the campaign with the diagnostic and leaves the receipt in
+  place: re-running attaches to the same job again, and nothing is submitted
+  twice or reduced to an electrical FAIL. To force a fresh submission for one
+  group, delete its `out/batch-receipt.json`.
+- **A session killed outright** still leaves every launched group's receipt on
+  disk (the client, not the harness, writes it), so `--klt-handoff` can be run
+  on that cache at any later time from any shell; only a group whose `klt
+  sim` never got past launch is absent from the archive.
+
+The client contract above was checked against the installed klt
+(0.10.1.dev779) with a read-only `--attach` to an absent job id (2026-12-07):
+the receipt digest the harness computes is the one the client verifies, and
+the missing-job answer is the stderr envelope named here. The handoff and
+each attach failure are covered PDK-free by the fake-runner tests
+(`python3 -m unittest discover -s sim/tests -p 'test_fmax*.py'`). A real
+cross-host collection has not been run yet; the N=63 and N=64 records of
+issue #244 are its first use.
 
 **Re-running a modulus that already has a committed record: pass
 `--supersedes <record-id>`.** A resume of the 2026-11-14 modulus-4 cache on the
