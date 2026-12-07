@@ -200,6 +200,23 @@ def planned_stage1(cells, spec) -> int:
     return len(cells) * len(fmax_mod.stage1_indices(fmax_mod.grid(spec.search), spec))
 
 
+def write_klt_handoff(cache: str, dest: str) -> int:
+    """`--klt-handoff`: pack the cache's receipt-bearing groups for another
+    host (issue #765) and list them with their job ids, so the same list can
+    be named in an issue note."""
+    try:
+        groups = fmax_klt.write_handoff(Path(cache), Path(dest))
+    except OSError as e:
+        print(f"run_fmax.py: cannot write the handoff {dest}: {e}", file=sys.stderr)
+        return 1
+    print(f"fmax: handoff: {len(groups)} group(s) with a submit receipt -> {dest}")
+    for name, job_id in groups:
+        print(f"fmax: handoff: {name} {job_id}")
+    if not groups:
+        print("fmax: handoff: nothing to carry; no group under the cache has a submit receipt")
+    return 0
+
+
 def build_cells(spec, manifest, pdk, args):
     moduli = _csv(args.moduli, int)
     chosen = [m for m in spec.moduli if moduli is None or m.n in moduli]
@@ -217,6 +234,11 @@ def cmd(args) -> int:
     manifest_path = _find_manifest(args.experiment)
     manifest = json.loads(manifest_path.read_text())
     slug = manifest_path.parent.parent.name
+    if args.klt_handoff:
+        if not args.klt_cache:
+            print("run_fmax.py: --klt-handoff needs --klt-cache", file=sys.stderr)
+            return 1
+        return write_klt_handoff(args.klt_cache, args.klt_handoff)
     try:
         spec = fmax_mod.FmaxSpec.from_manifest(manifest)
         report_mod.spec_rows_from_manifest(manifest)
@@ -352,6 +374,7 @@ def cmd(args) -> int:
                 spec=spec, manifest=manifest, work_dir=work_dir,
                 cache_dir=Path(args.klt_cache) if args.klt_cache else None, log=print,
                 max_jobs=args.klt_jobs, chunk_size=args.chunk_size,
+                repo_root=REPO_ROOT,
             )
             try:
                 backend.preflight()
@@ -453,6 +476,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="concurrent `klt sim` submissions for the batch executor (default 2)")
     p.add_argument("--klt-cache", help="directory for per-job requests/reports of the batch "
                    "executor; re-running with the same directory reuses collected reports")
+    p.add_argument("--klt-handoff", metavar="TAR.GZ",
+                   help="with --klt-cache: archive the cache's receipt-bearing groups (each "
+                        "group's request, netlist and klt submit receipt; no reports) for "
+                        "another host's --klt-cache, and exit -- no PDK, netlist or fleet")
     p.add_argument("--chunk-size", type=int, default=4,
                    help="DUT copies per batch job group (default 4). Lower it for moduli whose "
                         "slowest probes exceed the fleet's whole-job ceiling: a group's job dies "
