@@ -104,8 +104,14 @@ ring-side tap moves by −0.7 to +1.2 points.
 
 `spec/target-spec.md` rows 2 (output band) and 5 (Kvco) are DRAFT and this
 campaign declares itself measured input to them, not a ratification. The
-input is that adding the `DR-008` buffer leaves the free-running tuning range
-and the slope that the unbuffered `sim/vco` records report unchanged to
-within 0.1 % at 202 of 270 cells, within 0.5 % at 266, and within 1.5 % at
-the other four. Any row-2 or row-5 argument built on `sim/vco`'s
-figures stands as built; the closed-loop consequences are not this record's.
+input has two parts, each with its own bound. For **frequency** (row 2),
+adding the `DR-008` buffer leaves the free-running tuning range that the
+unbuffered `sim/vco` records report unchanged to within 0.1 % at 202 of 270
+cells, within 0.5 % at 266, and within 1.5 % at all 270. For the **tuning
+slope** (row 5), 44 of the 45 endpoint slopes (one per PVT point) are within
+1.5 % of the baseline's; the exception is ff / −40 °C / 1.62 V at +1.71 %
+(965.0 → 981.5 MHz/V), so the slope is not bounded by 1.5 % at every point,
+and the 202/266/270 counts are not slope counts. The mean slope change is
++0.03 %. Any row-2 argument built on `sim/vco`'s frequency figures stands as
+built; a row-5 argument built on `sim/vco`'s slopes must allow for the +1.71 %
+point. The closed-loop consequences are not this record's.
