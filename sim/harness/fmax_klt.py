@@ -71,6 +71,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import checkpoint as checkpoint_mod
 from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
@@ -189,7 +190,10 @@ def error_envelope(text: str) -> dict | None:
     stderr, after any progress lines."""
     found = None
     decoder = json.JSONDecoder()
-    for m in re.finditer(r"(?m)^[ \t]*\{", text or ""):
+    # Only a brace in column 0 starts a document: klt prints its envelope
+    # at the top level, and an indented brace is a fragment of some larger
+    # (possibly truncated) document, such as a diagnostics list.
+    for m in re.finditer(r"(?m)^\{", text or ""):
         try:
             doc, _ = decoder.raw_decode(text, m.end() - 1)
         except ValueError:
@@ -234,7 +238,9 @@ def handoff_job_id(gdir: Path, body: str, request_text: str) -> tuple:
     request = json.loads(saved[REQUEST_NAME])
     if receipt.get("request_sha256") != receipt_request_sha256(request):
         return None, "the submit receipt was not written for the saved request"
-    if receipt.get("netlist_sha256") not in (None, report_mod.sha256_bytes(saved[NET_NAME])):
+    # A receipt that does not name the deck it was launched for cannot show
+    # the saved deck is that one: an absent digest is a miss, not a pass.
+    if receipt.get("netlist_sha256") != report_mod.sha256_bytes(saved[NET_NAME]):
         return None, "the submit receipt was not written for the saved netlist"
     return job_id, ""
 
@@ -474,6 +480,24 @@ def job_level_failure(report: dict) -> str | None:
     return None
 
 
+def report_gap(report: dict, needed, job_id: str | None = None) -> str | None:
+    """Why a collected report cannot stand as the group's evidence, else None:
+    it names a different job than `job_id` (when given), or a corner the group
+    asked for (`needed`: `(process, temp_c)` pairs) has no well-formed record."""
+    if job_id is not None:
+        remote = (report.get("environment") or {}).get("remote") or {}
+        if remote.get("job_id") != job_id:
+            return f"report names job {remote.get('job_id')!r}, not {job_id}"
+    for process, temp_c in sorted(needed):
+        try:
+            corner = find_corner(report, process, temp_c)
+        except (TypeError, ValueError, AttributeError):
+            corner = None
+        if not isinstance(corner, dict) or not isinstance(corner.get("status"), str):
+            return f"no usable record for corner {process} {temp_c:g}C"
+    return None
+
+
 def judge_corner_probe(corner, waveform_path, k: int, plan, spec) -> fmax_mod.ProbeVerdict:
     """Verdict for DUT `k` in one corner's waveform: simulator trouble ->
     INCONCLUSIVE; a completed trace -> the per-period criterion."""
@@ -529,8 +553,11 @@ class KltBatchBackend:
                  chunk_size: int = 4, capacity_retries: int = 30,
                  capacity_wait_s: float = 120.0, sleep=time.sleep,
                  interrupt_retries: int = INTERRUPT_RETRIES,
-                 interrupt_wait_s: float = INTERRUPT_WAIT_S):
+                 interrupt_wait_s: float = INTERRUPT_WAIT_S, repo_root=None):
         self.spec, self.manifest = spec, manifest
+        #: The checkout root xschem's path comments are made relative to
+        #: before the deck is fingerprinted and submitted (issue #765).
+        self.repo_root = repo_root
         self.work_dir = Path(work_dir)
         self.cache_dir = Path(cache_dir) if cache_dir else self.work_dir / "klt"
         self.klt = resolve_klt(klt)
@@ -583,6 +610,13 @@ class KltBatchBackend:
     # -- one group ------------------------------------------------------- #
 
     def _run_group(self, group: Group, netlist_text: str, stage_no: int) -> dict:
+        # xschem writes this checkout's absolute paths into `** sch_path:` /
+        # `** sym_path:` comments. They are not electrical, but they would
+        # otherwise reach the submitted deck and its cache key, so the same
+        # DUT from another checkout root would never match a handed-off
+        # receipt (issue #765). The comments are rewritten relative to the
+        # checkout, as the checkpoint fingerprint does.
+        netlist_text = checkpoint_mod.canonical_netlist_text(netlist_text, self.repo_root)
         body, plans = build_body(netlist_text, self.manifest, self.spec, group)
         stop = max(p.tran_stop_s for p in plans.values())
         crit = self.spec.criterion
@@ -612,13 +646,23 @@ class KltBatchBackend:
         if report_path.is_file():
             try:
                 report = json.loads(report_path.read_text())
-                if job_level_failure(report):
+                if job_level_failure(report) or report_gap(report, group.needed):
                     report = None
             except ValueError:
                 report = None
         if report is not None:
             self.log(f"  {gkey}: reusing collected report {report_path}")
-            failure, collected_by = job_level_failure(report), "reuse"
+            failure, collected_by = None, "reuse"
+            # The exported evidence is the saved inputs, so they must be the
+            # ones this report was collected for, not whatever a different
+            # group left in the directory.
+            for name, text in ((NET_NAME, body), (REQUEST_NAME, request_text)):
+                try:
+                    current = (gdir / name).read_bytes()
+                except OSError:
+                    current = None
+                if current != text.encode():
+                    (gdir / name).write_text(text)
         else:
             # No usable report, but the directory may still name a job the
             # fleet holds: `klt sim` writes the submit receipt before it
@@ -632,7 +676,7 @@ class KltBatchBackend:
             collected_by = "submit"
             failure = None
             if job_id:
-                report = self._attach(gdir, gkey, job_id, timeout_s)
+                report = self._attach(gdir, gkey, job_id, timeout_s, group.needed)
                 if report is not None:
                     collected_by = "attach"
             elif (gdir / "out" / RECEIPT_NAME).exists():
@@ -710,7 +754,8 @@ class KltBatchBackend:
 
     # -- re-collecting a submitted job (issue #765) ----------------------- #
 
-    def _attach(self, gdir: Path, gkey: str, job_id: str, timeout_s: int) -> dict | None:
+    def _attach(self, gdir: Path, gkey: str, job_id: str, timeout_s: int,
+                needed=()) -> dict | None:
         """Re-collect the job a group's submit receipt names (`klt sim
         --attach`, which uploads and launches nothing) -> its report, or
         None only when the client confirms the job is gone. Every other
@@ -746,6 +791,13 @@ class KltBatchBackend:
         if failure:
             raise KltBatchError(f"{gkey}: klt sim --attach {job_id}: the job produced no "
                                 f"usable corner results: {failure}")
+        # Only a report that is this job's and covers every corner the group
+        # asked for is cached: a partial answer written here would be reused
+        # forever. Raising leaves the receipt, so the next run attaches again.
+        gap = report_gap(report, needed, job_id)
+        if gap:
+            raise KltBatchError(f"{gkey}: klt sim --attach {job_id}: incomplete report, "
+                                f"not cached: {gap}")
         report_path = gdir / "report.json"
         report_path.write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
         self.log(f"  {gkey}: collected batch job {job_id} by attach ({report_path})")
@@ -760,6 +812,10 @@ class KltBatchBackend:
                     proc = self.runner([self.klt, "--version"],
                                        capture_output=True, text=True, timeout=120)
                     text = (proc.stdout or "") + (proc.stderr or "")
+                    # A failing probe's output is an error message, not a
+                    # version answer, whatever numbers it mentions.
+                    if proc.returncode != 0 or "klt" not in text.lower():
+                        text = ""
                 except (OSError, subprocess.TimeoutExpired):
                     text = ""
                 self._client_version = klt_version_tuple(text.strip())

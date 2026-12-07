@@ -881,11 +881,13 @@ class CacheHandoff(unittest.TestCase):
                     job, got = why()
                     self.assertIsNone(job)
                     self.assertIn(reason, got)
-            # a receipt from before the netlist digest was recorded is still
-            # bound by its request digest and the saved deck's bytes
-            del receipt["netlist_sha256"]
-            receipt_path.write_text(json.dumps(receipt))
-            self.assertEqual(why(), (job_id, ""))
+            # a receipt that names no deck cannot show the saved deck is the
+            # one it was launched for: a miss
+            no_digest = {k: v for k, v in receipt.items() if k != "netlist_sha256"}
+            for variant in (no_digest, {**receipt, "netlist_sha256": None}):
+                receipt_path.write_text(json.dumps(variant))
+                self.assertIsNone(why()[0])
+                self.assertIn("not written for the saved netlist", why()[1])
             receipt_path.write_text("{not json")
             self.assertEqual(why()[1], "no readable submit receipt under out/" + K.RECEIPT_NAME)
             receipt_path.unlink()
@@ -1153,6 +1155,98 @@ class CacheHandoff(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             b = self._backend(tmp, Path(tmp) / "cache", FakeKlt(version=None))
             self.assertFalse(b.trusts_job_gone_code())  # an unanswerable probe is not trusted
+
+    def test_a_checkout_root_change_does_not_change_the_group_key_or_the_deck(self):
+        """xschem's `** sch_path:` comments name the checkout; the same DUT
+        from another root must hit the same cache directory (issue #765)."""
+        def netlist(root):
+            return NETLIST.replace(
+                "**.subckt tb", f"** sch_path: {root}/sim/divider-n64/tb.sch\n**.subckt tb")
+        fake = FakeKlt(mode="die_after_launch")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            decks = []
+            for root in ("/work/a", "/work/b"):
+                b = self._backend(tmp, cache, fake, repo_root=root)
+                g = b._groups([(c, 0, 800e6) for c in make_cells(ns=(25,), corners=("tt",))])[0][0]
+                if not decks:
+                    with self.assertRaises(K.KltBatchError):
+                        b._run_group(g, netlist(root), 1)
+                else:
+                    b._run_group(g, netlist(root), 1)   # attaches under the other root
+                decks.append(sorted(cache.glob("*/" + K.NET_NAME))[-1].read_text())
+            self.assertEqual(decks[0], decks[1])
+            self.assertNotIn("/work/", decks[0])
+            self.assertEqual(len(_attempts_per_group(fake)), 1)
+            self.assertEqual(len(fake.calls), 1)       # second root attached, never resubmitted
+            self.assertEqual(len(fake.attaches), 1)
+
+    def test_an_electrical_netlist_change_still_starts_cold(self):
+        fake = FakeKlt(mode="die_after_launch")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            for text in (NETLIST, NETLIST.replace("V1 VDD GND 1.8", "V1 VDD GND 1.7") + "R1 a b 1\n"):
+                b = self._backend(tmp, cache, fake, repo_root="/work/a")
+                g = b._groups([(c, 0, 800e6) for c in make_cells(ns=(25,), corners=("tt",))])[0][0]
+                with self.assertRaises(K.KltBatchError):
+                    b._run_group(g, text, 1)
+            self.assertEqual((len(fake.calls), len(fake.attaches)), (2, 0))
+
+    def test_an_incomplete_attach_report_is_not_cached_and_attaches_again(self):
+        class Partial(FakeKlt):
+            def _attach(self, cmd):
+                if self.attach_mode == "empty_corner":
+                    self.attaches.append((cmd[cmd.index("--attach") + 1], cmd[2]))
+                    return SimpleNamespace(returncode=0, stdout=json.dumps({"corners": [{}]}), stderr="")
+                return super()._attach(cmd)
+        fake = Partial(mode="die_after_launch")
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            self._abandoned(tmp, cache, fake)
+            fake.mode, fake.attach_mode = None, "empty_corner"
+            n = len(fake.calls)
+            self.assertGreater(n, 0)
+            for _ in range(2):
+                errors = self._each_stage1_group_fails(tmp, cache, fake)
+                self.assertTrue(all("incomplete report" in e for e in errors), errors)
+            self.assertEqual(list(cache.glob("*/report.json")), [])
+            self.assertEqual(len(fake.calls), n)       # nothing resubmitted
+            self.assertEqual(len(fake.attaches), 2 * n)  # attached again, not reused
+
+    def test_a_report_for_another_job_is_not_cached(self):
+        needed = {("tt", 27.0)}
+        good = {"corners": [{"process": "tt", "temperature_c": 27, "status": "pass"}],
+                "environment": {"remote": {"job_id": "klt-sim-1"}}}
+        self.assertIsNone(K.report_gap(good, needed, "klt-sim-1"))
+        self.assertIn("not klt-sim-2", K.report_gap(good, needed, "klt-sim-2"))
+        self.assertIn("no usable record", K.report_gap({"corners": [{}]}, needed))
+        self.assertIn("no usable record", K.report_gap({"corners": [{"process": "ss", "temperature_c": 27, "status": "pass"}]}, needed))
+
+    def test_a_nested_or_truncated_envelope_is_not_evidence_the_job_is_gone(self):
+        text = '{"diagnostics":[\n  {"error":{"code":"batch_unknown_job"}}\n'
+        self.assertIsNone(K.error_envelope(text))
+
+    def test_a_failing_version_probe_is_not_a_trusted_client(self):
+        class Failing(FakeKlt):
+            def __call__(self, cmd, **kw):
+                if cmd[1:] == ["--version"]:
+                    return SimpleNamespace(returncode=1, stdout="",
+                                           stderr="RuntimeError: requires klt 0.10.0")
+                return super().__call__(cmd, **kw)
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(self._backend(tmp, Path(tmp) / "c", Failing()).trusts_job_gone_code())
+
+    def test_reuse_restores_the_saved_inputs_the_export_ships(self):
+        fake = FakeKlt()
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "cache"
+            cells = make_cells(ns=(25,), corners=("tt",))
+            b = self._campaign(cells, tmp, cache, fake)
+            deck = sorted(cache.glob("*/" + K.NET_NAME))[0]
+            good = deck.read_text()
+            deck.write_text("* another group's deck\n")
+            self._campaign(make_cells(ns=(25,), corners=("tt",)), tmp, cache, FakeKlt())
+            self.assertEqual(deck.read_text(), good)
 
     def test_error_envelope_is_found_on_either_stream_after_progress_lines(self):
         err = K.error_envelope('klt sim: batch job klt-sim-1 launched\n'

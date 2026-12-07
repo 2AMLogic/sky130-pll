@@ -374,6 +374,7 @@ def cmd(args) -> int:
                 spec=spec, manifest=manifest, work_dir=work_dir,
                 cache_dir=Path(args.klt_cache) if args.klt_cache else None, log=print,
                 max_jobs=args.klt_jobs, chunk_size=args.chunk_size,
+                repo_root=REPO_ROOT,
             )
             try:
                 backend.preflight()
