@@ -120,6 +120,14 @@ WAIT_FOR_CAPACITY_S = 600
 #: request under `<BATCH_DIR>/<corner_id>/`; a `measure` set shares one.
 BATCH_DIR = "batch-cp"
 REQUEST_NAME = "request.json"
+#: Where `_submit` has `klt sim` collect the returned unit trees: the `-o`
+#: this backend passes, under the request directory. The returned trees are
+#: always read from here, never from the report's `outdir`: since
+#: `schema_version` 4 that field is a `{path, scope}` object that names no
+#: path for a directory outside the request's checkout (`{"path": None,
+#: "scope": "external"}` -- this backend's case), where a version-3 report
+#: carried the absolute path. The caller named the directory and knows it.
+COLLECTED_DIR = "out"
 
 #: Transient analyses per shard deck of a `cp` point on the batch route
 #: (#625). Five makes the 135-transient `pfd-cp` point 27 shards of about
@@ -595,7 +603,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self._ingest(report, units, bdir)
         # The dumps and logs now live beside each unit (where the reducer and
         # judge read them); the collected tree would only duplicate them.
-        shutil.rmtree(bdir / "out", ignore_errors=True)
+        shutil.rmtree(bdir / COLLECTED_DIR, ignore_errors=True)
         self.jobs.append(_job_record(
             report, version, deck_count=len(units), max_workers=self.max_workers,
         ))
@@ -663,7 +671,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                   f"(klt {version or 'version unknown'})")
         report = self._submit(bdir, job_timeout_s + WAIT_FOR_CAPACITY_S + 3600)
         self._ingest_cp_point(report, unit, bdir, plan, shard_timeout_s=shard_timeout_s)
-        shutil.rmtree(bdir / "out", ignore_errors=True)
+        shutil.rmtree(bdir / COLLECTED_DIR, ignore_errors=True)
         record = _job_record(
             report, version, deck_count=len(plan), max_workers=requested_workers, sharding={
                 "shards_per_point": len(plan),
@@ -678,7 +686,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self.jobs.append(record)
 
     def _submit(self, bdir: Path, wall_s: int) -> dict:
-        cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
+        cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / COLLECTED_DIR),
                 "--backend", "batch", "--format", "json",
                 # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
                 # failing the step (host rule: every batch `klt sim` passes this).
@@ -732,7 +740,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         """Turn each reported unit into the outcome the judge reads, copying its
         returned dumps into the unit's own work dir for the reducer."""
         by_id = {u.get("id"): u for u in report["units"]}
-        out_root = Path(report.get("outdir") or (bdir / "out"))
+        out_root = bdir / COLLECTED_DIR
         for unit in units:
             entry = by_id.get(unit.corner_id)
             if entry is None:
@@ -769,7 +777,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         point's reason). The unit's `.spice` is the whole point's deck the
         shards were cut from."""
         by_id = {u.get("id"): u for u in report["units"]}
-        out_root = Path(report.get("outdir") or (bdir / "out"))
+        out_root = bdir / COLLECTED_DIR
         prefix = f"{unit.corner_id}-"
         logs, missing_all, returncodes, shard_outcomes = [], set(), [], []
         timed_out = False

@@ -51,8 +51,9 @@ class MeasureFakeKlt(FakeKlt):
     leaves the field out, the shape of a report that does not say.
     `diagnostic` is the fleet's `environment.remote.pool_diagnostic`."""
 
-    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None):
-        super().__init__(spec, mode)
+    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None,
+                 outdir_shape="object"):
+        super().__init__(spec, mode, outdir_shape=outdir_shape)
         self.ceiling = ceiling
         self.pool = pool
         self.diagnostic = diagnostic
@@ -124,6 +125,27 @@ class MeasureBatchTests(unittest.TestCase):
                 for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
                     self.assertNotIn(field, req)
                 self.assertEqual(be.provenance()["job"]["job_id"], "job-1")
+
+    def test_returned_dumps_are_read_from_the_outdir_this_backend_named(self):
+        # The `measure` set's companion of test_cp_klt's shapes test. A
+        # schema_version-4 deck-list report carries `outdir` as `{path, scope}`
+        # and, for a directory outside the request's checkout, names no path
+        # (`{"path": None, "scope": "external"}`); this backend passed `-o`
+        # itself and reads the returned trees from there. Observed 2026-12-07:
+        # the fleet ran all 45 `clk-output` decks (job `klt-sim-fdf9c7121149`)
+        # and the backend then crashed on `Path(report["outdir"])`, a dict.
+        man = manifest("clk-output")
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        for shape in ("object", "repo", "string"):
+            with self.subTest(outdir_shape=shape), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec, outdir_shape=shape)
+                ids = ("tt_27C_1.80V", "ss_125C_1.62V")
+                backend(root, man, klt).stage(units(root, ids))
+                for c in ids:
+                    self.assertIn(measure_mod.COMPLETION_MARKER, (root / f"{c}.log").read_text())
+                    for out in measure_mod.waveform_names(spec, f"{c}-"):
+                        self.assertTrue((root / out).is_file(), out)
 
     def test_failed_submit_raises_and_never_runs_locally(self):
         man = manifest("pll-lock")
