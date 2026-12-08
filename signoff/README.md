@@ -349,7 +349,8 @@ records for modulus 4 (`sim/divider-fmax/records/20261116-065229-beef805.md`,
 which supersedes the 2026-11-14 record via a resumed re-run that reproduced
 its per-cell table exactly), modulus 5
 (`sim/divider-fmax/records/20261118-194915-d81bccb.md`), modulus 25
-(`sim/divider-fmax/records/20261120-113813-afcb8cb.md`) and modulus 64
+(`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), modulus 63
+(`sim/divider-fmax/records/20261208-001114-45e830a.md`) and modulus 64
 (`sim/divider-fmax/records/20261207-175245-9510d00.md`), but the report still
 records `No evidence` for row 12 (power) and row 18 (area). That alone decides
 it: the checklist requires Fmax, area and power across the corner set, and two
@@ -411,8 +412,9 @@ attempted against it; the routed spot-check under the same record's
 build from the one item 3 cites, so citing it here would be citing the wrong
 artifact for the claim as well as a failing one; closure is issue #18). There
 is no `klt pex` run (item 7, issue #21). Item 8's digital-partition row is in
-this case too: the report it would cite has no Fmax, power or area evidence
-for the divider (see "Item 8" above). Item 5 additionally needs a ratified
+this case too: the report it would cite has no power or area evidence for the
+divider, and its committed Fmax records alone do not make the row citable
+(see "Item 8" above). Item 5 additionally needs a ratified
 spec: `spec/target-spec.md` ratifies only rows 0, 1, 9, 19 and 20, so a corner
 verdict against any other row is provisional by construction.
 
