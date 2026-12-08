@@ -468,5 +468,237 @@ class RouteLeverTests(unittest.TestCase):
         )
 
 
+class LibraryDefinitionTests(unittest.TestCase):
+    """Issue #18: the `klt lvs` reference carries the standard-cell library's
+    definitions of every cell the schematic instantiates, in the size
+    spelling the pinned reader resolves (klayout-tools#9069)."""
+
+    LIBRARY = (
+        "* Copyright header\n"
+        ".subckt sky130_fd_sc_hd__inv_2 A VGND VNB VPB VPWR Y\n"
+        "X0 Y A VGND VNB sky130_fd_pr__nfet_01v8 w=650000u l=150000u\n"
+        "X1 VPWR A Y VPB sky130_fd_pr__pfet_01v8_hvt w=1e+06u l=150000u\n"
+        ".ends\n"
+        "\n"
+        ".subckt sky130_fd_sc_hd__dlygate4sd3_1 A VGND VNB VPB VPWR X\n"
+        "X0 a b c d sky130_fd_pr__special_nfet_01v8 w=0.48 l=150000u\n"
+        ".ends\n"
+    )
+
+    def test_every_instantiated_library_cell_is_listed_once(self):
+        self.assertEqual(
+            pll_layout.stdcell_models(NETLIST.read_text()),
+            [
+                "sky130_fd_sc_hd__and2_2",
+                "sky130_fd_sc_hd__and3_2",
+                "sky130_fd_sc_hd__and4_2",
+                "sky130_fd_sc_hd__dfrtp_2",
+                "sky130_fd_sc_hd__dfxtp_2",
+                "sky130_fd_sc_hd__inv_2",
+                "sky130_fd_sc_hd__mux2_2",
+                "sky130_fd_sc_hd__nor2_2",
+                "sky130_fd_sc_hd__nor3_2",
+                "sky130_fd_sc_hd__nor4_2",
+                "sky130_fd_sc_hd__xnor2_2",
+                "sky130_fd_sc_hd__xor2_2",
+            ],
+        )
+
+    def test_definitions_append_after_the_schematic(self):
+        out = pll_layout.lvs_reference_text(
+            "**.subckt top VDD\n*.iopin VDD\n**.ends\n",
+            pll_layout.library_definitions_text(self.LIBRARY, ["sky130_fd_sc_hd__inv_2"]),
+        )
+        lines = out.splitlines()
+        self.assertEqual(lines[0], ".subckt top VDD")
+        self.assertEqual(lines[-2], "X1 VPWR A Y VPB sky130_fd_pr__pfet_01v8_hvt w=1 l=0.15")
+        self.assertEqual(lines[-1], ".ends")
+        self.assertNotIn("dlygate4sd3", out)
+
+    def test_si_scaled_sizes_become_bare_micrometres(self):
+        out = pll_layout.library_definitions_text(self.LIBRARY, ["sky130_fd_sc_hd__inv_2"])
+        self.assertIn("w=0.65 l=0.15", out)
+        self.assertIn("w=1 l=0.15", out)
+        self.assertNotIn("u ", out)
+
+    def test_a_size_the_library_writes_unscaled_is_left_alone(self):
+        out = pll_layout.library_definitions_text(
+            self.LIBRARY, ["sky130_fd_sc_hd__dlygate4sd3_1"]
+        )
+        self.assertIn("w=0.48 l=0.15", out)
+
+    def test_a_cell_the_library_does_not_define_is_refused(self):
+        with self.assertRaises(pll_layout.PlanError):
+            pll_layout.library_definitions_text(self.LIBRARY, ["sky130_fd_sc_hd__nand2_1"])
+
+    def test_reference_without_definitions_ends_where_the_schematic_does(self):
+        out = pll_layout.lvs_reference_text("**.subckt top VDD\n**.ends\n.end\n")
+        self.assertTrue(out.endswith(".end\n"))
+
+    def test_device_map_wraps_into_the_two_extraction_classes(self):
+        self.assertEqual(
+            set(pll_layout.STDCELL_LIBRARY_DEVICE_MAP.values()), {"nfet", "pfet"}
+        )
+        for name in pll_layout.STDCELL_LIBRARY_DEVICE_MAP:
+            self.assertTrue(name.startswith("sky130_fd_pr__"))
+
+
+class TopWiringTests(unittest.TestCase):
+    """Issue #18: the inter-block wiring is read from the schematic's own
+    instance cards, and each block's terminals from its subcircuit header."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = NETLIST.read_text()
+        cls.plan = pll_layout.build_plan(cls.text)
+
+    def test_every_block_carries_its_subcircuit_terminals(self):
+        ports = {block["name"]: block["ports"] for block in self.plan["blocks"]}
+        self.assertEqual(ports["pfd_cp"], ["VDD", "GND", "REF", "DIV", "CP"])
+        self.assertEqual(
+            ports["divider_intN"],
+            ["VDD", "GND", "CLK", "RESETB", "NSEL0", "NSEL1", "NSEL2", "NSEL3", "NSEL4", "NSEL5", "FBCLK"],
+        )
+
+    def test_top_wiring_zips_each_instance_card_against_its_callee_ports(self):
+        wiring = pll_layout.top_wiring(self.text)
+        self.assertIn({"block": "pfd_cp", "port": "DIV", "net": "FBCLK"}, wiring)
+        self.assertIn({"block": "clk_buf", "port": "CLKIN", "net": "VCOCLK"}, wiring)
+        self.assertIn({"block": "clk_buf", "port": "CLKOUT", "net": "CLK"}, wiring)
+        self.assertIn({"block": "loop_filter", "port": "CP", "net": "CP"}, wiring)
+        # one row per terminal of every block instance
+        self.assertEqual(len(wiring), sum(len(block["ports"]) for block in self.plan["blocks"]))
+        self.assertEqual(self.plan["top_wiring"], wiring)
+
+    def test_chip_pins_list_every_pin_marker_in_declaration_order(self):
+        self.assertEqual(
+            pll_layout.top_level_pins(self.text),
+            ["VDD", "GND", "REF", "RESETB", "NSEL0", "NSEL1", "NSEL2", "NSEL3", "NSEL4", "NSEL5", "CLK"],
+        )
+
+    def test_real_top_nets_between_blocks(self):
+        cells = {block["name"]: block["cell_name"] for block in self.plan["blocks"]}
+        promoted = {
+            block["name"]: [{"net": port, "block": "g", "port": "p"} for port in block["ports"]]
+            for block in self.plan["blocks"]
+        }
+        nets = {
+            entry["net"]: [pin["block"] for pin in entry["pins"]]
+            for entry in pll_layout.top_connectivity(self.plan["top_wiring"], promoted, cells)
+        }
+        self.assertEqual(nets["VDD"], ["pll_pfd_cp", "pll_vco_ring5", "pll_divider_intN", "pll_clk_buf"])
+        self.assertEqual(nets["VCOCLK"], ["pll_vco_ring5", "pll_divider_intN", "pll_clk_buf"])
+        self.assertEqual(nets["CP"], ["pll_pfd_cp", "pll_loop_filter"])
+        # a chip terminal that reaches one block is not a route to draw
+        self.assertNotIn("REF", nets)
+        self.assertNotIn("RESETB", nets)
+
+    def test_a_terminal_no_block_pin_carries_promotes_nothing(self):
+        wiring = [{"block": "b", "port": "IN", "net": "IN"}]
+        cells = {"b": "pll_b", "c": "pll_c"}
+        promoted = {"b": [], "c": [{"net": "IN", "block": "g", "port": "p"}]}
+        self.assertEqual(pll_layout.top_connectivity(wiring, promoted, cells), [])
+
+    def test_chip_pins_promote_only_through_a_same_named_terminal(self):
+        cells = {"b": "pll_b", "c": "pll_c"}
+        promoted = {
+            "b": [{"net": "VDD", "block": "g", "port": "p"}, {"net": "OUT", "block": "g", "port": "q"}],
+            "c": [],
+        }
+        wiring = [
+            {"block": "b", "port": "VDD", "net": "VDD"},
+            {"block": "b", "port": "OUT", "net": "CLK"},
+        ]
+        pins = pll_layout.top_chip_pins(["VDD", "CLK", "GND"], wiring, promoted, cells)
+        self.assertEqual(pins, [{"net": "VDD", "block": "pll_b", "port": "VDD"}])
+
+
+class TapRingTests(unittest.TestCase):
+    """Issue #18's tap-ring lever: the ring's tie pads join the bulk net the
+    schematic gives the devices, and nothing else changes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plan = pll_layout.build_plan(NETLIST.read_text())
+        cls.block = next(b for b in cls.plan["blocks"] if b["name"] == "vco_ring5")
+
+    def test_every_mos_member_records_its_schematic_bulk_net(self):
+        for block in self.plan["blocks"]:
+            for group in block["groups"]:
+                if group["kind"] == "mos_array":
+                    for member in group["members"]:
+                        self.assertEqual(
+                            member["bulk"], "GND" if group["params"]["flavor"] == "nfet" else "VDD"
+                        )
+
+    def test_tap_pins_join_the_bulk_net_only_when_asked(self):
+        plain = {e["net"]: e["pins"] for e in pll_layout.block_connectivity(self.block)}
+        tapped = {e["net"]: e["pins"] for e in pll_layout.block_connectivity(self.block, tap_ports=True)}
+        self.assertEqual(set(plain), set(tapped))
+        for net in plain:
+            if net not in ("VDD", "GND"):
+                self.assertEqual(tapped[net], plain[net])
+        added = {"VDD": [], "GND": []}
+        for net in added:
+            self.assertEqual(tapped[net][: len(plain[net])], plain[net])
+            added[net] = tapped[net][len(plain[net]) :]
+        rings = [g["id"] for g in self.block["groups"] if g["kind"] == "mos_array"]
+        self.assertEqual(
+            sorted(pin["block"] for pin in added["VDD"]),
+            sorted(g for g in rings if "_pfet_" in g for _ in pll_layout.TAP_PORTS),
+        )
+        self.assertEqual(
+            sorted(pin["block"] for pin in added["GND"]),
+            sorted(g for g in rings if "_nfet_" in g for _ in pll_layout.TAP_PORTS),
+        )
+        for pins in added.values():
+            for pin in pins:
+                self.assertIn(pin["port"], pll_layout.TAP_PORTS)
+
+    def test_a_group_whose_devices_disagree_on_their_bulk_cannot_take_one_ring(self):
+        group = {
+            "id": "g",
+            "kind": "mos_array",
+            "members": [
+                {"device": "M1", "bulk": "VDD", "ports": {"U0_S": "A"}},
+                {"device": "M2", "bulk": "NB", "ports": {"U0_S": "A"}},
+            ],
+        }
+        with self.assertRaises(pll_layout.PlanError):
+            pll_layout.block_connectivity({"groups": [group], "ports": []}, tap_ports=True)
+
+    def test_promotion_names_the_terminal_and_its_nearest_facing_pin(self):
+        block = {
+            "ports": ["A"],
+            "groups": [
+                {
+                    "id": "west",
+                    "kind": "mos_array",
+                    "members": [{"device": "M1", "bulk": "VDD", "ports": {"U0_S": "A"}}],
+                },
+                {
+                    "id": "east",
+                    "kind": "mos_array",
+                    "members": [{"device": "M2", "bulk": "VDD", "ports": {"U0_S": "A"}}],
+                },
+            ],
+        }
+        reports = {
+            "west": {"ports": [{"name": "U0_S", "x_um": 0.2, "y_um": 1.0, "direction_deg": 180}]},
+            "east": {"ports": [{"name": "U0_S", "x_um": 0.2, "y_um": 1.0, "direction_deg": 180}]},
+        }
+        origins = {"west": {"x": 10.0, "y": 0.0}, "east": {"x": 0.0, "y": 0.0}}
+        # `east` sits at the block's west edge and faces it; `west` faces
+        # open floor 10 um away.
+        pins = pll_layout.promoted_pins(block, reports, origins, (0.0, 0.0, 12.0, 3.0))
+        self.assertEqual(pins, [{"net": "A", "block": "east", "port": "U0_S"}])
+        # a terminal with no pin in the block promotes nothing
+        block["ports"] = ["A", "B"]
+        self.assertEqual(
+            [pin["net"] for pin in pll_layout.promoted_pins(block, reports, origins, (0.0, 0.0, 12.0, 3.0))],
+            ["A"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

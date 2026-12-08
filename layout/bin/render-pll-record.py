@@ -427,7 +427,54 @@ def _load_spot_check(out_dir: Path) -> dict[str, Any] | None:
         "merged_nodes": merged_nodes(spot_dir, missing_ok=False),
         "routing": route_stats(spot_dir),
         "lvs": _load(lvs_path) if lvs_path.is_file() else None,
+        # Issue #18: one `klt lvs` per library cell the schematic
+        # instantiates -- the PDK cell's own GDS against the definition the
+        # emitted reference carries (`lvs.libcell.<cell>.json`).
+        "lvs_cells": {
+            path.name[len("lvs.libcell.") : -len(".json")]: _load(path)
+            for path in sorted(spot_dir.glob("lvs.libcell.*.json"))
+            if not path.name.endswith(".request.json")
+        },
     }
+
+
+def _check_lvs_reference(spot: dict[str, Any]) -> tuple[str, bool, str] | None:
+    """The `klt lvs` reference resolves every standard-cell call, correctly.
+
+    Two facts, both from `klt lvs`'s own reports: the whole-design compare
+    reports no `reference.unresolved_subckt_call` (the reference carries the
+    library's definitions), and every per-cell compare matches -- the
+    appended definition of each instantiated library cell is the PDK's own
+    layout of that cell, sizes included. `None` when the record carries no
+    per-cell evidence (a record minted before issue #18 added the check).
+    """
+    cells = spot.get("lvs_cells") or {}
+    if not cells:
+        return None
+    lvs = spot["lvs"] or {}
+    unresolved = (lvs.get("category_counts") or {}).get(
+        "reference.unresolved_subckt_call", 0
+    )
+    failed = sorted(
+        cell for cell, report in cells.items() if report.get("status") != "match"
+    )
+    if unresolved or failed:
+        detail = []
+        if unresolved:
+            detail.append(f"{unresolved} unresolved subcircuit call(s)")
+        if failed:
+            detail.append("per-cell compare not `match` for " + ", ".join(failed))
+        return (
+            "The `klt lvs` reference resolves its standard cells",
+            False,
+            "; ".join(detail),
+        )
+    return (
+        "The `klt lvs` reference resolves its standard cells",
+        True,
+        f"0 unresolved subcircuit calls; all {len(cells)} instantiated library cells "
+        "match their own PDK layout",
+    )
 
 
 def _load_routing_levers_rows(out_dir: Path) -> list[dict[str, Any]] | None:
@@ -629,6 +676,8 @@ def _render_routing_spotcheck(
     build: dict[str, Any],
     drc: dict[str, Any],
     extract_top: dict[str, Any],
+    plan: dict[str, Any],
+    out_dir: Path,
 ) -> None:
     """The "why the shipped layout is unrouted" section.
 
@@ -644,14 +693,15 @@ def _render_routing_spotcheck(
     merged = spot["merged_nodes"]
     merged_nets = sum(node.count("|") + 1 for node in merged)
     routing = spot["routing"]
-    status = routing["status"]
-    partial = status.get("partial", 0)
+    block_status = route_stats(out_dir / "route-spot-check", include_top=False)["status"]
+    partial = block_status.get("partial", 0)
     a(
         "The same build was re-run with `klt gen-compose`'s router enabled "
-        f"(`route-spot-check/`). Of {declared} declared nets it drew "
-        f"{routed} in full and {partial} in part, leaving "
-        f"{status.get('unrouted', 0)} with no geometry at all -- "
-        f"{routing['drawn_legs']} of {routing['legs']} two-pin legs drawn. "
+        f"(`route-spot-check/`). Of {declared} nets declared inside the "
+        f"blocks it drew {routed} in full and {partial} in part, leaving "
+        f"{block_status.get('unrouted', 0)} with no geometry at all -- "
+        f"{routing['drawn_legs']} of {routing['legs']} two-pin legs drawn "
+        "across the blocks and the top level. "
         "The router declined the rest, with its own reason per leg:"
     )
     a("")
@@ -660,6 +710,14 @@ def _render_routing_spotcheck(
     for label, count in routing["reasons"].most_common():
         a(f"| {label} | {count} |")
     a("")
+    top_routing = _top_level_routing(out_dir)
+    if top_routing["legs"]:
+        a(
+            f"({top_routing['legs']} of these legs are the top level's "
+            "inter-block legs -- see the top-level connectivity section "
+            "below for the declared nets and the per-block terminals.)"
+        )
+        a("")
     if merged:
         node_word = "node" if len(merged) == 1 else "nodes"
         a(
@@ -741,14 +799,19 @@ def _render_routing_spotcheck(
         a(
             f"`klt lvs` compared the spot-check's routed "
             f"`{build['top']['cell_name']}` against the authored schematic "
-            "(`reference.spice`, the same netlist `pll_layout.py` derives "
-            "the plan from, with its top "
-            "level's `.subckt`/`.ends` uncommented so `klt lvs`'s SPICE "
-            "reader recognises it -- both sides flattened first, since "
-            "this flow's composed block names (`pll_pfd_cp`, ...) differ "
-            "from the schematic's own subcircuit names (`pfd_cp`, ...) "
-            "and `klt lvs` does not resolve that across un-flattened "
-            "circuit boundaries)."
+            "(`reference.spice`: the same netlist `pll_layout.py` derives "
+            "the plan from, with its top level's `.subckt`/`.ends` "
+            "uncommented so `klt lvs`'s SPICE reader recognises it and -- "
+            "issue #18 -- the standard-cell library's definitions of every "
+            "cell the schematic instantiates appended, their SI-scaled sizes "
+            "re-expressed in the micrometres the library means; "
+            "`reference.device_map.json` names the library's device wrappers "
+            "the pinned deck does not know). Both sides flattened first, "
+            "since this flow's composed block names (`pll_pfd_cp`, ...) "
+            "differ from the schematic's own subcircuit names (`pfd_cp`, "
+            "...) and `klt lvs` does not resolve that across un-flattened "
+            "circuit boundaries; `options.combine_devices` on, so the "
+            "parallel devices both sides draw are folded before the compare."
         )
         a("")
         a(
@@ -771,6 +834,31 @@ def _render_routing_spotcheck(
             ):
                 a(f"| `{category}` | {count} |")
             a("")
+        _render_lvs_reference_cells(a, spot, plan)
+        body = lvs.get("body_verification") or {}
+        findings = ", ".join(
+            f"{entry.get('device_count')} {entry.get('class')}" for entry in body.get("findings") or []
+        )
+        if body.get("status") == "verified":
+            a(
+                "**Device bodies: `body_verification.status` is `verified`** "
+                "-- every MOS body resolves to a real net. With the tap-ring "
+                "lever on, each matched array is enclosed in a guard ring "
+                "whose tie pads are wired onto the devices' body net, so "
+                "`klt extract` reads each body back on the net the "
+                "schematic gives it (`GND` for every NMOS through the common "
+                "substrate, `VDD` for the analog PMOS wells)."
+            )
+        else:
+            a(
+                "**Device bodies: `body_verification.status` is "
+                f"`{body.get('status')}`**"
+                + (f" -- {findings} bodies resolve against a deck-synthesized net" if findings else "")
+                + ". A guard ring ties a body only once its tie pads are "
+                "wired onto the body net (the tap-ring lever) and those "
+                "legs are drawn."
+            )
+        a("")
         a(
             "This is the expected shape of the result, not a surprise: "
             f"only {routing['drawn_legs']} of {routing['legs']} two-pin "
@@ -780,16 +868,184 @@ def _render_routing_spotcheck(
             "in full precisely so that claim rests on the tool's own "
             "comparison rather than on this record's own leg-reason "
             "tally -- per this repo's CLAUDE.md, a miss is recorded as a "
-            "miss, never rounded up to \"clean.\" Full `klt lvs` closure "
-            "(issue #18) needs the router's structural gaps above closed "
-            "first: the order-dependent plane/track assignment problem "
-            "(klayout-tools#1962), the cross-plane drawn-short defect the "
-            "second-plane lever exposes (klayout-tools#7024), and the "
-            "top-level connectivity this flow does not yet declare -- "
-            "see `layout/pll/README.md` and the routing-lever "
-            "measurement below."
+            "miss, never rounded up to \"clean.\" What still stands "
+            "between this and a clean compare is named below, per block "
+            "and at the top level: the per-block routing residual, the "
+            "inter-block legs the router declines, and the divider block's "
+            "unexposed terminals."
         )
         a("")
+        _render_top_level(a, spot, out_dir)
+
+
+def _render_lvs_reference_cells(a: Any, spot: dict[str, Any], plan: dict[str, Any]) -> None:
+    """Issue #18's reference-resolution table: one `klt lvs` per library cell."""
+    cells = spot.get("lvs_cells") or {}
+    if not cells:
+        return
+    instances: Counter = Counter(
+        group["params"]["cell"]
+        for block in plan["blocks"]
+        for group in block["groups"]
+        if group["kind"] == "stdcell"
+    )
+    a(
+        "**The reference resolves its standard cells.** The flattened "
+        "whole-design compare cannot match anything while the analog blocks "
+        "are unrouted, so it cannot by itself tell a reference whose library "
+        "definitions are wrong from one that is merely unreachable. This "
+        "can: one `klt lvs` per distinct library cell the schematic "
+        "instantiates, the PDK cell's own GDS against the definition "
+        "`reference.spice` carries (sizes and device map included, both "
+        "sides unflattened, devices combined):"
+    )
+    a("")
+    a("| Library cell | Instances | `klt lvs` vs the PDK cell's GDS | Nets matched | Devices matched |")
+    a("| --- | --- | --- | --- | --- |")
+    for cell, report in cells.items():
+        report_counts = report.get("counts", {})
+        status = f"`{report.get('status')}`" if "error" not in report else f"errored: `{report['error'].get('message')}`"
+        cell_nets = report_counts.get("nets", {})
+        cell_devices = report_counts.get("devices", {})
+        a(
+            f"| `{cell}` | {instances.get(cell, 0)} | {status} | "
+            f"{cell_nets.get('matched', 0)}/{cell_nets.get('reference', 0)} | "
+            f"{cell_devices.get('matched', 0)}/{cell_devices.get('reference', 0)} |"
+        )
+    a("")
+    a(
+        "The appended definitions carry the library's device sizes as bare "
+        "micrometres (`w=0.42`) rather than its own SI-scaled spelling "
+        "(`w=420000u`): the pinned `klt` reads the latter as 420000 um "
+        "(klayout-tools#9069, fixed upstream 2026-12-06 in a commit no "
+        "PyPI release contains), and with that spelling none of these "
+        "cells match."
+    )
+    a("")
+
+
+def _top_level_routing(out_dir: Path) -> dict[str, Any]:
+    """The top-level compose response's own nets and per-leg verdicts."""
+    response = _load(out_dir / "route-spot-check" / "compose.top.response.json")
+    status: Counter = Counter()
+    reasons: Counter = Counter()
+    legs = drawn = 0
+    for net in response.get("nets", []) or []:
+        status[net.get("status") or "unrouted"] += 1
+        for leg in net.get("legs") or []:
+            legs += 1
+            if leg.get("routed"):
+                drawn += 1
+            else:
+                reasons[reason_bucket(leg.get("reason"))] += 1
+    return {"status": status, "legs": legs, "drawn_legs": drawn, "reasons": reasons,
+            "nets": [net["net"] for net in response.get("nets", []) or []],
+            "routed": [net["net"] for net in response.get("nets", []) or [] if net.get("routed")],
+            "unrouted": response.get("unrouted_nets") or [],
+            "ports": [p["name"] for p in response.get("ports") or []]}
+
+
+def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
+    """Issue #18's top-level connectivity: what the top composition declares."""
+    top = spot["build"]["top"]
+    levers_block = spot["build"].get("routing_levers") or {}
+    a("### Top-level connectivity (issue #18)")
+    a("")
+    if not levers_block.get("top_connectivity"):
+        a(
+            "The top-level composition declares no connectivity in this run "
+            "(the `top-connectivity` lever is off)."
+        )
+        a("")
+        return
+    a(
+        "Each block's `gen-compose` request promotes its terminals to ports "
+        "of the composed cell (`pins[]`), and the top-level composition "
+        "consumes those responses as nested blocks and declares the "
+        "schematic's own inter-block wiring between the promoted ports "
+        "(from `plan.json`'s `top_wiring`). Terminals per block:"
+    )
+    a("")
+    a("| Block | Terminals | Promoted to a composed port | Not exposed |")
+    a("| --- | --- | --- | --- |")
+    for entry in spot["build"]["blocks"]:
+        ports = entry.get("promoted_ports") or []
+        missing = entry.get("unpromoted_ports") or []
+        a(
+            f"| `{entry['name']}` | {len(ports) + len(missing)} | "
+            f"{', '.join(f'`{p}`' for p in ports) or '--'} | "
+            f"{', '.join(f'`{p}`' for p in missing) or '--'} |"
+        )
+    a("")
+    unexposed = [entry for entry in spot["build"]["blocks"] if entry.get("unpromoted_ports")]
+    if unexposed:
+        plural = len(unexposed) > 1
+        names = ", ".join(f"`{entry['name']}`" for entry in unexposed)
+        a(
+            f"{names} expose{'' if plural else 's'} none of "
+            f"{'their' if plural else 'its'} terminals: every group in "
+            f"{'those blocks is' if plural else 'that block is'} a library "
+            "cell placed with no declared ports, so no terminal has a pin "
+            "to promote. The pinned `gen-compose` can derive a library "
+            "cell's ports from its own pin labels "
+            "(`blocks[].cell.ports_from_labels`, klayout-tools#2927); this "
+            "flow does not request that yet, so the internal wiring of "
+            f"{'those blocks' if plural else 'that block'}, and "
+            f"{'their' if plural else 'its'} share of every top-level net, "
+            "remain undeclared -- the next in-repo step, not an upstream "
+            "wait."
+        )
+        a("")
+    top_routing = _top_level_routing(out_dir)
+    a(
+        f"The top level declared {len(top_routing['nets'])} net(s) between "
+        f"blocks -- {', '.join(f'`{n}`' for n in top_routing['nets']) or '--'} "
+        f"-- and drew {top_routing['drawn_legs']} of {top_routing['legs']} legs"
+        + (
+            f" ({', '.join(f'`{n}`' for n in top_routing['routed'])} in full)."
+            if top_routing["routed"]
+            else "; none in full."
+        )
+        + f" The chip's own terminals promoted to `pll_top` pins: "
+        f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}. "
+        + ("The router's reason per declined leg:" if top_routing["reasons"] else "")
+    )
+    a("")
+    if top_routing["reasons"]:
+        a("| Why a leg was not drawn | Legs |")
+        a("| --- | --- |")
+        for label, count in top_routing["reasons"].most_common():
+            a(f"| {label} | {count} |")
+        a("")
+    if not top_routing["drawn_legs"]:
+        approach = top_routing["reasons"].get(_ROUTE_REASON_BUCKETS[3][1], 0)
+        other = sum(count for label, count in top_routing["reasons"].items() if label != _ROUTE_REASON_BUCKETS[3][1])
+        a(
+            f"No inter-block leg is drawn. {approach} of the declined legs "
+            "are refused by the router's own-block approach rule: a leg may "
+            "approach a port only from the side that port faces, and a "
+            "composed block exposes one port per net, so a net spanning "
+            "three or more blocks in a row needs its middle blocks entered "
+            "from both sides -- which this shelf-packed floorplan's "
+            "terminals do not face."
+            + (
+                f" The other {other} clear that rule and are declined by the "
+                "spacing-aware collision check at their landing pad."
+                if other
+                else ""
+            )
+            + " That is a property of the router's port model at this "
+            "placement, not a missing declaration -- the wiring itself is "
+            "now declared, and the tool's own verdict on each leg is on "
+            "record above."
+        )
+    else:
+        a(
+            "The drawn inter-block legs are the first top-level wires this "
+            "flow has produced; the declined ones are the router's own "
+            "verdict above."
+        )
+    a("")
 
 
 def _render_routing_levers(
@@ -824,6 +1080,21 @@ def _render_routing_levers(
         a(f"- `mos_array` `interior_channel_um = {levers_block.get('interior_channel_um')!r}` on every multi-unit matched array, routed build only (klayout-tools#1531/#1835)")
         a(f"- per-net `connectivity[].layer_role = {levers_block.get('supply_layer_role')!r}` for the supplies {levers_block.get('supply_nets')}, ordered ahead of every signal net (klayout-tools#1655)")
         a(f"- per-net `connectivity[].layer_role = {levers_block.get('fanout_layer_role')!r}` for the {len(levers_block.get('fanout_nets') or [])} highest-pin-count signal nets {levers_block.get('fanout_nets')} (derived from the plan, not typed in)")
+        if levers_block.get("tap_ports"):
+            a(
+                "- `mos_array` `add_guard_ring = True` on every matched array, "
+                f"its {len(levers_block['tap_ports'])} tie pads "
+                f"({', '.join(levers_block['tap_ports'])}) wired onto the "
+                "devices' body net (klayout-tools#1493), routed build only "
+                "(issue #18)"
+            )
+        if levers_block.get("top_connectivity"):
+            a(
+                "- `pins[]` promoting each block's terminals to ports of its "
+                "composed cell, and top-level `connectivity[]` between those "
+                "ports from the schematic's own wiring (klayout-tools#1189 "
+                "nesting) -- issue #18"
+            )
         a("")
     a("| Step (run) | Levers requested | Legs drawn | Nets full / partial / none | Declined legs by reason | Shorted nodes | Routed DRC | LVS |")
     a("| --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -894,15 +1165,13 @@ def _render_routing_levers(
     residual_crossings = (final.get("declined_reasons") or {}).get("route-vs-route", 0)
     a(
         "**What the remainder needs.** With every shipped lever enabled, "
-        "the residual is the assignment problem itself: "
         f"{residual_crossings} legs are still declined as crossing an "
         "already-drawn route, one net at a time in `connectivity[]` "
-        "order, with no way to ask up front which *set* of "
-        "planes/tracks is mutually consistent -- exactly the gap "
-        "klayout-tools#1962 tracks, so #18 stays parked on it with this "
-        "narrower, measured residual. The top-level composition also "
-        "declares no connectivity at all (see the supply section below), "
-        "which no per-net lever can change."
+        "order. The layer-suggestion search that closed "
+        "klayout-tools#1962 upstream was measured on this design and "
+        "returns no assignment (see `layout/pll/README.md`); the residual "
+        "is placement-structural, and the top-level composition's own "
+        "verdict is in the top-level connectivity section above."
     )
     a("")
     supplies = sorted(
@@ -926,15 +1195,25 @@ def _render_routing_levers(
             + "."
         )
     a("")
-    a(
-        "No supply routes as a single island *across* blocks, and none can "
-        "in this build: the top-level composition declares no connectivity "
-        "at all (the composed block cells promote no ports this flow could "
-        "name), so each block's rail is drawn inside that block only. That "
-        "structural top-level gap -- not the per-block router -- is what "
-        "stands between this measurement and a design-wide rail, and it is "
-        "the input issue #156 takes from this record."
-    )
+    if (spot["build"].get("routing_levers") or {}).get("top_connectivity"):
+        a(
+            "No supply routes as a single island *across* blocks in this "
+            "build either: the top-level composition declares the supplies "
+            "between the blocks' promoted ports, and the router declines "
+            "every one of those inter-block legs (see the top-level "
+            "connectivity section above), so each block's rail is still "
+            "drawn inside that block only. The declaration issue #156 "
+            "needed from this record now exists; a design-wide rail also "
+            "needs the inter-block legs to draw."
+        )
+    else:
+        a(
+            "No supply routes as a single island *across* blocks, and none "
+            "can in this build: the top-level composition declares no "
+            "connectivity at all (the `top-connectivity` lever is off, so "
+            "the composed block cells promote no ports), so each block's "
+            "rail is drawn inside that block only."
+        )
     a("")
     a(
         "Full `klt lvs` closure (issue #18) remains open on the residual "
@@ -1029,11 +1308,15 @@ def main() -> int:
     levers_rows = _load_routing_levers_rows(out_dir)
     if levers_rows:
         checks.append(_check_levers_final_row(out_dir, levers_rows, args.record_id))
+    spot = _load_spot_check(out_dir)
+    if spot:
+        reference_check = _check_lvs_reference(spot)
+        if reference_check is not None:
+            checks.append(reference_check)
     all_pass = all(ok for _, ok, _ in checks)
 
     klt_version, pdk_info = klt_info(args.klt, args.pdk_variant)
     sha, branch, dirty = git_provenance(args.repo_root, out_dir)
-    spot = _load_spot_check(out_dir)
 
     try:
         netlist_display = args.netlist.resolve().relative_to(
@@ -1049,7 +1332,7 @@ def main() -> int:
     _render_layout_is(a, plan, build, out_dir)
     _render_layout_is_not(a, build, drc)
     if spot:
-        _render_routing_spotcheck(a, spot, build, drc, extract_top)
+        _render_routing_spotcheck(a, spot, build, drc, extract_top, plan, out_dir)
         if levers_rows:
             _render_routing_levers(a, levers_rows, spot)
     _render_device_set(a, device_rows, out_dir, plan)

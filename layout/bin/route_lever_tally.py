@@ -68,6 +68,13 @@ ROUTE_REASON_BUCKETS: tuple[tuple[str, str], ...] = (
         "(`params.gate_contact`, klayout-tools#492 -- this flow does not opt in)",
     ),
     (
+        "side *away* from its own pin",
+        "would enter a block on the side its port does not face (the router's "
+        "own-block approach rule: a leg may reach a port only from the "
+        "direction the port faces, and a composed block exposes one port "
+        "per net)",
+    ),
+    (
         "through unrelated block",
         "backbone would plough through an unrelated block's bbox (no routing "
         "channel between abutted groups)",
@@ -86,8 +93,9 @@ REASON_SHORT_LABELS: dict[str, str] = {
     ROUTE_REASON_BUCKETS[0][1]: "same-layer spacing",
     ROUTE_REASON_BUCKETS[1][1]: "route-vs-route",
     ROUTE_REASON_BUCKETS[2][1]: "bare-poly gate",
-    ROUTE_REASON_BUCKETS[3][1]: "unrelated block",
-    ROUTE_REASON_BUCKETS[4][1]: "own pin's block",
+    ROUTE_REASON_BUCKETS[3][1]: "wrong-side approach",
+    ROUTE_REASON_BUCKETS[4][1]: "unrelated block",
+    ROUTE_REASON_BUCKETS[5][1]: "own pin's block",
 }
 
 #: Envelopes whose sha256 a row cites: everything its numbers derive from.
@@ -110,17 +118,23 @@ def reason_bucket(reason: str | None) -> str:
     return "other"
 
 
-def route_stats(spot_dir: Path) -> dict[str, Any]:
+def route_stats(spot_dir: Path, include_top: bool = True) -> dict[str, Any]:
     """Aggregate what the routed spot-check's own compose responses report.
 
     Everything here is read back out of `klt gen-compose`'s responses -- net
     `status`, per-leg `routed`, and the router's own `reason` string for a
     leg it declined to draw. Nothing is inferred from the drawn stream.
+
+    `include_top=False` leaves out the top-level composition's own nets
+    (issue #18 declares inter-block connectivity there), for a per-block
+    tally that matches the per-block `build.json` rows.
     """
     status: Counter = Counter()
     reasons: Counter = Counter()
     legs = drawn = 0
     for path in sorted(spot_dir.glob("compose.*.response.json")):
+        if not include_top and path.name == "compose.top.response.json":
+            continue
         for net in _load(path).get("nets", []) or []:
             status[net.get("status") or ("routed" if net.get("routed") else "unrouted")] += 1
             for leg in net.get("legs") or []:

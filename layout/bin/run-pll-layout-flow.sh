@@ -175,11 +175,72 @@ cat > "$SPOT_DIR/lvs.request.json" <<EOF
   "schema": "klt.lvs.request/1",
   "engine": "klayout",
   "layout": { "file": "$TOP_CELL.gds", "deck": "$DECK", "top": "$TOP_CELL" },
-  "reference": { "netlist": "reference.spice", "top": "top", "form": "subckt-call", "deck": "$DECK" },
-  "options": { "flatten_reference": true, "flatten_layout": true }
+  "reference": {
+    "netlist": "reference.spice",
+    "top": "top",
+    "form": "subckt-call",
+    "deck": "$DECK",
+    "device_map": $(cat "$SPOT_DIR/reference.device_map.json")
+  },
+  "options": { "flatten_reference": true, "flatten_layout": true, "combine_devices": true }
 }
 EOF
+# `reference.device_map.json` (written by `pll_layout.py --emit-lvs-reference`,
+# issue #18) names the standard-cell library's own device wrappers, which the
+# pinned deck does not know and the appended library definitions instantiate
+# (klayout-tools#9070, fixed upstream but in no PyPI release). The reference
+# itself now carries those definitions, with the library's SI-scaled sizes
+# re-expressed in the micrometres it means (klayout-tools#9069 -- same
+# release status); without them this compare reported 42
+# `reference.unresolved_subckt_call`, a category that forces `mismatch` by
+# itself. `options.combine_devices` folds the parallel devices both sides
+# draw (a multi-finger library device is N cards in the library's SPICE and
+# N channel regions in its GDS) before the compare, so the two sides are
+# compared like with like.
 "$KLT" lvs "$SPOT_DIR/lvs.request.json" --format json > "$SPOT_DIR/lvs.json" || true
+
+# --- 5c. Reference resolution: each library cell's emitted definition vs the
+# PDK's own layout of that cell. The flattened whole-design compare above
+# cannot match anything while the analog blocks are unrouted, so on its own
+# it cannot tell a reference whose library definitions are wrong from one
+# that is merely unreachable. This can: one `klt lvs` per distinct library
+# cell the schematic instantiates, the PDK cell's GDS against the definition
+# `reference.spice` carries, both sides unflattened (a flattened reference
+# has no per-cell circuit left to select).
+LIB_GDS="$(python3 "$LAYOUT_DIR/bin/pll_layout.py" --netlist "$NETLIST" \
+  --out-dir "$SPOT_DIR" --print-stdcell-library --klt "$KLT" --pdk "$PDK_VARIANT")"
+STDCELLS="$(python3 "$LAYOUT_DIR/bin/pll_layout.py" --netlist "$NETLIST" \
+  --out-dir "$SPOT_DIR" --plan-only --print-stdcells)"
+python3 - "$SPOT_DIR" "$LIB_GDS" "$DECK" $STDCELLS <<'PY'
+import json
+import sys
+from pathlib import Path
+
+spot_dir = Path(sys.argv[1])
+lib_gds, deck, *cells = sys.argv[2:]
+device_map = json.loads((spot_dir / "reference.device_map.json").read_text())
+for cell in cells:
+    request = {
+        "schema": "klt.lvs.request/1",
+        "engine": "klayout",
+        "layout": {"file": lib_gds, "deck": deck, "top": cell},
+        "reference": {
+            "netlist": "reference.spice",
+            "top": cell,
+            "form": "subckt-call",
+            "deck": deck,
+            "device_map": device_map,
+        },
+        "options": {"combine_devices": True},
+    }
+    (spot_dir / f"lvs.libcell.{cell}.request.json").write_text(
+        json.dumps(request, indent=2) + "\n"
+    )
+PY
+for request in "$SPOT_DIR"/lvs.libcell.*.request.json; do
+  [[ -e "$request" ]] || continue
+  "$KLT" lvs "$request" --format json > "${request%.request.json}.json" || true
+done
 
 find "$SPOT_DIR" \( -name '*.gds' -o -name 'draw.*.json' -o -name 'plan.json' \) -delete
 # The spot-check's per-group generator envelopes are byte-identical to the
