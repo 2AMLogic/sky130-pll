@@ -9,6 +9,11 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-08
+
+- **PR #786**: sim: record divider Fmax boundaries for N=63 across the 45-point PVT matrix
+- **Issue #244** (closed): sim: record divider Fmax boundaries across PVT for digital T1 characterization
+
 ### 2026-12-07
 
 - **PR #784**: sim: record divider Fmax boundaries for N=64 across the 45-point PVT matrix
