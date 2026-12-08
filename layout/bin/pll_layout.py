@@ -35,8 +35,10 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -114,6 +116,41 @@ STDCELL_ROW_UM = 2.72
 #: this much per side -- nwell/pwell overhang shared with the abutting cell.
 STDCELL_BBOX_OVERHANG_UM = 0.19
 
+#: The library's SPICE view, appended to the `klt lvs` reference so the
+#: schematic's standard-cell calls resolve (issue #18): without the
+#: definitions `klt lvs` reports one `reference.unresolved_subckt_call` per
+#: instance, a category that forces `mismatch` on its own. Resolved from the
+#: same `libs_ref` the library GDS comes from -- see
+#: `Builder.stdcell_library_asset`.
+STDCELL_LIBRARY_SPICE = ("spice", f"{STDCELL_LIB}.spice")
+
+#: The ambient geometry scale the library's own SPICE is written under:
+#: every `sky130_fd_sc_hd.spice` device card spells its size in SI units
+#: (`w=420000u l=150000u`), which the PDK reads under the `.option
+#: scale=1.0u` its own `libs.tech/ngspice/all.spice` sets. `klt lvs` at the
+#: pinned `klayout-tools==0.8.0` does not honour that directive and reads
+#: `420000u` as 420000 um (klayout-tools#9069, fixed upstream 2026-12-06 in
+#: a commit no PyPI release contains), so `library_definitions_text`
+#: re-expresses exactly those tokens as the micrometres the library means.
+#: Decimal, not float: the rewrite must be exact, and `420000 * 1e-6` is not.
+STDCELL_LIBRARY_SCALE = Decimal("1e-6")
+
+#: `reference.device_map` for the library's own device names: the curated
+#: sky130 deck at the pinned build knows only `sky130_fd_pr__nfet_01v8` /
+#: `sky130_fd_pr__pfet_01v8`, and a flattened reference cannot resolve a
+#: card naming anything else. Each entry maps a wrapper to the class of the
+#: regular device the PDK defines it as -- the library's pFETs are the HVT
+#: flavour of the same 1.8 V device, and its "special" cells wrap one
+#: regular device each -- and the deck's extraction classes carry no flavour
+#: to preserve (`options.compare_mos_flavour` is off). Upstream curates these
+#: as read-side aliases (klayout-tools#9070, fixed upstream 2026-12-06, in
+#: no PyPI release); the request names them until the pin passes it.
+STDCELL_LIBRARY_DEVICE_MAP = {
+    "sky130_fd_pr__pfet_01v8_hvt": "pfet",
+    "sky130_fd_pr__special_nfet_01v8": "nfet",
+    "sky130_fd_pr__special_pfet_01v8_hvt": "pfet",
+}
+
 #: Spacing left between placed groups inside a block, and between blocks at
 #: the top level (um). Well above every curated-deck same-layer spacing rule,
 #: so block-to-block spacing is never the binding DRC constraint.
@@ -158,14 +195,23 @@ FANOUT_LAYER_ROLE = "metal4"
 #: build time, never typed in).
 FANOUT_NET_LIMIT = 4
 
+#: `mos_array`'s guard-ring tie landing pads (`params.add_guard_ring`,
+#: klayout-tools#1493), reported on the ring's own local metal -- one per
+#: side. Wiring them onto the array's body net is what gives the extracted
+#: device bodies a real, named net instead of the deck's synthesized
+#: substrate (`vsubs`) or an anonymous well node (issue #18).
+TAP_PORTS = ("TAP_N", "TAP_S", "TAP_E", "TAP_W")
+
 #: The selectable lever names (`--route-levers`), in the order issue #548
-#: applied and measured them. ``all`` (the default) and ``none`` are
-#: convenience spellings the CLI expands.
+#: applied and measured them, then the two issue #18 added. ``all`` (the
+#: default) and ``none`` are convenience spellings the CLI expands.
 ROUTE_LEVER_NAMES = (
     "cross-block-plane",
     "interior-channel",
     "supply-plane",
     "fanout-plane",
+    "tap-ring",
+    "top-connectivity",
 )
 
 
@@ -391,6 +437,11 @@ def _mos_array_group(
                 "device": card["name"],
                 "unit": index,
                 # xschem writes a MOS card as `X<name> d g s b <model>`.
+                # `mos_array` draws no per-unit body terminal, so `b` is not
+                # a composable port -- but it is the schematic's own body
+                # net, recorded here because the guard-ring tie (issue #18's
+                # tap-ring lever) is wired onto exactly this net.
+                "bulk": card["nets"][3],
                 "ports": {
                     f"U{index}_D": card["nets"][0],
                     f"U{index}_G": card["nets"][1],
@@ -587,15 +638,25 @@ def build_plan(netlist_text: str, top_subckt: str = "top") -> dict[str, Any]:
     missing = [name for name in block_order if name not in cards]
     if missing:
         raise PlanError(f"top instantiates undefined subckt(s): {missing}")
+    ports = subckt_ports(netlist_text)
 
     return {
         "top_subckt": top_subckt,
         "top_cell_name": "pll_top",
-        "blocks": [plan_block(name, cards[name]) for name in block_order],
+        # The inter-block wiring and each block's terminal list (issue #18):
+        # the top-level composition's `connectivity[]`/`pins[]` are derived
+        # from these, never typed in.
+        "top_wiring": top_wiring(netlist_text, top_subckt),
+        "blocks": [
+            {**plan_block(name, cards[name]), "ports": ports[name]}
+            for name in block_order
+        ],
     }
 
 
-def lvs_reference_text(netlist_text: str) -> str:
+def lvs_reference_text(
+    netlist_text: str, library_definitions: str = ""
+) -> str:
     """`netlist_text`, with the top level's `.subckt`/`.ends` uncommented.
 
     xschem writes the *top-level* subcircuit's own header/footer doubly
@@ -606,6 +667,13 @@ def lvs_reference_text(netlist_text: str) -> str:
     <top>` / `.ends` pair to recognise "top" as a comparable circuit at all
     (issue #18). Nothing else about the netlist is touched -- every
     subcircuit below `top` is already written in plain, uncommented SPICE.
+
+    `library_definitions` (issue #18) is appended verbatim after the
+    schematic: the standard-cell library's own definitions of every cell
+    the schematic instantiates, as `library_definitions_text` emits them.
+    The schematic calls those cells but, being a schematic, does not define
+    them; without the definitions `klt lvs` substitutes an empty placeholder
+    for each call.
     """
     lines = []
     for line in netlist_text.splitlines():
@@ -613,7 +681,75 @@ def lvs_reference_text(netlist_text: str) -> str:
         if stripped.startswith("**.subckt") or stripped.startswith("**.ends"):
             line = line.replace("**.", ".", 1)
         lines.append(line)
-    return "\n".join(lines) + "\n"
+    text = "\n".join(lines).rstrip("\n") + "\n"
+    if library_definitions:
+        text += "\n" + library_definitions.rstrip("\n") + "\n"
+    return text
+
+
+def stdcell_models(netlist_text: str, top_subckt: str = "top") -> list[str]:
+    """Every standard-cell model the netlist instantiates, sorted and unique.
+
+    The set a flattened `klt lvs` reference needs definitions for -- derived
+    from the device cards, so a cell added to the schematic is picked up by
+    the next run rather than by a hand-maintained list.
+    """
+    cards = read_cards(netlist_text)
+    models = {
+        card["model"]
+        for name, block_cards in cards.items()
+        if name != top_subckt
+        for card in block_cards
+        if card["model"].startswith(STDCELL_PREFIX)
+    }
+    return sorted(models)
+
+
+_SUBCKT_BLOCK_RE = r"(?ms)^\.subckt[ \t]+{}(?:[ \t].*?)?[ \t]*$.*?^\.ends"
+
+
+def library_definitions_text(
+    library_spice_text: str, cells: list[str]
+) -> str:
+    """The library's definitions of `cells`, sizes re-expressed in micrometres.
+
+    Copies each cell's own `.subckt ... .ends` block out of the library's
+    SPICE and rewrites the one thing the pinned `klt lvs` misreads: the
+    SI-scaled `w=`/`l=` tokens on its device cards (`w=420000u` means
+    0.42 um under the library's ambient `.option scale=1.0u`, see
+    `STDCELL_LIBRARY_SCALE`). Every such token becomes the bare micrometre
+    number the sky130 deck resolves (`w=0.42`) -- the spelling the tool's own
+    error text names as the alternative, and the one the emitted schematic
+    cards already use. Anything else in the block is untouched: a token with
+    another or no suffix is left exactly as the library wrote it, and a
+    `cells` entry the library does not define is a `PlanError` rather than a
+    silently missing definition.
+    """
+    blocks = []
+    for cell in cells:
+        match = re.search(
+            _SUBCKT_BLOCK_RE.format(re.escape(cell)), library_spice_text
+        )
+        if match is None:
+            raise PlanError(
+                f"the standard-cell library's SPICE does not define {cell!r}"
+            )
+        blocks.append(_rescale_library_block(match.group(0)))
+    return "\n\n".join(blocks) + "\n"
+
+
+_SCALED_GEOMETRY_RE = re.compile(r"\b([wl]=)([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)u\b")
+
+
+def _rescale_library_block(block: str) -> str:
+    def replace(match: re.Match[str]) -> str:
+        value = Decimal(match.group(2)) * STDCELL_LIBRARY_SCALE
+        return f"{match.group(1)}{format(value.normalize(), 'f')}"
+
+    return "\n".join(
+        _SCALED_GEOMETRY_RE.sub(replace, line) if line.startswith("X") else line
+        for line in block.splitlines()
+    )
 
 
 def supply_nets(netlist_text: str, top_subckt: str = "top") -> list[str]:
@@ -644,6 +780,60 @@ def supply_nets(netlist_text: str, top_subckt: str = "top") -> list[str]:
                 if tokens[1] not in supplies:
                     supplies.append(tokens[1])
     return supplies
+
+
+def top_level_pins(netlist_text: str, top_subckt: str = "top") -> list[str]:
+    """The top level's own pin markers of every kind, in declaration order.
+
+    `supply_nets`'s scan over `*.iopin`, `*.ipin` and `*.opin` alike -- the
+    chip's full terminal list, which is what the top-level composition
+    promotes to `pll_top` pins (issue #18).
+    """
+    pins: list[str] = []
+    for line in netlist_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(".subckt"):
+            name = stripped.split()[1:2]
+            if name and name[0] != top_subckt:
+                break
+        if re.match(r"\*\.(iopin|ipin|opin)\b", stripped):
+            tokens = stripped.split()
+            if len(tokens) >= 2 and tokens[1] not in pins:
+                pins.append(tokens[1])
+    return pins
+
+
+def subckt_ports(netlist_text: str) -> dict[str, list[str]]:
+    """`{subckt: [port, ...]}` from every `.subckt` header, top level included.
+
+    A subcircuit's port is also the name of the net it is inside the
+    subcircuit, so this is the one place a block's terminals are declared.
+    """
+    ports: dict[str, list[str]] = {}
+    for raw in netlist_text.splitlines():
+        line = raw.strip()
+        if line.startswith("**.subckt") or line.startswith(".subckt"):
+            tokens = line.replace("**.", ".", 1).split()
+            ports[tokens[1]] = tokens[2:]
+    return ports
+
+
+def top_wiring(netlist_text: str, top_subckt: str = "top") -> list[dict[str, str]]:
+    """The top level's instance cards as `{block, port, net}` rows.
+
+    Positional, as SPICE is: an instance card's nets zip against the callee's
+    own port list, so each row names one block terminal and the top-level net
+    it sits on. This is the schematic's inter-block wiring -- the part of its
+    topology no per-block `connectivity[]` can carry.
+    """
+    cards = read_cards(netlist_text)
+    ports = subckt_ports(netlist_text)
+    rows: list[dict[str, str]] = []
+    for card in cards[top_subckt]:
+        block = card["model"]
+        for port, net in zip(ports[block], card["nets"]):
+            rows.append({"block": block, "port": port, "net": net})
+    return rows
 
 
 def with_supply_plane(
@@ -804,6 +994,13 @@ class Builder:
         its GDS bytes, bboxes and DRC-clean evidence) stay exactly what
         they were before issue #548; a `rows == cols == 1` group has no
         interior gap bands at all, so the param is not added there.
+
+        With the tap-ring lever on, every matched array is additionally
+        enclosed in a guard ring (`params.add_guard_ring`,
+        klayout-tools#1493): a tap ring whose four tie pads the generator
+        reports as `TAP_PORTS`, so the composition can wire it onto the
+        devices' body net and the extracted bodies land on a real net
+        (issue #18). Same gating as the channel: the routed build only.
         """
         cell = group["id"]
         params = group["params"]
@@ -814,6 +1011,12 @@ class Builder:
             and (params["rows"] > 1 or params["cols"] > 1)
         ):
             params = {**params, "interior_channel_um": INTERIOR_CHANNEL_UM}
+        if (
+            self.route
+            and "tap-ring" in self.route_levers
+            and group["kind"] == "mos_array"
+        ):
+            params = {**params, "add_guard_ring": True}
         report = json.loads(
             self._run(
                 [
@@ -937,13 +1140,20 @@ class Builder:
         }
 
     def stdcell_library_gds(self) -> Path:
+        return self.stdcell_library_asset("gds", f"{STDCELL_LIB}.gds")
+
+    def stdcell_library_spice(self) -> Path:
+        """The library's SPICE view, for the `klt lvs` reference (issue #18)."""
+        return self.stdcell_library_asset(*STDCELL_LIBRARY_SPICE)
+
+    def stdcell_library_asset(self, *relative: str) -> Path:
         info = json.loads(
             self._run(["pdk", "find", "--pdk", self.pdk, "--format", "json"])
         )
         libs_ref = Path(info["assets"]["libs_ref"])
-        path = libs_ref / STDCELL_LIB / "gds" / f"{STDCELL_LIB}.gds"
+        path = libs_ref.joinpath(STDCELL_LIB, *relative)
         if not path.is_file():
-            raise PlanError(f"standard-cell library GDS not found: {path}")
+            raise PlanError(f"standard-cell library asset not found: {path}")
         return path
 
     # -- composition --------------------------------------------------------
@@ -955,6 +1165,7 @@ class Builder:
         origins: dict[str, dict[str, float]],
         cell_name: str,
         connectivity: list[dict[str, Any]],
+        pins: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         request: dict[str, Any] = {
             "schema": "klt.gen_compose.request/1",
@@ -967,6 +1178,11 @@ class Builder:
             },
             "options": {"cell_name": cell_name, "output": f"{cell_name}.gds"},
         }
+        # `pins[]` promotes a sub-block port to a port of the composed cell
+        # (klayout-tools#1189), which is what lets the level above address
+        # this cell's nets by name (issue #18's top-connectivity lever).
+        if pins:
+            request["pins"] = pins
         # `connectivity[]` cannot be declared without also asking the router to
         # draw it -- `gen-compose` rejects a request whose `connectivity[]` is
         # non-empty and whose `routing` block is absent. So the unrouted build
@@ -1006,13 +1222,12 @@ def group_size(report: dict[str, Any]) -> tuple[float, float]:
     return bbox["x1"] - bbox["x0"], bbox["y1"] - bbox["y0"]
 
 
-def block_connectivity(block: dict[str, Any]) -> list[dict[str, Any]]:
-    """Every net inside one block, as a `connectivity[]` entry.
+def block_port_map(block: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+    """Every net inside one block mapped to the `{block, port}` pins on it.
 
-    Declared in full -- including the many-pin supply and internal nets the
-    phase-2 point-to-point router cannot draw -- so the composition report's
-    `nets[]`/`unrouted_nets[]` split is an honest, machine-generated record of
-    exactly how much of the schematic's topology is physically wired.
+    Single-terminal nets included: the composition's router has nothing to
+    draw for them, but they are still where a block terminal lands
+    (`promoted_pins` below), so they belong in the map.
     """
     nets: dict[str, list[dict[str, str]]] = {}
     for group in block["groups"]:
@@ -1023,6 +1238,39 @@ def block_connectivity(block: dict[str, Any]) -> list[dict[str, Any]]:
         for member in group["members"]:
             for port, net in member.get("ports", {}).items():
                 nets.setdefault(net, []).append({"block": group["id"], "port": port})
+    return nets
+
+
+def block_connectivity(
+    block: dict[str, Any], tap_ports: bool = False
+) -> list[dict[str, Any]]:
+    """Every net inside one block, as a `connectivity[]` entry.
+
+    Declared in full -- including the many-pin supply and internal nets the
+    phase-2 point-to-point router cannot draw -- so the composition report's
+    `nets[]`/`unrouted_nets[]` split is an honest, machine-generated record of
+    exactly how much of the schematic's topology is physically wired.
+
+    `tap_ports` (issue #18's tap-ring lever) adds every matched array's
+    guard-ring tie pads to that array's body net, so the ring the routed
+    build draws is wired to the bulk the schematic gives those devices. A
+    group whose devices disagree on their bulk cannot take one ring -- that
+    is a `PlanError`, never a ring tied to whichever net came first.
+    """
+    nets = block_port_map(block)
+    if tap_ports:
+        for group in block["groups"]:
+            if group["kind"] != "mos_array":
+                continue
+            bulks = {member["bulk"] for member in group["members"]}
+            if len(bulks) != 1:
+                raise PlanError(
+                    f"{group['id']}: devices disagree on their bulk net {sorted(bulks)} "
+                    "-- one guard ring cannot tie them all"
+                )
+            nets[bulks.pop()].extend(
+                {"block": group["id"], "port": port} for port in TAP_PORTS
+            )
     return [
         {"net": net, "pins": pins}
         for net, pins in sorted(nets.items())
@@ -1030,26 +1278,156 @@ def block_connectivity(block: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def promoted_pins(
+    block: dict[str, Any],
+    reports: dict[str, dict[str, Any]],
+    origins: dict[str, dict[str, float]],
+    extent: tuple[float, float, float, float],
+) -> list[dict[str, str]]:
+    """`pins[]` promoting each of a block's terminals to a composed port.
+
+    One `pins[]` entry per subcircuit port the block has a pin for, naming
+    the net by the port (a subcircuit port *is* a net name inside it, and
+    `gen-compose` rejects a second name on a net its router already
+    labelled). Of a terminal's pins, the one nearest the block edge it faces
+    is promoted: the router lets a leg approach a port only from the side it
+    faces, so that pin is the block's shortest way out. A terminal with no
+    pin in the block (every terminal of a library-cell-only block) promotes
+    nothing, and the level above has to record it as unconnected.
+    """
+    by_net = block_port_map(block)
+    pins: list[dict[str, str]] = []
+    for port in block["ports"]:
+        candidates = by_net.get(port)
+        if not candidates:
+            continue
+        pins.append(
+            {
+                "net": port,
+                **min(
+                    candidates,
+                    key=lambda pin: _facing_margin(pin, reports, origins, extent),
+                ),
+            }
+        )
+    return pins
+
+
+def _facing_margin(
+    pin: dict[str, str],
+    reports: dict[str, dict[str, Any]],
+    origins: dict[str, dict[str, float]],
+    extent: tuple[float, float, float, float],
+) -> float:
+    """How far a placed pin sits from the block edge its port faces (um)."""
+    origin = origins[pin["block"]]
+    port = next(p for p in reports[pin["block"]]["ports"] if p["name"] == pin["port"])
+    x = origin["x"] + port["x_um"]
+    y = origin["y"] + port["y_um"]
+    x0, y0, x1, y1 = extent
+    return {
+        0: x1 - x,
+        180: x - x0,
+        90: y1 - y,
+        270: y - y0,
+    }[port["direction_deg"]]
+
+
+def top_connectivity(
+    wiring: list[dict[str, str]],
+    promoted: dict[str, list[dict[str, str]]],
+    cell_names: dict[str, str],
+) -> list[dict[str, Any]]:
+    """`connectivity[]` for the top level: every top net two or more blocks expose.
+
+    `promoted` is `{block name: its promoted pins[]}` and `cell_names` maps a
+    block name to the composed cell the top level places. A net reaching
+    only one promoted terminal is not a route to draw and is left out; which
+    terminals those are is `build()`'s to report, from the same rows.
+    """
+    nets: dict[str, list[dict[str, str]]] = {}
+    for row in wiring:
+        pins = promoted.get(row["block"]) or []
+        if any(pin["net"] == row["port"] for pin in pins):
+            nets.setdefault(row["net"], []).append(
+                {"block": cell_names[row["block"]], "port": row["port"]}
+            )
+    return [
+        {"net": net, "pins": pins}
+        for net, pins in nets.items()
+        if len(pins) >= 2
+    ]
+
+
+def top_chip_pins(
+    chip_pins: list[str],
+    wiring: list[dict[str, str]],
+    promoted: dict[str, list[dict[str, str]]],
+    cell_names: dict[str, str],
+) -> list[dict[str, str]]:
+    """`pins[]` promoting the chip's own terminals to `pll_top` pins.
+
+    A chip terminal is promoted through the first block that exposes it
+    under the same name. One whose name differs from every block terminal it
+    reaches is skipped rather than relabelled: `pins[]` writes its net name
+    as a label, and a second name on a net the block already labelled under
+    its own terminal's name reads back as a merged (shorted) node.
+    """
+    pins: list[dict[str, str]] = []
+    for net in chip_pins:
+        for row in wiring:
+            if row["net"] != net or row["port"] != net:
+                continue
+            if not any(pin["net"] == row["port"] for pin in promoted.get(row["block"]) or []):
+                continue
+            pins.append({"net": net, "block": cell_names[row["block"]], "port": row["port"]})
+            break
+    return pins
+
+
+def placed_extent(
+    reports: dict[str, dict[str, Any]], origins: dict[str, dict[str, float]]
+) -> tuple[float, float, float, float]:
+    """`(x0, y0, x1, y1)` of a block's placed groups, before any routing."""
+    x0 = y0 = math.inf
+    x1 = y1 = -math.inf
+    for group_id, report in reports.items():
+        bbox = report["bbox_um"]
+        origin = origins[group_id]
+        x0 = min(x0, origin["x"] + bbox["x0"])
+        y0 = min(y0, origin["y"] + bbox["y0"])
+        x1 = max(x1, origin["x"] + bbox["x1"])
+        y1 = max(y1, origin["y"] + bbox["y1"])
+    return (x0, y0, x1, y1)
+
+
 def build(
     plan: dict[str, Any],
     builder: Builder,
     supplies: list[str] | None = None,
+    chip_pins: list[str] | None = None,
 ) -> dict[str, Any]:
     """Draw and compose the whole plan; return a build summary.
 
     `supplies` is the schematic's own `*.iopin` declaration (see
-    `supply_nets`), passed in by `main` rather than stored on the plan so
-    `plan.json` -- committed evidence -- keeps exactly the shape it had
-    before issue #548's levers.
+    `supply_nets`) and `chip_pins` its full terminal list (see
+    `top_level_pins`), both passed in by `main` rather than stored on the
+    plan so `plan.json` -- committed evidence -- carries only what the
+    schematic itself declares, never a lever's selection.
     """
     summary: dict[str, Any] = {"blocks": [], "top": None}
     block_reports: list[dict[str, Any]] = []
+    promoted: dict[str, list[dict[str, str]]] = {}
+    cell_names = {block["name"]: block["cell_name"] for block in plan["blocks"]}
 
     # Issue #548's per-net levers, derived once for the whole design (the
     # fanout ranking sums pins across blocks, so it cannot be per-block).
     supplies = supplies or []
+    taps = builder.route and "tap-ring" in builder.route_levers
+    nesting = builder.route and "top-connectivity" in builder.route_levers
     connectivity_by_block = {
-        block["name"]: block_connectivity(block) for block in plan["blocks"]
+        block["name"]: block_connectivity(block, tap_ports=taps)
+        for block in plan["blocks"]
     }
     fanout_nets: list[str] = []
     if builder.route and "fanout-plane" in builder.route_levers:
@@ -1077,6 +1455,8 @@ def build(
                 FANOUT_LAYER_ROLE if "fanout-plane" in builder.route_levers else None
             ),
             "fanout_nets": fanout_nets,
+            "tap_ports": list(TAP_PORTS) if taps else [],
+            "top_connectivity": nesting,
         }
 
     for block in plan["blocks"]:
@@ -1132,12 +1512,19 @@ def build(
             connectivity = with_fanout_plane(
                 connectivity, fanout_nets, FANOUT_LAYER_ROLE
             )
+        pins = (
+            promoted_pins(block, reports, origins, placed_extent(reports, origins))
+            if nesting
+            else []
+        )
+        promoted[block["name"]] = pins
         report = builder.compose(
             f"compose.{block['name']}.request.json",
             blocks_field,
             origins,
             block["cell_name"],
             connectivity,
+            pins=pins,
         )
         summary["blocks"].append(
             {
@@ -1158,14 +1545,23 @@ def build(
                 "routing_notes": report.get("drc_hints", {}).get("notes", []),
                 "bbox_um": report["bbox_um"],
                 "size_um": [round(size[0], 3), round(size[1], 3)],
+                # Issue #18: which of the block's own terminals the composed
+                # cell exposes to the level above, and which it does not.
+                "promoted_ports": [pin["net"] for pin in pins],
+                "unpromoted_ports": [
+                    port for port in block["ports"] if port not in {pin["net"] for pin in pins}
+                ],
             }
         )
         block_reports.append(report)
 
-    # Top level: place the four composed block cells. A `gen-compose`
-    # response is not itself a valid composition *input* (it carries no
-    # `generator` field and no `ports[]`), so the inline block report is
-    # rebuilt from it -- see layout/pll/README.md's friction section.
+    # Top level: place the composed block cells. With the top-connectivity
+    # lever on, each block is its own `gen-compose` response -- which this
+    # pin's `gen-compose` reports as a valid block input (klayout-tools
+    # #1189), carrying the ports its `pins[]` promoted -- and the request
+    # declares the schematic's inter-block wiring from `plan["top_wiring"]`.
+    # Without it, the response is reduced to geometry and bare placement as
+    # before: a hand-forged report with no ports and no connectivity.
     sizes = [
         (
             report["cell_name"],
@@ -1175,31 +1571,49 @@ def build(
         for report in block_reports
     ]
     origins, size = shelf_pack(sizes, sum(s[1] for s in sizes) + 1.0, BLOCK_SPACING_UM)
-    top_blocks = [
-        {
-            "id": report["cell_name"],
-            "generator_report": {
-                "generator": "gen-compose",
-                "cell_name": report["cell_name"],
-                "gds_path": report["gds_path"],
-                "bbox_um": report["bbox_um"],
-                "ports": [],
-            },
-        }
-        for report in block_reports
-    ]
+    connectivity: list[dict[str, Any]] = []
+    pins: list[dict[str, str]] = []
+    if nesting:
+        top_blocks = [
+            {"id": report["cell_name"], "generator_report": report}
+            for report in block_reports
+        ]
+        connectivity = top_connectivity(plan["top_wiring"], promoted, cell_names)
+        if "supply-plane" in builder.route_levers:
+            connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
+        pins = top_chip_pins(
+            chip_pins or [], plan["top_wiring"], promoted, cell_names
+        )
+    else:
+        top_blocks = [
+            {
+                "id": report["cell_name"],
+                "generator_report": {
+                    "generator": "gen-compose",
+                    "cell_name": report["cell_name"],
+                    "gds_path": report["gds_path"],
+                    "bbox_um": report["bbox_um"],
+                    "ports": [],
+                },
+            }
+            for report in block_reports
+        ]
     top = builder.compose(
         "compose.top.request.json",
         top_blocks,
         origins,
         plan["top_cell_name"],
-        connectivity=[],
+        connectivity,
+        pins=pins,
     )
     summary["top"] = {
         "cell_name": top["cell_name"],
         "gds_path": top["gds_path"],
         "bbox_um": top["bbox_um"],
         "size_um": [round(size[0], 3), round(size[1], 3)],
+        "declared_nets": len(connectivity),
+        "routed_nets": sum(1 for n in top.get("nets", []) if n.get("routed")),
+        "promoted_pins": [pin["net"] for pin in pins],
     }
     return summary
 
@@ -1236,9 +1650,10 @@ def main(argv: list[str] | None = None) -> int:
         help=(
             "which routing levers the routed build requests from klt, as a "
             "comma-separated subset of cross-block-plane, interior-channel, "
-            "supply-plane, fanout-plane (issue #548), or 'all' (default) or "
-            "'none'. The unrouted (--no-route) build is unaffected by this "
-            "flag whichever way it is spelled"
+            "supply-plane, fanout-plane (issue #548), tap-ring, "
+            "top-connectivity (issue #18), or 'all' (default) or 'none'. The "
+            "unrouted (--no-route) build is unaffected by this flag "
+            "whichever way it is spelled"
         ),
     )
     ap.add_argument(
@@ -1250,22 +1665,49 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     ap.add_argument(
+        "--print-stdcells",
+        action="store_true",
+        help=(
+            "print every standard-cell model the schematic instantiates, one "
+            "per line (for the shell driver's per-cell `klt lvs` check)"
+        ),
+    )
+    ap.add_argument(
+        "--print-stdcell-library",
+        action="store_true",
+        help="print the path of the standard-cell library's GDS and stop",
+    )
+    ap.add_argument(
         "--emit-lvs-reference",
         action="store_true",
         help=(
             "also write reference.spice (the schematic netlist with its top "
-            "level's .subckt/.ends uncommented -- see lvs_reference_text) "
-            "for use as a `klt lvs` reference netlist"
+            "level's .subckt/.ends uncommented and the standard-cell "
+            "library's definitions appended -- see lvs_reference_text) plus "
+            "reference.device_map.json (the library's device wrappers, for "
+            "the `klt lvs` request) for use as a `klt lvs` reference"
         ),
     )
     args = ap.parse_args(argv)
 
     netlist_text = args.netlist.read_text()
     plan = build_plan(netlist_text)
+    stdcells = stdcell_models(netlist_text, plan["top_subckt"])
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n")
     if args.emit_lvs_reference:
-        (args.out_dir / "reference.spice").write_text(lvs_reference_text(netlist_text))
+        definitions = ""
+        if stdcells:
+            library = Builder(
+                klt_submit.klt_command(args.klt), args.pdk, args.out_dir, route=False
+            ).stdcell_library_spice()
+            definitions = library_definitions_text(library.read_text(), stdcells)
+        (args.out_dir / "reference.spice").write_text(
+            lvs_reference_text(netlist_text, definitions)
+        )
+        (args.out_dir / "reference.device_map.json").write_text(
+            json.dumps(STDCELL_LIBRARY_DEVICE_MAP if stdcells else {}, indent=2) + "\n"
+        )
     if args.print_blocks:
         for block in plan["blocks"]:
             has_stdcells = any(g["kind"] == "stdcell" for g in block["groups"])
@@ -1273,18 +1715,29 @@ def main(argv: list[str] | None = None) -> int:
                 f"{block['name']} {block['cell_name']} "
                 f"{'stdcell' if has_stdcells else '--'}"
             )
+    if args.print_stdcells:
+        for cell in stdcells:
+            print(cell)
     if args.plan_only:
         return 0
 
+    klt = klt_submit.klt_command(args.klt)
+    if args.print_stdcell_library:
+        print(Builder(klt, args.pdk, args.out_dir, route=False).stdcell_library_gds())
+        return 0
+
     builder = Builder(
-        klt_submit.klt_command(args.klt),
+        klt,
         args.pdk,
         args.out_dir,
         route=not args.no_route,
         route_levers=parse_route_levers(args.route_levers),
     )
     summary = build(
-        plan, builder, supplies=supply_nets(netlist_text, plan["top_subckt"])
+        plan,
+        builder,
+        supplies=supply_nets(netlist_text, plan["top_subckt"]),
+        chip_pins=top_level_pins(netlist_text, plan["top_subckt"]),
     )
     summary["totals"] = plan_totals(plan)
     (args.out_dir / "build.json").write_text(json.dumps(summary, indent=2) + "\n")

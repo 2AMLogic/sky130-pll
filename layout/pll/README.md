@@ -14,17 +14,7 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record**: `20261121-015858-147252b9` — the buffered top with every
-shipped routing lever requested in its routed spot-check (issue #548),
-verdict **PASS**. It is *not* what `reports/LATEST` names, on purpose: its
-raw evidence lives in the fleet artifact store (DR-012), and the signoff
-superseded-record guard requires `LATEST` to name the record
-`signoff/run-signoff.sh` item 3 cites — a clean CI checkout cannot verify a
-manifest-only record yet
-([klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
-Re-pointing `LATEST` is tracked by issue #459; until then read the newest
-record directly at
-[`reports/20261121-015858-147252b9/record.md`](reports/20261121-015858-147252b9/record.md).
+**Newest record**: `20261208-220153-48581b3f` — the routed spot-check with every shipped routing lever plus issue #18's tap-ring and top-connectivity levers: the LVS reference resolves its standard cells (12 of 12 library cells match their own PDK layout), every device body reads back on its schematic net, and the top level declares its inter-block wiring — while `klt lvs` itself is still `mismatch`. Verdict **PASS**. It is *not* what `reports/LATEST` names, on purpose: its raw evidence lives in the fleet artifact store (DR-012), and the signoff superseded-record guard requires `LATEST` to name the record `signoff/run-signoff.sh` item 3 cites — a clean CI checkout cannot verify a manifest-only record yet ([klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)). Re-pointing `LATEST` is tracked by issue #459; until then read the newest record directly at [`reports/20261208-220153-48581b3f/record.md`](reports/20261208-220153-48581b3f/record.md).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and
@@ -76,12 +66,16 @@ would otherwise have to discover for themselves:
 
 - **Not routed.** No inter-device interconnect is drawn. The full schematic
   topology *is* recorded — machine-derived — in each record's `plan.json`
-  (every group member carries its schematic device name and its port-to-net
-  mapping), and the record reports how many nets that is per block. But the
-  GDS carries no wires. The one router available (`klt gen-compose`'s) now
-  gets every shipped routing lever this generator can request (second
+  (every group member carries its schematic device name, its port-to-net
+  mapping and its bulk net; the plan also carries each block's terminal
+  list and the top level's own wiring), and the record reports how many
+  nets that is per block. But the GDS carries no wires. The one router
+  available (`klt gen-compose`'s) now gets every shipped routing lever this
+  generator can request (second
   plane, interior channels, per-net supply/fanout planes — issue #548, see
-  the routing-lever measurement below) and still leaves most nets undrawn:
+  the routing-lever measurement below — plus, since issue #18, a guard ring
+  around every matched array and the top level's inter-block wiring) and
+  still leaves most nets undrawn:
   the residual is not an unrequested capability. The router's
   plane/track assignment problem (klayout-tools#1962) has since closed
   upstream and was measured on this design (see the layer-suggestion
@@ -100,8 +94,11 @@ would otherwise have to discover for themselves:
   run is attempted against it (a foregone mismatch is not evidence). Since
   issue #18, `klt lvs` *is* run against the routed routing-spot-check build
   and its result — a large, honest mismatch, not a "clean" claim — is
-  recorded in full; see each record's own LVS (spot-check) section. Full LVS
-  closure is still issue #18, blocked on the routing gaps below.
+  recorded in full; see each record's own LVS (spot-check) section. What
+  that comparison now has, and what it still lacks, is under "The comparison
+  itself" below: the reference resolves its standard cells and every device
+  body reads back on its schematic net, and the remaining miss is routing —
+  inside the analog blocks, between the blocks, and across the divider.
 - **Not a floorplan anyone optimized.** Groups are shelf-packed and blocks
   are placed in a row; area utilization is poor and no matching, symmetry, or
   noise-isolation intent beyond `klt gen`'s own matched-array topology is
@@ -134,6 +131,8 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | ~~`mos_array` emits one opaque hierarchical cell with no internal routing channel reserved between rows/columns, and `gen-compose` treats every placed block as a solid obstacle with no notion of navigable space inside it — so a pin on any unit device not on the array's outermost reachable row/column is structurally unroutable, for any net, regardless of placement spacing~~ **Fixed upstream** (`mos_array` `interior_channel_um` + `navigable_regions`, and `gen-compose` subtracting those regions from the block's obstacle bbox) | [klayout-tools#1531](https://github.com/2AMLogic/klayout-tools/issues/1531) (closed) | The routed spot-check build now requests `interior_channel_um = 1.0` on every multi-unit matched array (routed build only — the shipped stream's geometry is unchanged); issue #548 measured the full lever ladder, see the routing-lever measurement section below and the newest record's own table. The row-channel split below stays (it is free, already shipped, and buys *placement* space the channel does not) |
 | ~~No per-net track/layer allocation between nets: one routing plane per request, so crossing nets on that plane are an unresolvable short~~ **Fixed upstream** (per-net track allocation inside a plane, and per-net `connectivity[].layer_role` / `legs[].layer_role` planes) | [klayout-tools#1467](https://github.com/2AMLogic/klayout-tools/issues/1467) (closed), [klayout-tools#1655](https://github.com/2AMLogic/klayout-tools/issues/1655) (closed) | The routed spot-check build puts the supplies on their own plane (ordered ahead of every signal net) and the highest-fanout signal nets on the next one up, both derived from the plan (issue #548) |
 | A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — **not in the pinned `klayout-tools==0.8.0`**: `v0.10.0` (2026-12-05) is the first release past that merge (`gh api .../compare/v0.10.0...ca09759e` → `status: behind`), so the gap stays live for this flow until the pin moves (issue #645); the family's open descendant is [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325)) | Not worked around: the second-plane lever stays on (it measurably helps), the newest record tabulates the shorted-node count and routed-build DRC per lever step, and the final configuration measures 0 shorted nodes — the supply plane removes the specific collision. Any stream cited downstream must keep that 0 |
+| The `klt lvs` reference reader does not honour a library's ambient `.option scale=1.0u` (its `w=420000u` reads as 420000 um), and the curated sky130 device map lacks the standard-cell library's `pfet_01v8_hvt` and two `special_*` device wrappers — so a library's own SPICE cannot serve as a reference source as shipped **Fixed upstream** (klayout-tools PR #9084 and #9074, merged 2026-12-06) — **not in the pinned `klayout-tools==0.8.0`**, nor in any PyPI release | [klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069), [klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070) (closed) | `pll_layout.py` appends the library's definition of every instantiated cell to `reference.spice` with its sizes re-expressed as the bare micrometres the library means, and the request's `reference.device_map` names the three wrappers ("The comparison itself", below). Both are pinned-reader workarounds, to drop when the pin passes those fixes; the record asserts the result per cell against the PDK's own GDS |
+| `gen-compose` nesting exposes one port per net per composed block, and a parent-level leg may approach a port only from the side it faces — so a net across three sibling blocks in a row cannot be wired at the parent level | [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522) (open) | Not worked around: the `top-connectivity` lever declares the inter-block wiring and promotes every analog block's terminals, and the record tabulates the router's own verdict per leg (0 of 12 drawn on this design) |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
 `main`** and reached this repo only through the PyPI pin
@@ -188,8 +187,9 @@ legs are still declined one at a time as "crosses already-routed net" with no
 way to ask up front which set of assignments is mutually consistent — plus
 the cross-plane drawn-short defect
 ([klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024))
-the second-plane lever exposes, and the absence of any top-level
-connectivity in this flow's composition. Distinct from the long-closed
+the second-plane lever exposes, and — until the `top-connectivity` lever
+below declared it — the absence of any top-level connectivity in this
+flow's composition. Distinct from the long-closed
 #1057/#1197 (route-vs-route shorting) and #1467 (inter-net track/layer
 allocation, also closed) — those were contention *between* nets; the
 residual is that no combination-level assignment exists over them.
@@ -351,8 +351,9 @@ exactly on this host before any lever):
 - every lever is accepted by the pinned tool — no rejection text to quote;
 - the supplies **route in full inside every block that declares them**
   (the per-block rail result issue #156 consumes) — no design-wide rail
-  exists or can, because the top-level composition declares no
-  connectivity at all;
+  existed, because the top-level composition declared no connectivity at
+  all (it declares it since the `top-connectivity` lever below; the
+  inter-block legs still do not draw);
 - the second-plane lever introduces a drawn short plus `met2.space.1`
   violations (klayout-tools#7024, filed with a two-net minimal repro);
   the supply plane removes that short here and the final configuration
@@ -527,40 +528,103 @@ Both are properties of this flow's placement and cap drawing — devices
 shelf-packed in `(flavor, W, L)` order with no regard to connectivity,
 plates drawn with no via stack — not of which plane a net is given.
 
-**What the comparison itself still lacks.** The same run shows the LVS
-request could not come back clean against any layout. Its reference carries
-the 42 standard-cell instance calls but none of the library's definitions,
-so `klt lvs` reports 42 `reference.unresolved_subckt_call` — a category that
-forces `mismatch` by itself. Appending the PDK's own `sky130_fd_sc_hd.spice`
-and naming its two `sky130_fd_pr__special_*` device wrappers in
-`reference.device_map` (as the PDK defines them: one regular device each)
-clears that category at the fix commit and brings the reference to 749
-devices, equal to the layout's. None match: the flattened top-level compare
-fails as a whole while the analog blocks are unrouted, and independently the
-library's sizes are misread — it writes them in standard SI (`w=420000u`),
-which `klt lvs` reads as 420000 um, so a one-device compare with that
-spelling mismatches where `w=0.42u` matches (filed as
-[klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069);
-the wrapper names are
-[klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070)).
-One further category at the fix commit is absent at the pinned `0.8.0`:
-`device.unmerged_fingers` (19) asks for `options.combine_devices: true`. And
-`device.body_unverified` reports 372 NMOS and 44 PMOS bodies resolved against
-deck-synthesized nets, because no tap geometry carries a named net — the
-absence #156 records for the supply read.
+**What the comparison itself lacked at that point.** The same run showed the
+LVS request could not come back clean against any layout: its reference
+carried the 42 standard-cell instance calls but none of the library's
+definitions, the library's sizes were misread once appended, device
+combination was off, no tap geometry carried a named net, and the top level
+declared no connectivity. Each of those is closed or measured below.
 
-**Disposition: nothing adopted.** No pin bump: the fix is unreleased, the
-grader pin is #645's to move, and the request unchanged gains three nets and
+**Disposition: nothing adopted from the search.** No pin bump for it: at the
+time the fix was unreleased and the request unchanged gained three nets and
 a clean routed-build DRC but no LVS movement. No `suggest-layers` lever in
 `pll_layout.py`: on this design it returns no assignment to replay (the
 search gives a caller nothing for a partial result —
 [klayout-tools#9071](https://github.com/2AMLogic/klayout-tools/issues/9071)).
 No typed-in planes for `DNN` and `UPN`: they are specific to this exact
-placement and do not change the verdict. Closing #18's LVS criterion needs
-what this trial isolates — a reference that resolves the standard cells and
-reads their sizes, device combination and named tap nets on the layout side,
-top-level connectivity, and a placement whose connected pins do not sit
-under each other's supply routes — none of it a plane assignment.
+placement and do not change the verdict.
+
+### The comparison itself (issue #18)
+
+The next increment took the four items that trial isolated which are not
+placement, at the same `klayout-tools==0.8.0` pin (no release past `0.10.0`
+existed, and `0.10.0` itself predates every fix cited below). Measured on
+this design's own routed spot-check; the newest record's "LVS (spot-check)"
+section is the evidence.
+
+| | Before (`20261121-015858-147252b9`) | After |
+| --- | --- | --- |
+| `reference.unresolved_subckt_call` | 42 | 0 |
+| Reference devices / layout devices | 95 / 749 | 749 / 749 (579 / 579 once combined) |
+| `body_verification.status` | `unverified` (372 NMOS, 44 PMOS) | `verified` |
+| Top-level nets declared / legs drawn | 0 / 0 | 5 / 0 of 12 |
+| Legs drawn (blocks + top) | 111 / 365 | 211 / 482 |
+| Nets fully routed inside the blocks | 14 | 12 |
+| Shorted nodes / routed-build DRC | 0 / 4 | 0 / 4 (`met2.space.1`) |
+| `klt lvs` | `mismatch`, 1489 | `mismatch`, 1993 |
+
+- **The reference resolves its standard cells.** `reference.spice` now
+  carries the library's own definition of every cell the schematic
+  instantiates (`stdcell_models`, derived from the device cards), and
+  `reference.device_map.json` names the three device names the pinned deck
+  does not know (`pfet_01v8_hvt` and the two `special_*` wrappers), each
+  mapped to the class of the regular device the PDK defines it as. Two
+  upstream fixes are closed but in no release — the wrapper names
+  ([klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070))
+  and the SI-scaled sizes, `w=420000u` read as 420000 um
+  ([klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069))
+  — so this flow states both itself: the device map in the request, and the
+  sizes re-expressed as the bare micrometres the library means
+  (`library_definitions_text`, exact decimal rescale under the library's
+  ambient `.option scale=1.0u`). Both are pinned-reader workarounds to drop
+  when the pin passes those fixes. The record asserts the result with a
+  routing-independent check: one `klt lvs` per instantiated library cell,
+  the PDK cell's own GDS against the emitted definition — all 12 `match`
+  (nets and devices), where none matches with the library's own spelling.
+- **`options.combine_devices` is on.** Accepted at the pin; both sides go
+  749 → 579 devices, the same parallel devices folded on each (the
+  `device.unmerged_fingers` diagnostic that motivates it exists only at
+  later builds, so the count change is the evidence at this one).
+- **Every device body is on its schematic net.** The `tap-ring` lever
+  encloses each matched array in a guard ring (`mos_array`
+  `add_guard_ring`) and wires the ring's four tie pads onto the devices'
+  bulk net, which `plan.json` now records per member. All 127 tie legs
+  route, and `klt extract` reads every body back on a real net: the NMOS
+  through the common substrate onto `GND`, the analog PMOS wells onto `VDD`.
+  The cost is real and recorded: the rings reshape the shelf packing, and
+  two nets that routed in full before (`clk_buf`'s and `vco_ring5`'s) no
+  longer do — 14 → 12 — while drawn legs rise 111 → 211, 127 of them ties.
+  A layout with tied bodies is worth more than two diagnostic nets.
+- **The top level declares its wiring.** The `top-connectivity` lever
+  promotes each block's terminals to ports of its composed cell (`pins[]`,
+  klayout-tools#1189 nesting, which the pinned `gen-compose` supports) and
+  the top composition declares the schematic's own inter-block nets
+  between them (`plan.json`'s `top_wiring`, read from the instance cards).
+  Every analog block exposes all of its terminals; the divider exposes
+  none, because its library cells are placed with no declared ports — the
+  pinned `gen-compose` can derive them from the cells' pin labels
+  (`ports_from_labels`, klayout-tools#2927) and this flow does not ask yet.
+  The router draws none of the 12 inter-block legs: ten are refused by its
+  approach rule (a leg may enter a block only on the side its port faces,
+  and a composed block exposes one port per net, so a net across three
+  blocks in a row cannot be entered from both sides in the middle one —
+  [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522)),
+  two clear that and are declined at their landing pad. The declaration
+  issue #156 needed from this record exists; a design-wide rail also needs
+  those legs to draw.
+
+**What remains is routing, and it is a miss, recorded as one.** The
+compare is still `mismatch` with nothing matched. Its raw count rose
+(1489 → 1993) for the same reason the reference grew: the library's 654
+devices are now in the reference and each is unmatched while the divider is
+unwired, where before they were absent from the compare altogether. The
+layout is still unwired inside the
+analog blocks (placement-structural, above), between the blocks (the
+router's port model, above), and across the divider (its cells' ports are
+derivable but not yet declared) -- and a flattened whole-design compare can
+only match once it is. None of the three is an upstream wait;
+the first is the placement rework the issue's scope call keeps out of this
+increment, and the other two are the next in-repo steps.
 
 ## Directory layout
 
@@ -587,8 +651,11 @@ layout/pll/
       renders/overview.png   # `klt render` all-layer overview
       report.md              # `klt report --format github-summary` rendering
       route-spot-check/      # the same build with the router enabled (GDS deleted)
-        reference.spice      # schematic netlist, top level's .subckt/.ends uncommented for `klt lvs`
+        reference.spice      # schematic netlist, top level's .subckt/.ends uncommented for `klt lvs`,
+                            # with the standard-cell library's definitions appended (issue #18)
+        reference.device_map.json    # the library's device wrappers, for the request's reference.device_map
         lvs.request.json, lvs.json   # `klt lvs` request/result against the routed build (issue #18)
+        lvs.libcell.<cell>.json      # one `klt lvs` per library cell: its emitted definition vs the PDK GDS
 ```
 
 `<record-id>` and the `dirty` flag follow the same convention as
