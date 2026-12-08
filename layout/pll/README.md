@@ -14,17 +14,7 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record**: `20261121-015858-147252b9` — the buffered top with every
-shipped routing lever requested in its routed spot-check (issue #548),
-verdict **PASS**. It is *not* what `reports/LATEST` names, on purpose: its
-raw evidence lives in the fleet artifact store (DR-012), and the signoff
-superseded-record guard requires `LATEST` to name the record
-`signoff/run-signoff.sh` item 3 cites — a clean CI checkout cannot verify a
-manifest-only record yet
-([klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
-Re-pointing `LATEST` is tracked by issue #459; until then read the newest
-record directly at
-[`reports/20261121-015858-147252b9/record.md`](reports/20261121-015858-147252b9/record.md).
+**Newest record**: `20261208-220153-48581b3f` — the routed spot-check with every shipped routing lever plus issue #18's tap-ring and top-connectivity levers: the LVS reference resolves its standard cells (12 of 12 library cells match their own PDK layout), every device body reads back on its schematic net, and the top level declares its inter-block wiring — while `klt lvs` itself is still `mismatch`. Verdict **PASS**. It is *not* what `reports/LATEST` names, on purpose: its raw evidence lives in the fleet artifact store (DR-012), and the signoff superseded-record guard requires `LATEST` to name the record `signoff/run-signoff.sh` item 3 cites — a clean CI checkout cannot verify a manifest-only record yet ([klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)). Re-pointing `LATEST` is tracked by issue #459; until then read the newest record directly at [`reports/20261208-220153-48581b3f/record.md`](reports/20261208-220153-48581b3f/record.md).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and

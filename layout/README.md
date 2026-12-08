@@ -5,14 +5,14 @@ Two flows live here, both headless and repeatable, both driven by
 
 | Directory | What it is | Issue |
 | --- | --- | --- |
-| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice` — start at `pll/README.md`, then the current record's `record.md` (`pll/reports/LATEST`). **Newest record** `20261121-015858-147252b9`, the routing-lever measurement top (issue #548) — deliberately not `LATEST` yet, see `pll/README.md` | #16 |
+| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice` — start at `pll/README.md`, then the current record's `record.md` (`pll/reports/LATEST`). **Newest record** `20261208-220153-48581b3f`, issue #18's LVS increment (reference resolved, device bodies tied, top-level wiring declared; `klt lvs` still `mismatch`) — deliberately not `LATEST` yet, see `pll/README.md` | #16 |
 | [`pll/erc-reports/`](pll/erc-reports/) | **`klt erc` supply-spec evidence** against that same layout — the structural power-delivery read T1 item 11 is graded from, driven by [`pll/erc-supply-spec.json`](pll/erc-supply-spec.json) | #147 |
 | `trivial-cell/` | The DRC/LVS flow's own gating proof on a trivial known-good cell, plus its negative controls | #2 |
 
 The PLL layout is a **device-level floorplan**: every device the schematic
 declares is physically drawn at its own W/L, and the extracted device set is
 checked back against the schematic. It is **DRC-clean** (issue #17, since
-2026-09-05) but still **not routed and not LVS-compared**. `pll/README.md`'s
+2026-09-05) but still **not routed and not LVS-clean** (`klt lvs` is run on the routed spot-check and records a mismatch). `pll/README.md`'s
 "What it is not" section states the remaining gaps in full; LVS-clean closure
 is #18.
 

@@ -68,12 +68,13 @@ def note_record_id(readme: Path) -> str:
 
 
 class NewestRecordReferenceTests(unittest.TestCase):
-    def test_newest_record_is_the_lever_measurement_pass_record(self):
+    def test_newest_record_is_the_lvs_increment_pass_record(self):
         # Guard the fixture itself: the newest record directory must be the
-        # PASS routing-lever measurement record this note exists to surface
-        # (issue #548). If a newer record lands, this note (and the pointer
-        # checks below) must be updated in the same change.
-        self.assertEqual(newest_record_id(), "20261121-015858-147252b9")
+        # PASS record this note exists to surface -- issue #548's lever
+        # measurement, then issue #18's LVS increment on top of it. If a
+        # newer record lands, this note (and the pointer checks below) must
+        # be updated in the same change.
+        self.assertEqual(newest_record_id(), "20261208-220153-48581b3f")
 
     def test_pll_readme_note_names_newest_record(self):
         self.assertEqual(
