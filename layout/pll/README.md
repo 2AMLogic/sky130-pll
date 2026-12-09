@@ -796,7 +796,8 @@ is the nearer half of the block.
   reason; filed generically as
   [klayout-tools#9629](https://github.com/2AMLogic/klayout-tools/issues/9629).
 - **Result with every request dropped = the unchanged build:** 1 of 12
-  inter-block legs drawn (the `VDD` leg of the section above), the rest
+  inter-block legs drawn (the `VDD` leg of "The routed spot-check at the
+  klayout-tools#9607 pin" below), the rest
   declined at the block-interior crossing or the pin-layer check. No
   `klt drc` / `extract` / `lvs` was run on it; no record was minted.
 - **Not adopted, still a miss.** The clean `klt lvs` this issue asks for is
