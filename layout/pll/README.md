@@ -792,11 +792,15 @@ is. The three are in different states at this pin:
   inter-block legs were **not re-measured** in this pass (the default flow
   ran without requesting `pins[].request.direction_deg`, above), so there is
   no measured state to report; that measurement is what remains live on #18.
-- **Across the divider** -- klayout-tools#9525, #9526 and #9527 are fixed
-  and working at this pin (all nine signal terminals promoted, no leg refused
-  as reached from behind). What remains is the in-repo request-shape
-  trade-off measured above: one routing plane's worth of crossing refusals
-  plus the 20 `met1.space.1` violations.
+- **Across the divider** -- klayout-tools#9525 and #9526 are fixed and
+  measured working at this pin (all nine signal terminals promoted, no leg
+  refused as reached from behind). #9527's fix is in the pin, but its own
+  path -- a parent composition consuming a promoted label-derived port -- was
+  **not run** in this pass. Of the scope that was measured, what remains is
+  the in-repo request-shape trade-off above: one routing plane's worth of
+  crossing refusals plus the 20 `met1.space.1` violations. The supply nets
+  and the grading of the extraction envelopes against the schematic
+  partition are also unmeasured (see "Not measured here" above).
 
 ## Directory layout
 
