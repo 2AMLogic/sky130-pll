@@ -71,10 +71,10 @@ class NewestRecordReferenceTests(unittest.TestCase):
     def test_newest_record_is_the_lvs_increment_pass_record(self):
         # Guard the fixture itself: the newest record directory must be the
         # PASS record this note exists to surface -- issue #548's lever
-        # measurement, then issue #18's LVS increment, then its re-run at the git-commit klt pin, then its re-run at the klayout-tools#9607 pin. If a
+        # measurement, then issue #18's LVS increment, then its re-run at the git-commit klt pin, then its re-run at the klayout-tools#9607 pin, then its re-run at the klayout-tools#9622 pin. If a
         # newer record lands, this note (and the pointer checks below) must
         # be updated in the same change.
-        self.assertEqual(newest_record_id(), "20261209-143622-c833221e")
+        self.assertEqual(newest_record_id(), "20261209-190714-3dc696f5")
 
     def test_pll_readme_note_names_newest_record(self):
         self.assertEqual(
