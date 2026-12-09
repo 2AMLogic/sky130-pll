@@ -142,5 +142,51 @@ class TopLevelTallyTests(unittest.TestCase):
         self.assertEqual(top["ports"], ["VDD"])
 
 
+class UnexposedTerminalsTests(unittest.TestCase):
+    """The paragraph a record prints for a block that exposes no terminal.
+
+    Issue #18 measured `ports_from_labels` on this design and did not adopt
+    it, so the record must state the upstream gaps it found and must not
+    call the divider's wiring "the next in-repo step".
+    """
+
+    def _render(self, names: list[str]) -> str:
+        run_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(run_dir.cleanup)
+        spot_dir = Path(run_dir.name) / "route-spot-check"
+        spot_dir.mkdir()
+        (spot_dir / "compose.top.response.json").write_text(json.dumps({"nets": []}))
+        spot = {
+            "build": {
+                "top": {"promoted_pins": []},
+                "routing_levers": {"top_connectivity": True},
+                "blocks": [
+                    {
+                        "name": name,
+                        "promoted_ports": [],
+                        "unpromoted_ports": ["VDD", "GND", "CLK"],
+                    }
+                    for name in names
+                ],
+            }
+        }
+        lines: list[str] = []
+        render._render_top_level(lines.append, spot, Path(run_dir.name))
+        return "\n".join(lines)
+
+    def test_an_unexposed_block_is_an_upstream_wait_naming_the_measured_gaps(self):
+        text = self._render(["divider_intN"])
+        self.assertIn("`divider_intN` exposes none of its terminals", text)
+        for number in ("9525", "9526", "9527"):
+            self.assertIn(f"klayout-tools#{number}", text)
+        self.assertIn("an upstream wait", text)
+        self.assertNotIn("next in-repo step", text)
+        self.assertIn("measured and not adopted", text)
+
+    def test_several_unexposed_blocks_are_named_together(self):
+        text = self._render(["divider_intN", "other"])
+        self.assertIn("`divider_intN`, `other` expose none of their terminals", text)
+
+
 if __name__ == "__main__":
     unittest.main()
