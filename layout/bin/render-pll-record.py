@@ -738,9 +738,10 @@ def _render_routing_spotcheck(
             "residual short survives the router's own route-vs-route check "
             "(which this `klt` pin does have, and which fires on the legs "
             "counted in the table above); it is a coverage gap in that "
-            "check, reproduced on `klt`'s own default generator output and "
-            "filed upstream as "
-            "[klayout-tools#1197](https://github.com/2AMLogic/klayout-tools/issues/1197)."
+            "check. See the friction table in `layout/pll/README.md` for "
+            "the upstream issue that tracks the current instance (the "
+            "earlier #1197 / #7024 / #7325 fixes are closed and do not "
+            "cover it)."
         )
     else:
         a(
