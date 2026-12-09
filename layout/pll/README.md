@@ -776,6 +776,34 @@ against `.subckt divider_intN` with both sides flattened.
   is append-only and left as emitted; the generator no longer writes either
   claim.
 
+#### The inter-block legs with a stated port direction (klayout-tools#9522), measured, not adopted
+
+The row above left one thing unmeasured: the top-level inter-block legs with
+`pins[].request.direction_deg` (klayout-tools#9523, the fix for #9522, is an
+ancestor of the pin: `gh api .../compare/773f1934...05258cd6` ->
+`behind_by: 125`). Run on 2026-12-09 at `773f1934` with a throwaway driver
+(not committed; it wraps `promoted_pins` and `Builder.compose` and touches no
+file in the repo): each promoted terminal was asked to face the side of its
+block toward the centroid of the other blocks on its net, wherever that side
+is the nearer half of the block.
+
+- **Nothing could be requested.** Of 12 terminals, 9 were asked for a
+  direction and all 9 were refused by `gen-compose` with
+  `port_request_on_connectivity_port` ("wired by connectivity[]; a coordinate
+  request cannot move a routed port"); 3 had no legal side. Every analog
+  block's terminals are wired inside that block, so the refusal covers all of
+  them. A direction moves nothing, so the refusal is broader than its stated
+  reason; filed generically as
+  [klayout-tools#9629](https://github.com/2AMLogic/klayout-tools/issues/9629).
+- **Result with every request dropped = the unchanged build:** 1 of 12
+  inter-block legs drawn (the `VDD` leg of the section above), the rest
+  declined at the block-interior crossing or the pin-layer check. No
+  `klt drc` / `extract` / `lvs` was run on it; no record was minted.
+- **Not adopted, still a miss.** The clean `klt lvs` this issue asks for is
+  not met. Not tried: promoting the terminals through a pin that is not
+  router-wired (a placement change, which this issue's standing guidance
+  rules out without an operator call).
+
 **What remains is routing, and it is a miss, recorded as one.** The
 compare is still `mismatch` with nothing matched. Its raw count rose
 (1489 → 1993) for the same reason the reference grew: the library's 654
