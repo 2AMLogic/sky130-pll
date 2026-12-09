@@ -154,5 +154,27 @@
 # `klayout 0.30.12` as the tested-against engine, so the companion pin below
 # moved from 0.30.10 to 0.30.12 in the same commit, per the rule above. The
 # paragraphs above describe the 0.6.0-era pin and are kept as history.
-klayout-tools==0.8.0
-klayout==0.30.12
+#
+# Bump to a git-commit pin (issue #18, 2026-12-09), back off the PyPI pin:
+# the latest release, v0.10.0 (2026-12-05), predates four gen-compose fixes
+# this repo's divider/inter-block routing measurement depends on. Commit
+# `1064e2c5e17c83ce12b0efd10ee51c985e67f630` is the merge of
+# klayout-tools#9533 (the last of them) and is a descendant of v0.10.0
+# (`gh api .../compare/v0.10.0...1064e2c5` -> `ahead_by: 1423, behind_by: 0`)
+# and of each fixing merge commit below (`behind_by: 0`). It picks up:
+#
+#   * klayout-tools#9525 -> PR #9533 (`1064e2c5`): `ports_from_labels`
+#     accepts `direction_deg`, so a label-derived port can face a side.
+#   * klayout-tools#9526 -> PR #9532 (`e84065d6`): `minimal_ladder` sizes the
+#     port-layer terminal pad (no fixed 0.42 um via-drop pad on li1 pins).
+#   * klayout-tools#9527 -> PR #9537 (`64f28a56`): a promoted port with null
+#     `direction_deg` no longer crashes a parent composition.
+#   * PR #9536 (`f9794d5f`): warns on label-derived landings far from label.
+#
+# `klt version` names klayout 0.30.14 as the tested-against engine at this
+# commit, so the companion pin moves 0.30.12 -> 0.30.14 in the same commit.
+#
+# States what the bump picks up, not what a re-run proves; read the records.
+# When a release past v0.10.0 carries these, move back to a PyPI pin.
+klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@1064e2c5e17c83ce12b0efd10ee51c985e67f630
+klayout==0.30.14
