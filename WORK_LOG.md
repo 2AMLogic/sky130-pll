@@ -9,8 +9,17 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-09
+
+- **PR #793**: layout: bump klt to the klayout-tools#9607 merge and re-measure the routed spot-check (#18)
+- **PR #792**: signoff: guard characterization summary counts against the report
+- **PR #790**: layout: bump klt to the gen-compose port-fix commit and re-measure the divider (Part of #18)
+- **PR #789**: layout(pll): measure ports_from_labels on the divider and record it as not adopted
+- **Issue #791** (closed): signoff: characterization-report.json's summary prose is four re-pins behind the record counts it attests
+
 ### 2026-12-08
 
+- **PR #788**: feat: resolve the PLL LVS reference, tie bodies, declare top wiring
 - **PR #786**: sim: record divider Fmax boundaries for N=63 across the 45-point PVT matrix
 - **Issue #244** (closed): sim: record divider Fmax boundaries across PVT for digital T1 characterization
 
@@ -532,28 +541,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #263**: sim: implement signed charge-pump analysis and synthetic reducers
 - **Issue #248** (closed): sim: implement signed charge-pump analysis and synthetic reducers
 - **Issue #246** (closed): sim: run and commit the divider Fmax full-grid record (follow-up to #244)
-
-### 2026-10-09
-
-- **PR #257**: sim: klt batch route for the divider Fmax campaign with capacity retry (part of #244)
-- **PR #256**: Add opt-in headless audit bootstrap wrapper
-- **Issue #253** (closed): Auditor Capability Request: Python 3 unavailable for headless repository checks
-- **PR #254**: spec: propose the provisional LOCK detector contract with an executable reference (#237)
-- **Issue #237** (closed): Specify and test the provisional LOCK detector contract before hardware integration
-- **PR #252**: docs: refresh stale status prose in design/ and sim/ READMEs
-- **Issue #230** (closed): Refresh stale status statements in design/README.md and sim/README.md
-- **PR #245**: sim: divider Fmax characterization campaign (part of #244)
-- **PR #243**: verification: inert guard reproduction for /tmp mktemp templates (part of #239)
-- **PR #241**: design: regenerate stale top snapshot and guard hierarchical consistency
-- **Issue #240** (closed): design: regenerate the stale top-level loop-filter snapshot and guard hierarchical consistency
-- **PR #238**: sim: supply-current/power campaign harness (part of #233)
-
-### 2026-10-08
-
-- **PR #234**: signoff: bump grader to klayout-tools 0.7.0 and narrow guard 3 (#200)
-- **Issue #200** (closed): signoff: klayout-tools#2467 has landed — bump the grader pin and decide what guard 3 becomes
-- **PR #229**: README: dated, pointer-based status summary (fix stale claims)
-- **PR #226**: signoff: cite the characterization report for T1 item 8 (analog partition)
-- **Issue #227** (closed): README status section is stale: claims no PLL sim or layout evidence
-- **Issue #224** (closed): T1 item 8: decide and record the characterization-report citation now that #22 has closed
 
