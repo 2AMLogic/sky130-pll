@@ -183,7 +183,16 @@
 # The pin is 51 commits past `1064e2c5` (only #9607 is the reason for the move) and a descendant of it
 # (`gh api .../compare/1064e2c5...773f1934` -> `behind_by: 0`).
 #
+# Moved on (issue #18, 2026-12-09, later pass) from `773f1934` to
+# `804ada3e723747d25fe6cf728fa65fafccfd4575`, the merge of klayout-tools#9622
+# (the response to klayout-tools#9620, the `GND|VDD` short the `773f1934`
+# record localised to a route crossing block-owned metal). Like #9607 it is a
+# **warning backstop** (`gen-compose` warns when a route runs through another
+# net's metal inside a block), not a routing change. The pin is 21 commits past
+# `773f1934` and a descendant of it (`gh api .../compare/773f1934...804ada3e`
+# -> `ahead_by: 21, behind_by: 0`); only #9622 is the reason for the move.
+#
 # States what the bump picks up, not what a re-run proves; read the records.
 # When a release past v0.10.0 carries these, move back to a PyPI pin.
-klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@773f1934d96aec45817d0d7bd14cc30f413371bd
+klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@804ada3e723747d25fe6cf728fa65fafccfd4575
 klayout==0.30.14

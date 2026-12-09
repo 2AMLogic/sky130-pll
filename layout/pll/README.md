@@ -14,7 +14,7 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record**: `20261209-143622-c833221e` — the issue #18 re-run at the git-commit `klayout-tools` pin `773f1934` (the merge of klayout-tools#9607, the response to #9605; supersedes `20261209-115018-bd3b2985`, kept unedited). `klt lvs` is still `mismatch` with nothing matched, and the routed spot-check **still shorts `GND|VDD`** — #9605 is closed upstream, but #9607 is a compose-time *warning* backstop, and every compose response in this run carries 0 `warnings[]`, so it did not fire on this short. The short is not localised to a block or to the top level here. The shipped unrouted stream is unaffected (DRC 0). Verdict **PASS** (it covers the shipped stream and the reference/device checks, not a short-free routed build). It is *not* what `reports/LATEST` names, for the same reason as before (its raw evidence lives in the fleet artifact store, DR-012, and the signoff superseded-record guard [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591); re-pointing is issue #459); read it directly at [`reports/20261209-143622-c833221e/record.md`](reports/20261209-143622-c833221e/record.md).
+**Newest record**: `20261209-190714-3dc696f5` — the issue #18 re-run at the git-commit `klayout-tools` pin `804ada3e` (the merge of klayout-tools#9622, the response to #9620; supersedes `20261209-143622-c833221e`, kept unedited). `klt lvs` is still `mismatch` with nothing matched (0 of 310 nets, 0 of 579 devices), and the routed spot-check **still shorts `GND|VDD`** — #9620 is closed upstream, but #9622 is a compose-time *warning* backstop, and every compose response in this run carries 0 `warnings[]`, so it did not fire on this short either. The shipped unrouted stream is unaffected (DRC 0). Verdict **PASS** (it covers the shipped stream and the reference/device checks, not a short-free routed build). It is *not* what `reports/LATEST` names, for the same reason as before (its raw evidence lives in the fleet artifact store, DR-012, and the signoff superseded-record guard [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591); re-pointing is issue #459); read it directly at [`reports/20261209-190714-3dc696f5/record.md`](reports/20261209-190714-3dc696f5/record.md).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and
@@ -864,6 +864,32 @@ distinct nets' drawn route metal touches). Both flows were re-run at it (PLL
   [klayout-tools#9620](https://github.com/2AMLogic/klayout-tools/issues/9620);
   no minimal reproduction exists yet (two synthetic attempts stopped at other
   guards first), which the issue says plainly.
+- No clean `klt lvs` is claimed: this issue's acceptance criterion is not met.
+
+#### The routed spot-check at the klayout-tools#9622 pin (issue #18, 2026-12-09)
+
+`layout/requirements.txt` moved from `773f1934` to `804ada3e` (21 commits on;
+the reason is klayout-tools#9622, the response to
+[klayout-tools#9620](https://github.com/2AMLogic/klayout-tools/issues/9620),
+the issue filed from the previous section's localisation: it adds a `warnings[]` entry when a route
+runs through another net's metal inside a block). Both flows were re-run at it
+(PLL `20261209-190714-3dc696f5`, trivial cell `20261209-191135-3dc696f5`).
+
+- `klt lvs` on the routed spot-check: `mismatch`, 1,987 mismatches, 0 of 310
+  reference nets and 0 of 579 devices matched; 214 of 493 legs drawn; DRC 0 on
+  both builds. Every figure equals the `773f1934` record's: the pin change
+  moved no routing.
+- `GND|VDD` is **still one node** in the routed build's extraction.
+- **The new backstop did not fire either:** all twelve `compose.*.response.json`
+  of the run (six per build) have an empty `warnings[]`, including the routed
+  build's `compose.top`, whose one drawn leg is the `VDD` route the previous
+  section localised. So neither #9607's touch warning nor #9622's
+  through-block-metal warning catches this short at compose time at this pin.
+  The routed `compose.top` still draws one leg (`routed: true`) and the
+  extraction still merges `GND|VDD`, so the same short stands; whether
+  #9622's check is expected to cover this nested-block interior-pin shape is
+  a question for klayout-tools#9620, not settled by this pass. Evidence: the
+  record's `compose.top.response.json` and `route-spot-check/extract.json`.
 - No clean `klt lvs` is claimed: this issue's acceptance criterion is not met.
 
 ## Directory layout

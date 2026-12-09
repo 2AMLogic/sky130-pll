@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "generator": "mos_array",
+  "cell_name": "trivial_mos_array",
+  "gds_path": "/home/ubuntu/GitHub/sky130-pll/.loom/worktrees/issue-18/layout/trivial-cell/reports/20261209-191135-3dc696f5/trivial_mos_array.gds",
+  "pdk": {
+    "name": "sky130A",
+    "variant": "sky130A",
+    "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7"
+  },
+  "dbu_um": 0.001,
+  "bbox_um": {
+    "x0": -1.645,
+    "y0": -0.15,
+    "x1": 4.285,
+    "y1": 2.5300000000000002
+  },
+  "subcell_naming_scheme": "core-suffix-v1",
+  "device_count": 4,
+  "ports": [
+    {
+      "name": "U0_S",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.21000000000000002,
+      "y_um": 0.21,
+      "width_um": 0.42,
+      "direction_deg": 180
+    },
+    {
+      "name": "U0_D",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.9100000000000001,
+      "y_um": 0.21,
+      "width_um": 0.42,
+      "direction_deg": 0
+    },
+    {
+      "name": "U0_G",
+      "net": null,
+      "layer": {
+        "layer": 66,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.56,
+      "y_um": 0.78,
+      "width_um": 0.42000000000000004,
+      "direction_deg": 90
+    },
+    {
+      "name": "U1_S",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 1.73,
+      "y_um": 1.75,
+      "width_um": 0.42,
+      "direction_deg": 180
+    },
+    {
+      "name": "U1_D",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 2.43,
+      "y_um": 1.75,
+      "width_um": 0.42,
+      "direction_deg": 0
+    },
+    {
+      "name": "U1_G",
+      "net": null,
+      "layer": {
+        "layer": 66,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 2.08,
+      "y_um": 2.3200000000000003,
+      "width_um": 0.42000000000000004,
+      "direction_deg": 90
+    },
+    {
+      "name": "U2_S",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 1.73,
+      "y_um": 0.21,
+      "width_um": 0.42,
+      "direction_deg": 180
+    },
+    {
+      "name": "U2_D",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 2.43,
+      "y_um": 0.21,
+      "width_um": 0.42,
+      "direction_deg": 0
+    },
+    {
+      "name": "U2_G",
+      "net": null,
+      "layer": {
+        "layer": 66,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 2.08,
+      "y_um": 0.78,
+      "width_um": 0.42000000000000004,
+      "direction_deg": 90
+    },
+    {
+      "name": "U3_S",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.21000000000000002,
+      "y_um": 1.75,
+      "width_um": 0.42,
+      "direction_deg": 180
+    },
+    {
+      "name": "U3_D",
+      "net": null,
+      "layer": {
+        "layer": 67,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.9100000000000001,
+      "y_um": 1.75,
+      "width_um": 0.42,
+      "direction_deg": 0
+    },
+    {
+      "name": "U3_G",
+      "net": null,
+      "layer": {
+        "layer": 66,
+        "datatype": 20,
+        "name": null
+      },
+      "x_um": 0.56,
+      "y_um": 2.3200000000000003,
+      "width_um": 0.42000000000000004,
+      "direction_deg": 90
+    }
+  ],
+  "navigable_regions": [],
+  "drc_hints": {
+    "min_spacing_um": 0.4,
+    "matched_group_id": "mos_array:2x2:common_centroid",
+    "snapped_to_grid": false,
+    "notes": [],
+    "voltage_flavor": null,
+    "voltage_flavor_mark_present": false,
+    "sd_implant_present": true
+  },
+  "warnings": [],
+  "provenance": {
+    "klt_version": "0.10.1.dev1495+g804ada3e7237",
+    "klt_git_commit": "804ada3e723747d25fe6cf728fa65fafccfd4575",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@804ada3e723747d25fe6cf728fa65fafccfd4575",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T06:50:51Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": null,
+    "input": null
+  }
+}
