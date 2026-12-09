@@ -790,8 +790,12 @@ is. The three are in different states at this pin:
   call keeps out of this increment; unchanged.
 - **Between the blocks** -- klayout-tools#9522's fix is in the pin, but the
   inter-block legs were **not re-measured** in this pass (the default flow
-  ran without requesting `pins[].request.direction_deg`, above), so there is
-  no measured state to report; that measurement is what remains live on #18.
+  ran without requesting `pins[].request.direction_deg`). That measurement
+  was made afterwards, at the same pin, in the next subsection: every
+  direction request was refused (klayout-tools#9629) and the build stays at
+  1 of 12 legs drawn. This closing summary describes the `1064e2c5` run and
+  is kept as the record of it; the next subsection supersedes its
+  between-the-blocks bullet.
 - **Across the divider** -- klayout-tools#9525 and #9526 are fixed and
   measured working at this pin (all nine signal terminals promoted, no leg
   refused as reached from behind). #9527's fix is in the pin, but its own
@@ -801,6 +805,35 @@ is. The three are in different states at this pin:
   crossing refusals plus the 20 `met1.space.1` violations. The supply nets
   and the grading of the extraction envelopes against the schematic
   partition are also unmeasured (see "Not measured here" above).
+
+#### The inter-block legs with a stated port direction (klayout-tools#9522), measured, not adopted
+
+The row above left one thing unmeasured: the top-level inter-block legs with
+`pins[].request.direction_deg` (klayout-tools#9523, the fix for #9522, is an
+ancestor of the pin: `gh api .../compare/773f1934...05258cd6` ->
+`behind_by: 125`). Run on 2026-12-09 at `773f1934` with a throwaway driver
+(not committed; it wraps `promoted_pins` and `Builder.compose` and touches no
+file in the repo): each promoted terminal was asked to face the side of its
+block toward the centroid of the other blocks on its net, wherever that side
+is the nearer half of the block.
+
+- **Nothing could be requested.** Of 12 terminals, 9 were asked for a
+  direction and all 9 were refused by `gen-compose` with
+  `port_request_on_connectivity_port` ("wired by connectivity[]; a coordinate
+  request cannot move a routed port"); 3 had no legal side. Every analog
+  block's terminals are wired inside that block, so the refusal covers all of
+  them. A direction moves nothing, so the refusal is broader than its stated
+  reason; filed generically as
+  [klayout-tools#9629](https://github.com/2AMLogic/klayout-tools/issues/9629).
+- **Result with every request dropped = the unchanged build:** 1 of 12
+  inter-block legs drawn (the `VDD` leg of "The routed spot-check at the
+  klayout-tools#9607 pin" below), the rest
+  declined at the block-interior crossing or the pin-layer check. No
+  `klt drc` / `extract` / `lvs` was run on it; no record was minted.
+- **Not adopted, still a miss.** The clean `klt lvs` this issue asks for is
+  not met. Not tried: promoting the terminals through a pin that is not
+  router-wired (a placement change, which this issue's standing guidance
+  rules out without an operator call).
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 
