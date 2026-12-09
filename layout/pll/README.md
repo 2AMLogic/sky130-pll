@@ -906,6 +906,29 @@ runs through another net's metal inside a block). Both flows were re-run at it
   `route-spot-check/extract.json`.
 - No clean `klt lvs` is claimed: this issue's acceptance criterion is not met.
 
+#### The routed spot-check at the klayout-tools#9624 pin (issue #18, 2026-12-09)
+
+`layout/requirements.txt` moved from `804ada3e` to `615fc69a`, the merge of
+[klayout-tools#9624](https://github.com/2AMLogic/klayout-tools/pull/9624) (the
+fix in review for [klayout-tools#9621](https://github.com/2AMLogic/klayout-tools/issues/9621)).
+Both flows' pin discipline is unchanged; the PLL flow was re-run at it (PLL
+`20261209-234417-5fbc3592`).
+
+- `klt lvs` on the routed spot-check: `mismatch`, 1,987 mismatches, 0 of 310
+  reference nets and 0 of 579 devices matched (same figures as the `804ada3e`
+  record: the pin change moved no routing).
+- `GND|VDD` is **still one node** in the routed build's extraction.
+- **The #9624 backstop now fires**: the routed build's `compose.top` carries one
+  `warnings[]` entry (VDD route metal touches `GND`-carrying metal inside block
+  `pll_vco_ring5` on layer 69/20 near (671.450, 8.520) um); the other eleven
+  compose responses are empty. This is the first pin at which compose reports
+  this short, but like #9607 and #9622 it only warns; the router still draws it.
+- No clean `klt lvs` is claimed: this issue's acceptance criterion is **not
+  met** and is recorded as a miss. The remaining gap is the router drawing the
+  `VDD` leg through the VCO block's `GND` metal (warned, not avoided), plus the
+  routing coverage gap (214 of 493 legs drawn). Evidence: the record's
+  `route-spot-check/lvs.json`, `extract.json` and `compose.top.response.json`.
+
 ## Directory layout
 
 The tree below is the layout of a run's output. For a record minted after

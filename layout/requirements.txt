@@ -192,7 +192,16 @@
 # `773f1934` and a descendant of it (`gh api .../compare/773f1934...804ada3e`
 # -> `ahead_by: 21, behind_by: 0`); only #9622 is the reason for the move.
 #
+# Moved on (issue #18, 2026-12-09, third pass) from `804ada3e` to
+# `615fc69ac98d2372756fe66973c07eb00508152f`, the merge of klayout-tools#9624
+# (the fix in review for klayout-tools#9621, the `GND|VDD` short the `804ada3e`
+# record measured with no warning firing). Like #9607 and #9622 its title
+# describes a **warning** (`gen-compose` warns when route metal meets another
+# net's metal inside a placed block), not a routing change. The pin is a
+# descendant of `804ada3e` (`gh api .../compare/804ada3e...615fc69a`); only
+# #9624 is the reason for the move.
+#
 # States what the bump picks up, not what a re-run proves; read the records.
 # When a release past v0.10.0 carries these, move back to a PyPI pin.
-klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@804ada3e723747d25fe6cf728fa65fafccfd4575
+klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@615fc69ac98d2372756fe66973c07eb00508152f
 klayout==0.30.14
