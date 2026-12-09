@@ -135,7 +135,7 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | `gen-compose` nesting exposes one port per net per composed block, and a parent-level leg may approach a port only from the side it faces — so a net across three sibling blocks in a row cannot be wired at the parent level | [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522) (open) | Not worked around: the `top-connectivity` lever declares the inter-block wiring and promotes every analog block's terminals, and the record tabulates the router's own verdict per leg (0 of 12 drawn on this design) |
 | `ports_from_labels` derives a port with no facing side, and the router reads the missing direction as east — so a label-derived pin is reachable only from the east, whatever side of the cell it sits on | [klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525) (open) | Not requested: 1,757 of the 1,898 legs the divider's own wiring declares are refused as reaching the pin from behind — see "The divider's pins" below |
 | A via-drop's landing pad on the port's own layer is a fixed 0.42 um square whatever that layer's rules need, and no pre-check measures it against the block's own geometry: a leg into a minimum-pitch li1 pin composes `routed: true` with an `li1.space.1` violation, and the `access` landing search, sized from the same pad, refuses the pin outright | [klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526) (open) | Not requested: the label-position request draws 115 spacing violations on a cell row that is clean unrouted, and `access` finds no legal landing on 33 of the library's 43 signal pins |
-| A promoted port with `direction_deg: null` (every label-derived one) crashes a parent composition that names it in `connectivity[]` with a `TypeError` instead of a JSON error — so a block whose only ports are label-derived cannot be wired at the level above | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (open) | Not worked around: reproduces at the pin with that issue's own three-call synthetic, so the divider's terminals stay unexposed — a promoted one could not be consumed |
+| A promoted port with `direction_deg: null` (every label-derived one) crashes a parent composition that names it in `connectivity[]` with a `TypeError` instead of a JSON error — so a block whose only ports are label-derived cannot be wired at the level above | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (open) | Not worked around: reproduced at the pin with that issue's own three-call synthetic (not recorded as a retrievable object), so the divider's terminals stay unexposed — a promoted one could not be consumed |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
 `main`** and reached this repo only through the PyPI pin
@@ -649,27 +649,34 @@ on the placement the shipped build uses:
   third pin the request could not declare). Nothing is merged that the
   schematic keeps apart, across cells (no extracted net carries pins of two
   schematic nets) or inside one (every library cell's own net partition
-  survives, compared against that cell extracted on its own).
+  survives, compared against that cell extracted on its own). *Not recorded
+  as a retrievable object:* the extraction outputs behind the "merged"
+  row and the per-cell comparison were not committed to a manifest, so this
+  bullet and that table row are a reading of the trial run, not re-checkable
+  evidence.
 - **It fails as routing.** A derived port carries no facing side, so the
-  router treats all 221 of them as facing east and refuses 94% of the legs
-  as reaching the pin from behind
+  router treats all 221 of them as facing east and refuses 1,757 of the 1,898
+  declared legs (93%) as reaching the pin from behind
   ([klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525)).
   The legs it does draw land their via-drop pad — a fixed 0.42 um square on
   the port's own layer, where a minimum-pitch li1 pin leaves 0.045 um to the
-  neighbouring net — inside the cell: 115 spacing violations, every one
+  neighbouring net (read off the library cell geometry; no recorded object
+  carries the gap) — inside the cell: 115 spacing violations, every one
   touching router-drawn metal, on a cell row that is clean unrouted
   ([klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526)).
 - **The landing search does not rescue it.** `access` is all-or-nothing per
   compose — one pin without a legal landing fails the whole request — and a
   single-block probe per distinct cell finds no legal landing on 33 of the
-  library's 43 signal pins (all 24 rail pins have one). Restricting the
+  library's 43 signal pins (all 24 rail pins have one; the 33 refusals and
+  12 probes are *not recorded* as retrievable objects). Restricting the
   request to the pins that do leaves 10 declarable nets, 6 of them routed,
   and those still draw 22 `li1.space.1` violations.
 - **A promoted one cannot be consumed.** A parent composition that names a
   promoted label-derived port in `connectivity[]` crashes with a
   `TypeError` instead of a JSON error
   ([klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527);
-  reproduced at the pin with that issue's own three-call synthetic), so
+  the reproduction at the pin with that issue's own three-call synthetic is
+  *not recorded* as a retrievable object), so
   exposing the divider's terminals would not let the top level wire them.
 
 **Disposition: nothing adopted.** No request shape is added to
@@ -699,8 +706,12 @@ control — `drc.json`
 `9df7a1b00b98cde555096ef300d1d9c632515677c652b75efb005b37e81abe47`,
 `lvs.divider.json`
 `d1ffe7270a730fdef8a0849028f15b56ed716c2219bacd621f13bc83ce6d47af`.
-The 33 landing refusals, the 12 successful probes, the three-call
-reproduction and the scripts that ran the trial are stored beside them.
+The 33 landing refusals, the 12 successful probes, the extraction outputs,
+the three-call reproduction and the scripts that ran the trial are **not**
+cited here: no manifest of them was committed, so only the ten objects
+above are retrievable by digest, and the claims that rest on the others are
+marked *not recorded* where they are made. Re-running the trial would mint
+a manifest under `manifests/artifacts/`.
 
 **What remains is routing, and it is a miss, recorded as one.** The
 compare is still `mismatch` with nothing matched. Its raw count rose
