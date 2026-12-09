@@ -917,10 +917,11 @@ def _render_lvs_reference_cells(a: Any, spot: dict[str, Any], plan: dict[str, An
     a(
         "The appended definitions carry the library's device sizes as bare "
         "micrometres (`w=0.42`) rather than its own SI-scaled spelling "
-        "(`w=420000u`): the pinned `klt` reads the latter as 420000 um "
-        "(klayout-tools#9069, fixed upstream 2026-12-06 in a commit no "
-        "PyPI release contains), and with that spelling none of these "
-        "cells match."
+        "(`w=420000u`): a `klt` that does not honour the library's "
+        "`.option scale` reads the latter as 420000 um (klayout-tools#9069), "
+        "and with that spelling none of these cells match. Whether the pin "
+        "in use still needs the rewrite is stated in the friction table in "
+        "`layout/pll/README.md`, not here."
     )
     a("")
 
@@ -990,15 +991,16 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             "to promote. The pinned `gen-compose` can derive a library "
             "cell's ports from its own pin labels "
             "(`blocks[].cell.ports_from_labels`, klayout-tools#2927), but "
-            "on this design that was measured and not adopted: a derived "
-            "port has no facing side (klayout-tools#9525), its via-drop "
-            "landing pad breaks li1/met1 spacing inside the cell "
-            "(klayout-tools#9526), and a parent composition that names a "
-            "promoted one in `connectivity[]` crashes (klayout-tools#9527). "
-            f"So the internal wiring of {'those blocks' if plural else 'that block'}, and "
+            "whether that is adopted on this design is a measured "
+            "trade-off, not a fixed fact of the pin: the klayout-tools "
+            "issues it was measured against (klayout-tools#9525, "
+            "klayout-tools#9526, klayout-tools#9527) are "
+            "tracked, and their current state and the measurement are in "
+            f"`layout/pll/README.md`, \"The divider's pins\" and \"The "
+            "divider's pins, re-measured\". Until a block's ports are "
+            f"declared, the internal wiring of {'those blocks' if plural else 'that block'}, and "
             f"{'their' if plural else 'its'} share of every top-level net, "
-            "remain undeclared -- an upstream wait at this pin, not an "
-            "in-repo step; see `layout/pll/README.md`, \"The divider's pins\"."
+            "remain undeclared."
         )
         a("")
     top_routing = _top_level_routing(out_dir)

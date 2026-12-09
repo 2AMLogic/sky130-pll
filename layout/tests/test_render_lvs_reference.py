@@ -174,14 +174,14 @@ class UnexposedTerminalsTests(unittest.TestCase):
         render._render_top_level(lines.append, spot, Path(run_dir.name))
         return "\n".join(lines)
 
-    def test_an_unexposed_block_is_an_upstream_wait_naming_the_measured_gaps(self):
+    def test_an_unexposed_block_names_the_measured_gaps_without_asserting_pin_state(self):
         text = self._render(["divider_intN"])
         self.assertIn("`divider_intN` exposes none of its terminals", text)
         for number in ("9525", "9526", "9527"):
             self.assertIn(f"klayout-tools#{number}", text)
-        self.assertIn("an upstream wait", text)
+        self.assertNotIn("an upstream wait", text)
         self.assertNotIn("next in-repo step", text)
-        self.assertIn("measured and not adopted", text)
+        self.assertIn("measured trade-off", text)
 
     def test_several_unexposed_blocks_are_named_together(self):
         text = self._render(["divider_intN", "other"])

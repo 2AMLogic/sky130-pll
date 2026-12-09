@@ -766,6 +766,15 @@ against `.subckt divider_intN` with both sides flattened.
   `7acc588915cba5246290434aff0c184ebde05bcb4d3c9b54df21bccfdb23459d`.
   This section supersedes the 0.8.0 trial above for the three klayout-tools
   issues it names; that text is kept as the record of what the earlier pin did.
+  The newest record's own `record.md` (`20261209-115018-bd3b2985`, lines
+  111 and 129) carries the pre-bump generator prose — that the pinned `klt`
+  still misreads the library's SI-scaled sizes (#9069), and that the divider's
+  wiring is "an upstream wait at this pin" on #9525/#9526/#9527. Both are
+  superseded by this subsection and the friction table above: all of those
+  issues are closed and in this pin, and the actual reason the label-derived
+  ports are not adopted is the in-repo trade-off in the last bullet. The record
+  is append-only and left as emitted; the generator no longer writes either
+  claim.
 
 **What remains is routing, and it is a miss, recorded as one.** The
 compare is still `mismatch` with nothing matched. Its raw count rose
