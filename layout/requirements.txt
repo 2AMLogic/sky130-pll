@@ -174,7 +174,16 @@
 # `klt version` names klayout 0.30.14 as the tested-against engine at this
 # commit, so the companion pin moves 0.30.12 -> 0.30.14 in the same commit.
 #
+# Moved on (issue #18, 2026-12-09) from `1064e2c5` to
+# `773f1934d96aec45817d0d7bd14cc30f413371bd`, the merge of klayout-tools#9607
+# (the response to klayout-tools#9605, the `GND|VDD` short the `1064e2c5`
+# record measured). #9607 is a **warning backstop**: `gen-compose` now appends
+# a `warnings[]` entry for every pair of distinct nets whose drawn route metal
+# touches. It does not by itself stop the router drawing the touching metal.
+# The pin is 51 commits past `1064e2c5` (only #9607 is the reason for the move) and a descendant of it
+# (`gh api .../compare/1064e2c5...773f1934` -> `behind_by: 0`).
+#
 # States what the bump picks up, not what a re-run proves; read the records.
 # When a release past v0.10.0 carries these, move back to a PyPI pin.
-klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@1064e2c5e17c83ce12b0efd10ee51c985e67f630
+klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@773f1934d96aec45817d0d7bd14cc30f413371bd
 klayout==0.30.14
