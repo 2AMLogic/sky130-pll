@@ -782,14 +782,21 @@ compare is still `mismatch` with nothing matched. Its raw count rose
 devices are now in the reference and each is unmatched while the divider is
 unwired, where before they were absent from the compare altogether. The
 layout is still unwired inside the
-analog blocks (placement-structural, above), between the blocks (the
-router's port model, above), and across the divider (its cells' pins are
-not routable at this pin, above) -- and a flattened whole-design compare can
-only match once it is. None of the three is a plain in-repo step: the first
-is the placement rework the issue's scope call keeps out of this
-increment, and the other two wait on the router — klayout-tools#9525,
-#9526 and #9527 for the divider, and klayout-tools#9522 (or a placement
-whose terminals face the blocks they reach) for the inter-block legs.
+analog blocks (placement-structural, above), between the blocks, and across
+the divider -- and a flattened whole-design compare can only match once it
+is. The three are in different states at this pin:
+
+- **Inside the analog blocks** -- the placement rework the issue's scope
+  call keeps out of this increment; unchanged.
+- **Between the blocks** -- klayout-tools#9522's fix is in the pin, but the
+  inter-block legs were **not re-measured** in this pass (the default flow
+  ran without requesting `pins[].request.direction_deg`, above), so there is
+  no measured state to report; that measurement is what remains live on #18.
+- **Across the divider** -- klayout-tools#9525, #9526 and #9527 are fixed
+  and working at this pin (all nine signal terminals promoted, no leg refused
+  as reached from behind). What remains is the in-repo request-shape
+  trade-off measured above: one routing plane's worth of crossing refusals
+  plus the 20 `met1.space.1` violations.
 
 ## Directory layout
 
