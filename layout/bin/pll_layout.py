@@ -1232,8 +1232,15 @@ def block_port_map(block: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     nets: dict[str, list[dict[str, str]]] = {}
     for group in block["groups"]:
         if group["kind"] == "stdcell":
-            # A library cell's pin *geometry* is not exposed by any `klt`
-            # read verb, so its nets cannot be named as {block, port} pairs.
+            # A library cell is placed with no declared ports, so its nets
+            # cannot be named as {block, port} pairs. Deriving them from the
+            # cell's own pin labels (`blocks[].cell.ports_from_labels`,
+            # klayout-tools#2927) is measured on this design and not
+            # adopted: a derived port faces east by default and its via-drop
+            # landing pad breaks li1/met1 spacing inside the cell
+            # (klayout-tools#9525, #9526), and a parent composition naming
+            # a promoted one crashes (klayout-tools#9527) -- see
+            # `layout/pll/README.md`, "The divider's pins".
             continue
         for member in group["members"]:
             for port, net in member.get("ports", {}).items():

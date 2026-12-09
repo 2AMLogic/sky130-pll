@@ -133,6 +133,9 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — **not in the pinned `klayout-tools==0.8.0`**: `v0.10.0` (2026-12-05) is the first release past that merge (`gh api .../compare/v0.10.0...ca09759e` → `status: behind`), so the gap stays live for this flow until the pin moves (issue #645); the family's open descendant is [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325)) | Not worked around: the second-plane lever stays on (it measurably helps), the newest record tabulates the shorted-node count and routed-build DRC per lever step, and the final configuration measures 0 shorted nodes — the supply plane removes the specific collision. Any stream cited downstream must keep that 0 |
 | The `klt lvs` reference reader does not honour a library's ambient `.option scale=1.0u` (its `w=420000u` reads as 420000 um), and the curated sky130 device map lacks the standard-cell library's `pfet_01v8_hvt` and two `special_*` device wrappers — so a library's own SPICE cannot serve as a reference source as shipped **Fixed upstream** (klayout-tools PR #9084 and #9074, merged 2026-12-06) — **not in the pinned `klayout-tools==0.8.0`**, nor in any PyPI release | [klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069), [klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070) (closed) | `pll_layout.py` appends the library's definition of every instantiated cell to `reference.spice` with its sizes re-expressed as the bare micrometres the library means, and the request's `reference.device_map` names the three wrappers ("The comparison itself", below). Both are pinned-reader workarounds, to drop when the pin passes those fixes; the record asserts the result per cell against the PDK's own GDS |
 | `gen-compose` nesting exposes one port per net per composed block, and a parent-level leg may approach a port only from the side it faces — so a net across three sibling blocks in a row cannot be wired at the parent level | [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522) (open) | Not worked around: the `top-connectivity` lever declares the inter-block wiring and promotes every analog block's terminals, and the record tabulates the router's own verdict per leg (0 of 12 drawn on this design) |
+| `ports_from_labels` derives a port with no facing side, and the router reads the missing direction as east — so a label-derived pin is reachable only from the east, whatever side of the cell it sits on | [klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525) (open) | Not requested: 1,757 of the 1,898 legs the divider's own wiring declares are refused as reaching the pin from behind — see "The divider's pins" below |
+| A via-drop's landing pad on the port's own layer is a fixed 0.42 um square whatever that layer's rules need, and no pre-check measures it against the block's own geometry: a leg into a minimum-pitch li1 pin composes `routed: true` with an `li1.space.1` violation, and the `access` landing search, sized from the same pad, refuses the pin outright | [klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526) (open) | Not requested: the label-position request draws 115 spacing violations on a cell row that is clean unrouted, and `access` finds no legal landing on 33 of the library's 43 signal pins |
+| A promoted port with `direction_deg: null` (every label-derived one) crashes a parent composition that names it in `connectivity[]` with a `TypeError` instead of a JSON error — so a block whose only ports are label-derived cannot be wired at the level above | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (open) | Not worked around: reproduces at the pin with that issue's own three-call synthetic, so the divider's terminals stay unexposed — a promoted one could not be consumed |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
 `main`** and reached this repo only through the PyPI pin
@@ -603,7 +606,8 @@ section is the evidence.
   Every analog block exposes all of its terminals; the divider exposes
   none, because its library cells are placed with no declared ports — the
   pinned `gen-compose` can derive them from the cells' pin labels
-  (`ports_from_labels`, klayout-tools#2927) and this flow does not ask yet.
+  (`ports_from_labels`, klayout-tools#2927), which was measured next and
+  is not adopted ("The divider's pins" below).
   The router draws none of the 12 inter-block legs: ten are refused by its
   approach rule (a leg may enter a block only on the side its port faces,
   and a composed block exposes one port per net, so a net across three
@@ -613,6 +617,91 @@ section is the evidence.
   issue #156 needed from this record exists; a design-wide rail also needs
   those legs to draw.
 
+#### The divider's pins — `ports_from_labels`, measured, not adopted
+
+The in-repo step this page named next — deriving the divider's library-cell
+ports from their pin labels (`blocks[].cell.ports_from_labels`,
+klayout-tools#2927) so the divider's internal wiring can be declared — was
+run on this design at the same `klayout-tools==0.8.0` pin (2026-12-09),
+touching neither the pin nor `pll_layout.py`. Each of the 42 cell instances
+was placed as a `cell` block with its metal pins declared from the library's
+own `.subckt` port order (its two well pins, `VPB`/`VNB`, are labelled on
+the well layers rather than on metal and are not ports), the divider's nets
+declared in `connectivity[]` from the instance cards, and the block's 11
+terminals promoted with `pins[]`. Two requests, each one `klt gen-compose`
+on the placement the shipped build uses:
+
+| Divider block | Unrouted (control) | Ports at their label positions | Landing search (`access`) on the pins that have one |
+| --- | --- | --- | --- |
+| Nets declared | 0 | 50 | 10 |
+| Nets routed in full / in part | 0 / 0 | 13 / 5 | 6 / 1 |
+| Legs drawn | 0 | 22 / 1,898 | 8 / 1,750 |
+| Declined: reaches the pin from behind | -- | 1,757 | 1,722 |
+| Terminals promoted to a composed port | 0 of 11 | 11 of 11 | 4 of 11 |
+| Nets merged that the schematic keeps apart | 0 | 0 | 0 |
+| `klt drc` on the block | clean (0) | 115 (`li1.space.1` 90, `met1.space.1` 24, `met2.space.1` 1) | 22 (`li1.space.1`) |
+| `klt lvs` against `.subckt divider_intN`, both sides flattened | `mismatch`, 1090 | `mismatch`, 1068 | `mismatch`, 1082 |
+
+- **It works as a declaration.** The compose accepts both requests and
+  reports the derived ports, and a net it reports `routed` is connected
+  among the pins the request declared: extraction puts those pins of each
+  on one net (in the landing-search column one of the six, `NB4`, has a
+  third pin the request could not declare). Nothing is merged that the
+  schematic keeps apart, across cells (no extracted net carries pins of two
+  schematic nets) or inside one (every library cell's own net partition
+  survives, compared against that cell extracted on its own).
+- **It fails as routing.** A derived port carries no facing side, so the
+  router treats all 221 of them as facing east and refuses 94% of the legs
+  as reaching the pin from behind
+  ([klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525)).
+  The legs it does draw land their via-drop pad — a fixed 0.42 um square on
+  the port's own layer, where a minimum-pitch li1 pin leaves 0.045 um to the
+  neighbouring net — inside the cell: 115 spacing violations, every one
+  touching router-drawn metal, on a cell row that is clean unrouted
+  ([klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526)).
+- **The landing search does not rescue it.** `access` is all-or-nothing per
+  compose — one pin without a legal landing fails the whole request — and a
+  single-block probe per distinct cell finds no legal landing on 33 of the
+  library's 43 signal pins (all 24 rail pins have one). Restricting the
+  request to the pins that do leaves 10 declarable nets, 6 of them routed,
+  and those still draw 22 `li1.space.1` violations.
+- **A promoted one cannot be consumed.** A parent composition that names a
+  promoted label-derived port in `connectivity[]` crashes with a
+  `TypeError` instead of a JSON error
+  ([klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527);
+  reproduced at the pin with that issue's own three-call synthetic), so
+  exposing the divider's terminals would not let the top level wire them.
+
+**Disposition: nothing adopted.** No request shape is added to
+`pll_layout.py`: at this pin it cannot draw the divider's wiring without
+spacing violations, cannot reach most pins at all, and cannot hand its
+terminals to the level above. The divider's wiring is an upstream wait on
+those three issues, not the in-repo step this page called it before the
+measurement, and the default flow, its record and its numbers are
+unchanged. Evidence (fetch with `klt artifact get <sha256> --repo
+2AMLogic/sky130-pll`): label positions — `compose.divider_intN.request.json`
+`9823eaa1332fa7008cd9b98a50005b32302a04ac4d7edee3e35b51fd684d6452`,
+`compose.divider_intN.response.json`
+`c5c7e24b4acbd57c6ea6c6924e21cc5323e90cd15851972ea876a81935dc8a2a`,
+`drc.json`
+`1800403a9e12c91911ca93f91b4291d82bd93ad82d63f600853fc094e2b37b9b`,
+`lvs.divider.json`
+`8128fd27f744fb96001f7d98f70e7306e8a9298d7466c61fda3ceaf9a2eea18c`;
+landing search — `compose.divider_intN.request.json`
+`4d76234bcce8a19d76926e349214f6586f943fcc6a39bfbc7892c4a66811b6f0`,
+`compose.divider_intN.response.json`
+`20d085cc7e0f67a77382a66445bb585ba3dc5e35dff3ff4587e87f03ab45decc`,
+`drc.json`
+`c39efc7c8a11cbc6578218a6cbe59a799159b64b4798d166ab95651576d9ad7a`,
+`lvs.divider.json`
+`9f8f015b93a57362bdebfd311bf65b72b1d09a99f628d4100773323d0811b1ea`;
+control — `drc.json`
+`9df7a1b00b98cde555096ef300d1d9c632515677c652b75efb005b37e81abe47`,
+`lvs.divider.json`
+`d1ffe7270a730fdef8a0849028f15b56ed716c2219bacd621f13bc83ce6d47af`.
+The 33 landing refusals, the 12 successful probes, the three-call
+reproduction and the scripts that ran the trial are stored beside them.
+
 **What remains is routing, and it is a miss, recorded as one.** The
 compare is still `mismatch` with nothing matched. Its raw count rose
 (1489 → 1993) for the same reason the reference grew: the library's 654
@@ -620,11 +709,13 @@ devices are now in the reference and each is unmatched while the divider is
 unwired, where before they were absent from the compare altogether. The
 layout is still unwired inside the
 analog blocks (placement-structural, above), between the blocks (the
-router's port model, above), and across the divider (its cells' ports are
-derivable but not yet declared) -- and a flattened whole-design compare can
-only match once it is. None of the three is an upstream wait;
-the first is the placement rework the issue's scope call keeps out of this
-increment, and the other two are the next in-repo steps.
+router's port model, above), and across the divider (its cells' pins are
+not routable at this pin, above) -- and a flattened whole-design compare can
+only match once it is. None of the three is a plain in-repo step: the first
+is the placement rework the issue's scope call keeps out of this
+increment, and the other two wait on the router — klayout-tools#9525,
+#9526 and #9527 for the divider, and klayout-tools#9522 (or a placement
+whose terminals face the blocks they reach) for the inter-block legs.
 
 ## Directory layout
 

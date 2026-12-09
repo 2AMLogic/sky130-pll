@@ -988,12 +988,16 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             "cell placed with no declared ports, so no terminal has a pin "
             "to promote. The pinned `gen-compose` can derive a library "
             "cell's ports from its own pin labels "
-            "(`blocks[].cell.ports_from_labels`, klayout-tools#2927); this "
-            "flow does not request that yet, so the internal wiring of "
-            f"{'those blocks' if plural else 'that block'}, and "
+            "(`blocks[].cell.ports_from_labels`, klayout-tools#2927), but "
+            "on this design that was measured and not adopted: a derived "
+            "port has no facing side (klayout-tools#9525), its via-drop "
+            "landing pad breaks li1/met1 spacing inside the cell "
+            "(klayout-tools#9526), and a parent composition that names a "
+            "promoted one in `connectivity[]` crashes (klayout-tools#9527). "
+            f"So the internal wiring of {'those blocks' if plural else 'that block'}, and "
             f"{'their' if plural else 'its'} share of every top-level net, "
-            "remain undeclared -- the next in-repo step, not an upstream "
-            "wait."
+            "remain undeclared -- an upstream wait at this pin, not an "
+            "in-repo step; see `layout/pll/README.md`, \"The divider's pins\"."
         )
         a("")
     top_routing = _top_level_routing(out_dir)
