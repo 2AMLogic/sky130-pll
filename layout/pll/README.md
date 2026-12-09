@@ -776,6 +776,36 @@ against `.subckt divider_intN` with both sides flattened.
   is append-only and left as emitted; the generator no longer writes either
   claim.
 
+**What remains is routing, and it is a miss, recorded as one.** The
+compare is still `mismatch` with nothing matched. Its raw count rose
+(1489 → 1993) for the same reason the reference grew: the library's 654
+devices are now in the reference and each is unmatched while the divider is
+unwired, where before they were absent from the compare altogether. The
+layout is still unwired inside the
+analog blocks (placement-structural, above), between the blocks, and across
+the divider -- and a flattened whole-design compare can only match once it
+is. The three are in different states at this pin:
+
+- **Inside the analog blocks** -- the placement rework the issue's scope
+  call keeps out of this increment; unchanged.
+- **Between the blocks** -- klayout-tools#9522's fix is in the pin, but the
+  inter-block legs were **not re-measured** in this pass (the default flow
+  ran without requesting `pins[].request.direction_deg`). That measurement
+  was made afterwards, at the same pin, in the next subsection: every
+  direction request was refused (klayout-tools#9629) and the build stays at
+  1 of 12 legs drawn. This closing summary describes the `1064e2c5` run and
+  is kept as the record of it; the next subsection supersedes its
+  between-the-blocks bullet.
+- **Across the divider** -- klayout-tools#9525 and #9526 are fixed and
+  measured working at this pin (all nine signal terminals promoted, no leg
+  refused as reached from behind). #9527's fix is in the pin, but its own
+  path -- a parent composition consuming a promoted label-derived port -- was
+  **not run** in this pass. Of the scope that was measured, what remains is
+  the in-repo request-shape trade-off above: one routing plane's worth of
+  crossing refusals plus the 20 `met1.space.1` violations. The supply nets
+  and the grading of the extraction envelopes against the schematic
+  partition are also unmeasured (see "Not measured here" above).
+
 #### The inter-block legs with a stated port direction (klayout-tools#9522), measured, not adopted
 
 The row above left one thing unmeasured: the top-level inter-block legs with
@@ -804,32 +834,6 @@ is the nearer half of the block.
   not met. Not tried: promoting the terminals through a pin that is not
   router-wired (a placement change, which this issue's standing guidance
   rules out without an operator call).
-
-**What remains is routing, and it is a miss, recorded as one.** The
-compare is still `mismatch` with nothing matched. Its raw count rose
-(1489 → 1993) for the same reason the reference grew: the library's 654
-devices are now in the reference and each is unmatched while the divider is
-unwired, where before they were absent from the compare altogether. The
-layout is still unwired inside the
-analog blocks (placement-structural, above), between the blocks, and across
-the divider -- and a flattened whole-design compare can only match once it
-is. The three are in different states at this pin:
-
-- **Inside the analog blocks** -- the placement rework the issue's scope
-  call keeps out of this increment; unchanged.
-- **Between the blocks** -- klayout-tools#9522's fix is in the pin, but the
-  inter-block legs were **not re-measured** in this pass (the default flow
-  ran without requesting `pins[].request.direction_deg`, above), so there is
-  no measured state to report; that measurement is what remains live on #18.
-- **Across the divider** -- klayout-tools#9525 and #9526 are fixed and
-  measured working at this pin (all nine signal terminals promoted, no leg
-  refused as reached from behind). #9527's fix is in the pin, but its own
-  path -- a parent composition consuming a promoted label-derived port -- was
-  **not run** in this pass. Of the scope that was measured, what remains is
-  the in-repo request-shape trade-off above: one routing plane's worth of
-  crossing refusals plus the 20 `met1.space.1` violations. The supply nets
-  and the grading of the extraction envelopes against the schematic
-  partition are also unmeasured (see "Not measured here" above).
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 
