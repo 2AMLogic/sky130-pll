@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-10T01:12:58Z (snapshot; compare against live labels)_
+_Generated: 2026-12-10T21:44:54Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,7 +18,7 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
+- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(held)*
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
@@ -41,7 +41,6 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
 - **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
 
 ## PRs Awaiting Review
@@ -60,7 +59,7 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(curated)*
+- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(curated)* *(held)*
 - **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex *(curated)* *(held)*
 - **#98**: Closed-loop cold-start lock convergence still broadly fails across PVT after #95's loop-filter re-size *(curated)* *(held)*
 - **#159**: sim: no VCO supply-pushing or transient rail-ripple campaign exists, so spec row 13 cannot be derived *(curated)* *(held)*
@@ -74,7 +73,6 @@ Issues carrying `loom:curated`.
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
-- **#636**: sim(jitter-floor): measure the null-control floor at the 20 ps grid so the current pll-lock-mc record can be restated *(curated)* *(held)*
 - **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically *(curated)*
 
 ## Proposed (Architect / Hermit)
@@ -96,11 +94,11 @@ _None._
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 11 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 16 |
+| Curated | 15 |
 | Architect / Hermit proposals | 4 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
