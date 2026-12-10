@@ -62,6 +62,7 @@ from pll_layout import (  # noqa: E402
     MIM_AREA_CAP_F_UM2,
     MIM_PERIM_CAP_F_UM,
     MOS_MODELS,
+    ROUTING_LAYER_ROLE,
     SHEET_RHO_OHM_SQ,
     read_cards,
 )
@@ -835,6 +836,8 @@ def _render_routing_spotcheck(
             ):
                 a(f"| `{category}` | {count} |")
             a("")
+        a(_supply_fragmentation_sentence(lvs, spot["build"].get("routing_levers") or {}))
+        a("")
         _render_lvs_reference_cells(a, spot, plan)
         body = lvs.get("body_verification") or {}
         findings = ", ".join(
@@ -947,6 +950,55 @@ def _top_level_routing(out_dir: Path) -> dict[str, Any]:
             "ports": [p["name"] for p in response.get("ports") or []]}
 
 
+def _supply_fragmentation_sentence(lvs: dict[str, Any], levers_block: dict[str, Any]) -> str:
+    """The record's one-line reading of `klt lvs`'s `net.supply_fragmented`.
+
+    "One node" is claimed only for a run whose request put the supplies where
+    that can hold (the `top-supply-plane` lever on) and whose compare found
+    no fragmented supply; an absent category alone does not establish it.
+    """
+    fragmented = (lvs.get("category_counts") or {}).get("net.supply_fragmented", 0)
+    return (
+        f"**Supplies: `net.supply_fragmented` reports {fragmented}.** "
+        + (
+            "A supply the layout splits is one the reference joins."
+            if fragmented
+            else "Each supply reads back as one node across every block "
+            "that exposes it (the divider exposes none of its terminals)."
+            if levers_block.get("top_supply_layer_role")
+            else ""
+        )
+    )
+
+
+def _top_supply_planes(levers_block: dict[str, Any]) -> str:
+    """The `top-supply-plane` lever's own statement; "" when the lever is off."""
+    role = levers_block.get("top_supply_layer_role")
+    if not role:
+        return ""
+    lifted = levers_block.get("top_supply_lifted_nets") or []
+    base = levers_block.get("top_supply_base_nets") or []
+    return (
+        "The `top-supply-plane` lever routes "
+        + (", ".join(f"`{net}`" for net in lifted) or "no supply")
+        + f" on `{role}`, above every plane a block routes on, so an "
+        "inter-block backbone meets block-internal metal only through its "
+        "own via ladder"
+        + (
+            "; it pins "
+            + ", ".join(f"`{net}`" for net in base)
+            + f" to the base plane `{ROUTING_LAYER_ROLE}` instead, because a "
+            "promoted pin drawn on a plate above the metal stack cannot be "
+            "landed on from above"
+            if base
+            else ""
+        )
+        + ". On the blocks' own supply plane the same legs composed "
+        "`routed: true` straight through a block's other-supply metal "
+        "(klayout-tools#9621)."
+    )
+
+
 def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
     """Issue #18's top-level connectivity: what the top composition declares."""
     top = spot["build"]["top"]
@@ -1002,6 +1054,10 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             f"{'their' if plural else 'its'} share of every top-level net, "
             "remain undeclared."
         )
+        a("")
+    planes = _top_supply_planes(levers_block)
+    if planes:
+        a(planes)
         a("")
     top_routing = _top_level_routing(out_dir)
     a(
@@ -1101,6 +1157,15 @@ def _render_routing_levers(
                 "composed cell, and top-level `connectivity[]` between those "
                 "ports from the schematic's own wiring (klayout-tools#1189 "
                 "nesting) -- issue #18"
+            )
+        if levers_block.get("top_supply_layer_role"):
+            a(
+                "- top-level `connectivity[].layer_role = "
+                f"{levers_block['top_supply_layer_role']!r}` for "
+                f"{levers_block.get('top_supply_lifted_nets') or []} and "
+                f"{ROUTING_LAYER_ROLE!r} for "
+                f"{levers_block.get('top_supply_base_nets') or []} -- the "
+                "`top-supply-plane` lever (issue #18)"
             )
         a("")
     a("| Step (run) | Levers requested | Legs drawn | Nets full / partial / none | Declined legs by reason | Shorted nodes | Routed DRC | LVS |")

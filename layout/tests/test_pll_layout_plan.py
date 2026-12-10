@@ -401,6 +401,7 @@ class RouteLeverTests(unittest.TestCase):
             pll_layout.parse_route_levers("cross-block-plane, supply-plane"),
             frozenset({"cross-block-plane", "supply-plane"}),
         )
+        self.assertIn("top-supply-plane", pll_layout.ROUTE_LEVER_NAMES)
 
     def test_unknown_lever_name_is_refused(self):
         with self.assertRaises(pll_layout.PlanError):
@@ -466,6 +467,111 @@ class RouteLeverTests(unittest.TestCase):
             ),
             ["UP", "DN", "VBP", "VCTRL"],
         )
+
+
+class TopSupplyPlaneTests(unittest.TestCase):
+    """Issue #18's `top-supply-plane` lever: which supplies the top level
+    lifts above the blocks is derived from the layers their promoted pins are
+    drawn on, and the lift plane is above every plane a block routes on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plan = pll_layout.build_plan(NETLIST.read_text())
+
+    def _layer(self, pair):
+        return {"layer": pair[0], "datatype": pair[1]}
+
+    def _real_design(self):
+        """The plan with every generator's `ports[]` at its real layer.
+
+        `klt gen mos_array`/`res_array` report every port on `BASE_PIN_LAYER`
+        and `draw_mim_cap` synthesizes its two plate terminals on
+        `CAP_LAYERS`; the shapes below are those, built without a PDK.
+        """
+        reports = {}
+        promoted = {}
+        for block in self.plan["blocks"]:
+            by_net = pll_layout.block_port_map(block)
+            for group in block["groups"]:
+                ports = [
+                    {"name": port, "layer": self._layer(
+                        pll_layout.CAP_LAYERS["capm" if port == "TOP" else "met3"]
+                        if group["kind"] == "mim_cap" else pll_layout.BASE_PIN_LAYER
+                    )}
+                    for member in group["members"]
+                    for port in member.get("ports", {})
+                ]
+                reports[group["id"]] = {"ports": ports}
+            promoted[block["name"]] = [
+                {"net": port, **by_net[port][0]} for port in block["ports"] if by_net.get(port)
+            ]
+        return promoted, reports
+
+    def test_top_plane_is_above_every_plane_a_block_routes_on(self):
+        top = int(pll_layout.TOP_SUPPLY_LAYER_ROLE.removeprefix("metal"))
+        for role in (
+            pll_layout.ROUTING_LAYER_ROLE,
+            pll_layout.CROSS_BLOCK_LAYER_ROLE,
+            pll_layout.SUPPLY_LAYER_ROLE,
+            pll_layout.FANOUT_LAYER_ROLE,
+        ):
+            self.assertGreater(top, int(role.removeprefix("metal")))
+
+    def test_a_supply_is_lifted_only_when_every_promoted_pin_is_on_the_base_layer(self):
+        base = self._layer(pll_layout.BASE_PIN_LAYER)
+        plate = self._layer(pll_layout.CAP_LAYERS["met3"])
+        reports = {
+            "a": {"ports": [{"name": "p", "layer": base}, {"name": "q", "layer": plate}]},
+            "b": {"ports": [{"name": "p", "layer": base}]},
+        }
+        promoted = {"blk": [
+            {"net": "VDD", "block": "a", "port": "p"},
+            {"net": "VDD", "block": "b", "port": "p"},
+            {"net": "GND", "block": "a", "port": "q"},
+            {"net": "GND", "block": "b", "port": "p"},
+        ]}
+        # GND has one base-layer pin and one plate pin: not lifted
+        self.assertEqual(
+            pll_layout.lifted_supply_nets(promoted, reports, ["VDD", "GND"]), ["VDD"]
+        )
+        # a supply no block promotes a pin for is not lifted either
+        self.assertEqual(
+            pll_layout.lifted_supply_nets(promoted, reports, ["GND", "VDD", "AVDD"]),
+            ["VDD"],
+        )
+
+    def test_the_real_design_lifts_vdd_and_grounds_through_a_capacitor_plate(self):
+        promoted, reports = self._real_design()
+        self.assertEqual(
+            pll_layout.lifted_supply_nets(promoted, reports, ["VDD", "GND"]), ["VDD"]
+        )
+        # the reason GND stays down: its only pins in the loop filter are
+        # the MiM capacitors' bottom plates
+        loop = next(b for b in self.plan["blocks"] if b["name"] == "loop_filter")
+        gnd_ports = {
+            port
+            for group in loop["groups"]
+            for member in group["members"]
+            for port, net in member["ports"].items()
+            if net == "GND"
+        }
+        self.assertEqual(gnd_ports, {"BOT"})
+
+    def test_lifted_supplies_route_first_and_the_rest_take_the_base_plane(self):
+        connectivity = [
+            {"net": "GND", "pins": [{"block": "a", "port": "p"}] * 4},
+            {"net": "CP", "pins": [{"block": "a", "port": "r"}] * 2},
+            {"net": "VDD", "pins": [{"block": "a", "port": "q"}] * 3},
+        ]
+        out = pll_layout.with_top_supply_plane(
+            connectivity, ["VDD", "GND"], ["VDD"], "metal5", "metal2"
+        )
+        self.assertEqual([e["net"] for e in out], ["VDD", "GND", "CP"])
+        self.assertEqual(out[0]["layer_role"], "metal5")
+        self.assertEqual(out[1]["layer_role"], "metal2")
+        self.assertNotIn("layer_role", out[2])
+        # pin lists are carried, not rebuilt
+        self.assertEqual(out[0]["pins"], connectivity[2]["pins"])
 
 
 class LibraryDefinitionTests(unittest.TestCase):
