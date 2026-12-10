@@ -84,6 +84,13 @@ STDCELL_PREFIX = "sky130_fd_sc_hd__"
 #: top_plate=(89, 44) capm.drawing over bottom_plate=(70, 20) met3.drawing).
 CAP_LAYERS = {"met3": (70, 20), "capm": (89, 44)}
 
+#: The (layer, datatype) every `klt gen mos_array` / `res_array` port is
+#: reported on: sky130 li1.drawing, the landing layer a via ladder reaches
+#: from any routing plane (one cut per metal hop, straight up the stack).
+#: The two plate terminals `draw_mim_cap` synthesizes are the only ports of
+#: this design not on it. `lifted_supply_nets` keys on this (issue #18).
+BASE_PIN_LAYER = (67, 20)
+
 #: Curated-deck electrical constants, used only to predict what `klt extract`
 #: should report back for a drawn passive (the record's cross-check), never to
 #: size anything. Sourced from `klayout_tools.decks.sky130.EXTRACTION_DECK`:
@@ -195,6 +202,16 @@ FANOUT_LAYER_ROLE = "metal4"
 #: build time, never typed in).
 FANOUT_NET_LIMIT = 4
 
+#: The plane the *top level* routes a lifted supply net on (issue #18's
+#: `top-supply-plane` lever): one above every plane a block routes on
+#: (`FANOUT_LAYER_ROLE` is the highest), so an inter-block backbone can
+#: meet block-internal metal only through its own via ladder. The router's
+#: checks do not look inside a placed block: on the blocks' own supply plane
+#: a top-level leg composed `routed: true` straight through a block's
+#: other-supply strap and `klt extract` read `GND|VDD` as one node
+#: (klayout-tools#9621, whose fix warns and still draws it).
+TOP_SUPPLY_LAYER_ROLE = "metal5"
+
 #: `mos_array`'s guard-ring tie landing pads (`params.add_guard_ring`,
 #: klayout-tools#1493), reported on the ring's own local metal -- one per
 #: side. Wiring them onto the array's body net is what gives the extracted
@@ -203,7 +220,7 @@ FANOUT_NET_LIMIT = 4
 TAP_PORTS = ("TAP_N", "TAP_S", "TAP_E", "TAP_W")
 
 #: The selectable lever names (`--route-levers`), in the order issue #548
-#: applied and measured them, then the two issue #18 added. ``all`` (the
+#: applied and measured them, then the three issue #18 added. ``all`` (the
 #: default) and ``none`` are convenience spellings the CLI expands.
 ROUTE_LEVER_NAMES = (
     "cross-block-plane",
@@ -212,6 +229,7 @@ ROUTE_LEVER_NAMES = (
     "fanout-plane",
     "tap-ring",
     "top-connectivity",
+    "top-supply-plane",
 )
 
 
@@ -905,6 +923,63 @@ def with_fanout_plane(
     ]
 
 
+def lifted_supply_nets(
+    promoted: dict[str, list[dict[str, str]]],
+    group_reports: dict[str, dict[str, Any]],
+    supplies: list[str],
+    base_layer: tuple[int, int] = BASE_PIN_LAYER,
+) -> list[str]:
+    """Supply nets the top level may lift above the blocks, in `supplies` order.
+
+    `promoted` is `{block name: its promoted pins[]}` and `group_reports`
+    maps a group id to its generator's own response (whose `ports[]` carry
+    each pin's layer). A supply qualifies when every pin the blocks promote
+    for it is a base-layer port (`BASE_PIN_LAYER`), which a via ladder from
+    any plane lands on. One that also leaves a block through a plate does
+    not: this design's `GND` leaves `loop_filter` through a MiM capacitor's
+    bottom plate (`met3`, drawn under `capm`), and a leg landing there from
+    above needs the met3-met4 via the plate's own rules forbid -- measured
+    as two `capm.*.via3.1` violations on an otherwise clean routed build
+    (`layout/pll/README.md`, "The top level above the blocks"). A supply no
+    block promotes a pin for is not listed: the top level declares no net
+    for it.
+    """
+    layers: dict[str, set[tuple[int, int]]] = {}
+    for pins in promoted.values():
+        for pin in pins:
+            port = next(
+                p for p in group_reports[pin["block"]]["ports"] if p["name"] == pin["port"]
+            )
+            layers.setdefault(pin["net"], set()).add(
+                (port["layer"]["layer"], port["layer"]["datatype"])
+            )
+    return [net for net in supplies if layers.get(net) == {base_layer}]
+
+
+def with_top_supply_plane(
+    connectivity: list[dict[str, Any]],
+    supplies: list[str],
+    lifted: list[str],
+    lift_role: str,
+    base_role: str,
+) -> list[dict[str, Any]]:
+    """`with_supply_plane` for the top level: lifted supplies above the blocks.
+
+    Same order as `with_supply_plane` (supplies first, in `supplies` order).
+    A supply in `lifted` routes on `lift_role`; every other supply is pinned
+    to the base routing plane `base_role` -- named explicitly, so the router
+    grants it neither the `cross_block_layer_role` fallback (onto the plane
+    the blocks route their own supplies on) nor the automatic plane climb.
+    Non-supply entries are untouched.
+    """
+    return [
+        {**entry, "layer_role": base_role}
+        if entry["net"] in supplies and entry["net"] not in lifted
+        else entry
+        for entry in with_supply_plane(connectivity, supplies, lift_role)
+    ]
+
+
 # --- 2. Floorplanning (pure, PDK-free) --------------------------------------
 
 
@@ -1464,8 +1539,12 @@ def build(
             "fanout_nets": fanout_nets,
             "tap_ports": list(TAP_PORTS) if taps else [],
             "top_connectivity": nesting,
+            "top_supply_layer_role": (
+                TOP_SUPPLY_LAYER_ROLE if "top-supply-plane" in builder.route_levers else None
+            ),
         }
 
+    group_reports: dict[str, dict[str, Any]] = {}
     for block in plan["blocks"]:
         reports: dict[str, dict[str, Any]] = {}
         for group in block["groups"]:
@@ -1477,6 +1556,7 @@ def build(
                 reports[group["id"]] = builder.library_cell(group)
             else:  # pragma: no cover - guarded by plan_block
                 raise PlanError(f"unknown group kind {group['kind']!r}")
+        group_reports.update(reports)
 
         stdcell_only = all(g["kind"] == "stdcell" for g in block["groups"])
         if stdcell_only:
@@ -1580,6 +1660,7 @@ def build(
     origins, size = shelf_pack(sizes, sum(s[1] for s in sizes) + 1.0, BLOCK_SPACING_UM)
     connectivity: list[dict[str, Any]] = []
     pins: list[dict[str, str]] = []
+    lifted: list[str] = []
     if nesting:
         top_blocks = [
             {"id": report["cell_name"], "generator_report": report}
@@ -1587,7 +1668,17 @@ def build(
         ]
         connectivity = top_connectivity(plan["top_wiring"], promoted, cell_names)
         if "supply-plane" in builder.route_levers:
-            connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
+            if "top-supply-plane" in builder.route_levers:
+                lifted = lifted_supply_nets(promoted, group_reports, supplies)
+                connectivity = with_top_supply_plane(
+                    connectivity,
+                    supplies,
+                    lifted,
+                    TOP_SUPPLY_LAYER_ROLE,
+                    ROUTING_LAYER_ROLE,
+                )
+            else:
+                connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
         pins = top_chip_pins(
             chip_pins or [], plan["top_wiring"], promoted, cell_names
         )
@@ -1613,6 +1704,14 @@ def build(
         connectivity,
         pins=pins,
     )
+    if "routing_levers" in summary and "top-supply-plane" in builder.route_levers:
+        top_supplies = [entry["net"] for entry in connectivity if entry["net"] in supplies]
+        summary["routing_levers"]["top_supply_lifted_nets"] = [
+            net for net in top_supplies if net in lifted
+        ]
+        summary["routing_levers"]["top_supply_base_nets"] = [
+            net for net in top_supplies if net not in lifted
+        ]
     summary["top"] = {
         "cell_name": top["cell_name"],
         "gds_path": top["gds_path"],
@@ -1658,7 +1757,8 @@ def main(argv: list[str] | None = None) -> int:
             "which routing levers the routed build requests from klt, as a "
             "comma-separated subset of cross-block-plane, interior-channel, "
             "supply-plane, fanout-plane (issue #548), tap-ring, "
-            "top-connectivity (issue #18), or 'all' (default) or 'none'. The "
+            "top-connectivity, top-supply-plane (issue #18), or 'all' "
+            "(default) or 'none'. The "
             "unrouted (--no-route) build is unaffected by this flag "
             "whichever way it is spelled"
         ),

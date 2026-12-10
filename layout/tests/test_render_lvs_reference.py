@@ -188,5 +188,66 @@ class UnexposedTerminalsTests(unittest.TestCase):
         self.assertIn("`divider_intN`, `other` expose none of their terminals", text)
 
 
+class TopSupplyPlaneProseTests(unittest.TestCase):
+    """The `top-supply-plane` lever's own statement in the record (issue #18).
+
+    The record states which supplies the top level lifted and which it kept
+    on the base plane, from `build.json`'s own `routing_levers` -- and claims
+    "one node" for the supplies only when the compare found none fragmented.
+    """
+
+    LEVERS = {
+        "top_connectivity": True,
+        "top_supply_layer_role": "metal5",
+        "top_supply_lifted_nets": ["VDD"],
+        "top_supply_base_nets": ["GND"],
+    }
+
+    def _render(self, levers: dict) -> str:
+        run_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(run_dir.cleanup)
+        spot_dir = Path(run_dir.name) / "route-spot-check"
+        spot_dir.mkdir()
+        (spot_dir / "compose.top.response.json").write_text(
+            json.dumps({"nets": [{"net": "VDD", "status": "routed", "legs": [
+                {"routed": True, "reason": None}]}]})
+        )
+        spot = {
+            "build": {
+                "top": {"promoted_pins": []},
+                "routing_levers": levers,
+                "blocks": [{"name": "b", "promoted_ports": ["VDD"], "unpromoted_ports": []}],
+            }
+        }
+        lines: list[str] = []
+        render._render_top_level(lines.append, spot, Path(run_dir.name))
+        return "\n".join(lines)
+
+    def test_on_it_names_the_lifted_and_base_planes_and_the_short_it_avoids(self):
+        text = self._render(self.LEVERS)
+        self.assertIn("routes `VDD` on `metal5`", text)
+        self.assertIn("above every plane a block routes on", text)
+        self.assertIn("it pins `GND` to the base plane `metal2`", text)
+        self.assertIn("cannot be landed on from above", text)
+        self.assertIn("klayout-tools#9621", text)
+
+    def test_off_it_says_nothing(self):
+        self.assertNotIn("top-supply-plane", self._render({"top_connectivity": True}))
+
+    def test_one_supply_node_is_claimed_only_when_the_lever_is_on_and_none_fragmented(self):
+        on = {"top_supply_layer_role": "metal5"}
+        joined = render._supply_fragmentation_sentence({"category_counts": {}}, on)
+        self.assertIn("reports 0", joined)
+        self.assertIn("Each supply reads back as one node", joined)
+        split = render._supply_fragmentation_sentence(
+            {"category_counts": {"net.supply_fragmented": 2}}, on
+        )
+        self.assertIn("reports 2", split)
+        self.assertNotIn("one node", split)
+        # an absent category on its own is not evidence of anything
+        unlifted = render._supply_fragmentation_sentence({"category_counts": {}}, {})
+        self.assertNotIn("one node", unlifted)
+
+
 if __name__ == "__main__":
     unittest.main()
