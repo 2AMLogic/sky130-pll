@@ -7,10 +7,9 @@
 #
 # Provenance: adapted from 2AMLogic/sky130-bandgap layout/bin/setup-venv.sh
 # (source commit b24b40485ff2a1a53a7eeb2cd6c4beadd1ef33c6) per this repo's
-# CLAUDE.md harness-bootstrap rule. Its `--force-reinstall` install step is
-# kept because a git-commit pin can reuse a reported version: pip would then
-# consider the already-installed build up to date after a pin bump and
-# silently leave the old `klt` in place.
+# CLAUDE.md harness-bootstrap rule.
+# Use --force-reinstall so pip installs the pinned commit even when two
+# commits report the same package version.
 set -euo pipefail
 
 LAYOUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

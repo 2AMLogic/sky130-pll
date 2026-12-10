@@ -1,26 +1,17 @@
-# Pinned `klt` (klayout-tools) and the `klayout` engine it runs on, for
-# layout/'s DRC/LVS flow. `klayout` is pinned to the engine `klt version`
-# names as tested against, so a cold install does not resolve whatever engine
-# build PyPI has current that day.
+# The layout flows use klayout-tools (klt) for DRC/LVS and klayout as its engine.
 #
-# Current pin (issue #18, 2026-12-09): a git commit, not a PyPI version,
-# because release v0.10.0 predates fixes this repo's divider/inter-block
-# routing measurement depends on -- four `gen-compose` fixes
-# (klayout-tools#9525, #9526, #9527 and PR #9536) and three `gen-compose`
-# warning backstops for the `GND|VDD` route short (#9607, #9622, #9624).
-# Move back to a PyPI version pin once a release past v0.10.0 carries them.
+# The git pin includes gen-compose fixes for label-derived ports and via
+# landings, plus warnings when route metal touches another net during
+# divider/inter-block routing (#18). Return to an exact PyPI pin when a
+# release after v0.10.0 includes these changes.
 #
-# Bump discipline: pin exactly (a commit hash or an exact version, never a
-# floating `main` or an unpinned release); move both pins in one commit;
-# replace the paragraph above with what the new pin picks up and what it
-# changes -- the current pin only, this header is not a changelog; then
-# re-run BOTH layout/bin/run-trivial-cell-flow.sh and
-# layout/bin/run-pll-layout-flow.sh and check the refreshed records in. A
-# pin states what it picks up, never what a re-run proves: read the records.
+# Pin klt to an exact commit or release. In the same commit, pin klayout to
+# the engine version the new build names as tested against and replace the
+# current bump summary above. Re-run layout/bin/run-trivial-cell-flow.sh and
+# layout/bin/run-pll-layout-flow.sh and check in the refreshed records.
 #
-# Earlier bumps: `git log -- layout/requirements.txt` and
-# layout/klt-pin-decision.md. Discipline mirrored from
-# 2AMLogic/sky130-bandgap's layout/requirements.txt (source commit
-# f3b2b2e461938e323670498bcdbe9f4ec7de699b).
+# For earlier bumps, see `git log -- layout/requirements.txt` and
+# layout/klt-pin-decision.md. Pinning follows 2AMLogic/sky130-bandgap's
+# layout/requirements.txt at f3b2b2e461938e323670498bcdbe9f4ec7de699b.
 klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@615fc69ac98d2372756fe66973c07eb00508152f
 klayout==0.30.14

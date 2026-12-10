@@ -74,43 +74,12 @@ id).
 
 ## Why `klt`, and how it is pinned
 
-The layout flow's two pins — `klayout-tools` (`klt`) and the `klayout` engine
-it runs on — are stated in exactly one place:
-[`requirements.txt`](requirements.txt). Its header says which pin form is
-current, why, and what the current pin picks up. This section restates
-neither the form nor the values: a second copy is a second copy to forget on
-the next bump. The form has moved between an exact PyPI version and an exact
-git commit as upstream's release cadence demanded — never a floating `main`
-or an unpinned release, in any era.
-
-What does not change from bump to bump is the discipline:
-
-- **Pin both, together.** `klayout-tools` and the `klayout` engine move in
-  one commit. `klt` detects an engine that differs from the one its build was
-  tested against and warns on every `drc`/`extract`/`lvs`/`erc` call; the
-  `klayout` pin is the version that warning names (or the new build's own
-  `klt version` output, if the warning does not fire because the two already
-  agree). The two pins are never left to drift independently.
-- **Say what moved, once.** The bump commit states in the `requirements.txt`
-  header what the new pin picks up and what it changes — for the current pin
-  only. The header is not a changelog: earlier bumps are
-  `git log -- layout/requirements.txt` and
-  [`klt-pin-decision.md`](klt-pin-decision.md).
-- **Prove it.** A bump re-runs **both** flows below and checks the refreshed
-  records in as the non-regression proof. Issue #157 is the worked example of
-  why — that re-run is what caught two upstream behaviour changes (`klt lvs`
-  now requiring `reference.deck` to resolve a unit-less length, and `klt
-  extract`'s SPICE writer dropping the model name from `C` cards) that a pin
-  edit alone would have shipped broken. If a record's numbers move, explain
-  the movement — or fix this repo's prediction to match a better model; never
-  loosen a comparison to absorb it. A bump note states what a pin *picks
-  up*, never what a re-run *proves*: read the records.
-
-**Read [`klt-pin-decision.md`](klt-pin-decision.md)** for the decision to
-move off a PyPI version pin — what the version pin bought, what it cost, and
-what was measured on each side. Its premise (that PyPI had published nothing
-newer than the then-pinned release) is history, not current state; what
-survives from it unchanged is the discipline above.
+[`requirements.txt`](requirements.txt) gives the exact `klayout-tools` (`klt`)
+and `klayout` engine pins and explains why the layout flows use that build.
+When bumping `klt`, update both pins in the same commit. Use the engine
+version the new build was tested against. Re-run both layout flows and check
+in their refreshed records. For earlier bumps, see
+`git log -- layout/requirements.txt` and the [pin decision](klt-pin-decision.md).
 
 ## The flow
 
@@ -179,8 +148,8 @@ accident on a compare that ignores the other axis. Both must (and do) report
 ```
 layout/
   README.md                  # this file
-  klt-pin-decision.md        # dated pin decision (issue #46) and the bump discipline
-  requirements.txt           # the two `klt` pins and what the current one picks up
+  klt-pin-decision.md        # original pin decision and how to update the pins
+  requirements.txt           # exact klt and KLayout engine pins
   bin/
     setup-venv.sh             # create/refresh layout/.venv from requirements.txt
     run-trivial-cell-flow.sh  # the repeatable driver: gen -> drc -> extract -> lvs -> report
