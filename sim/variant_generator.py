@@ -68,19 +68,6 @@ def side_for(repo: Path, nominal_side_of: Callable[[str], float], factor: int) -
     return f"{nominal / factor ** 0.5:.6g}"
 
 
-def mim_cap_ff(side_um: float) -> float:
-    """`sky130_fd_pr__cap_mim_m3_1`'s own capacitance expression, in fF.
-
-    `C = camimc*wc*lc + 2*cpmimc*(wc+lc)*2` with `wc = W + m3_dw`,
-    `m3_dw = -0.025 um`, typical `camimc = 2 fF/um^2`, `cpmimc = 0.19 fF/um` --
-    the same expression `design/loop-filter/DESIGN.md` states it uses for its
-    own component-value table (and which reproduces that table's 10.42 pF for
-    the nominal W=L=322 um).
-    """
-    wc = side_um - 0.025
-    return 2.0 * wc * wc + 2.0 * 0.19 * (wc + wc) * 2.0
-
-
 def sync_text(dst: Path, content: str, *, write: bool, repo: Path) -> bool:
     """Write the generated text or report a unified diff. Return True on success."""
     if write:
