@@ -11,6 +11,7 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-10
 
+- **PR #806**: feat: route the top level's lifted supply above the blocks; the routed spot-check is short-free (#18)
 - **PR #804**: fix(layout): PLL flow no longer moves the held reports/LATEST
 - **Issue #803** (closed): layout: the PLL flow re-writes reports/LATEST on every run, re-breaking the deliberate hold (#459)
 - **PR #802**: layout: bump klt to the klayout-tools#9624 merge and re-measure routed LVS (#18)
