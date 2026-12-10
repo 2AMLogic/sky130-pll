@@ -9,8 +9,19 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-10
+
+- **PR #804**: fix(layout): PLL flow no longer moves the held reports/LATEST
+- **Issue #803** (closed): layout: the PLL flow re-writes reports/LATEST on every run, re-breaking the deliberate hold (#459)
+- **PR #802**: layout: bump klt to the klayout-tools#9624 merge and re-measure routed LVS (#18)
+
 ### 2026-12-09
 
+- **PR #801**: layout: bump klt to the klayout-tools#9622 merge and re-measure the routed spot-check (#18)
+- **PR #800**: docs(layout): fix three stale cross-references in the PLL layout README
+- **Issue #799** (closed): layout/pll/README.md: three stale/incomplete cross-references around the inter-block-direction subsection
+- **PR #798**: docs(layout): measure inter-block legs with a stated port direction (#18)
+- **PR #796**: docs(layout): localise the routed GND|VDD short to a route crossing block-owned metal (#18)
 - **PR #793**: layout: bump klt to the klayout-tools#9607 merge and re-measure the routed spot-check (#18)
 - **PR #792**: signoff: guard characterization summary counts against the report
 - **PR #790**: layout: bump klt to the gen-compose port-fix commit and re-measure the divider (Part of #18)
@@ -533,12 +544,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #270**: docs(sim/pfd-cp): full-grid campaign still blocked on batch route (Part of #250)
 - **PR #268**: sim: pfd-cp campaign testbench/manifest and nominal resolution record (Part of #250)
-
-### 2026-10-10
-
-- **PR #266**: sim: wire charge-pump analysis through PVT execution and records
-- **Issue #249** (closed): sim: wire charge-pump analysis through PVT execution and records
-- **PR #263**: sim: implement signed charge-pump analysis and synthetic reducers
-- **Issue #248** (closed): sim: implement signed charge-pump analysis and synthetic reducers
-- **Issue #246** (closed): sim: run and commit the divider Fmax full-grid record (follow-up to #244)
 

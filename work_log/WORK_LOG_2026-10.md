@@ -2,6 +2,14 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-10
+
+- **PR #266**: sim: wire charge-pump analysis through PVT execution and records
+- **Issue #249** (closed): sim: wire charge-pump analysis through PVT execution and records
+- **PR #263**: sim: implement signed charge-pump analysis and synthetic reducers
+- **Issue #248** (closed): sim: implement signed charge-pump analysis and synthetic reducers
+- **Issue #246** (closed): sim: run and commit the divider Fmax full-grid record (follow-up to #244)
+
 ### 2026-10-09
 
 - **PR #257**: sim: klt batch route for the divider Fmax campaign with capacity retry (part of #244)

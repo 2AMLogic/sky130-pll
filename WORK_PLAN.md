@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-09T15:42:47Z (snapshot; compare against live labels)_
+_Generated: 2026-12-10T01:12:58Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -29,7 +29,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -42,6 +42,7 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
+- **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
 
 ## PRs Awaiting Review
 
@@ -94,8 +95,8 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 6 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 1 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 11 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
