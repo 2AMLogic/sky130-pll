@@ -1,207 +1,26 @@
-# Pinned klayout-tools (`klt`) install for layout/'s DRC/LVS flow (issue #2).
+# Pinned `klt` (klayout-tools) and the `klayout` engine it runs on, for
+# layout/'s DRC/LVS flow. `klayout` is pinned to the engine `klt version`
+# names as tested against, so a cold install does not resolve whatever engine
+# build PyPI has current that day.
 #
-# 2AMLogic/sky130-bandgap's own layout/requirements.txt (source commit
-# f3b2b2e461938e323670498bcdbe9f4ec7de699b) pins an exact git commit rather
-# than a PyPI version, because at the time it was written PyPI's
-# `klayout-tools` release (v0.1.0) shipped only five verbs
-# (`layers`/`stats`/`cells`/`drc`/`pdk`) -- this flow needs `gen`, `extract`
-# and `lvs` too, which were `main`-only.
+# Current pin (issue #18, 2026-12-09): a git commit, not a PyPI version,
+# because release v0.10.0 predates fixes this repo's divider/inter-block
+# routing measurement depends on -- four `gen-compose` fixes
+# (klayout-tools#9525, #9526, #9527 and PR #9536) and three `gen-compose`
+# warning backstops for the `GND|VDD` route short (#9607, #9622, #9624).
+# Move back to a PyPI version pin once a release past v0.10.0 carries them.
 #
-# That gap closed for a while: PyPI's `klayout-tools==0.2.0`
-# (https://pypi.org/project/klayout-tools/0.2.0/) ships `gen`/`extract`/`lvs`,
-# so this file pinned that plain PyPI version from issue #2 through issue #16.
+# Bump discipline: pin exactly (a commit hash or an exact version, never a
+# floating `main` or an unpinned release); move both pins in one commit;
+# replace the paragraph above with what the new pin picks up and what it
+# changes -- the current pin only, this header is not a changelog; then
+# re-run BOTH layout/bin/run-trivial-cell-flow.sh and
+# layout/bin/run-pll-layout-flow.sh and check the refreshed records in. A
+# pin states what it picks up, never what a re-run proves: read the records.
 #
-# Bumped to a git-commit pin for issue #46 (2026-08-19) because PyPI had
-# published nothing past `0.2.0` at that time and five of the eight `klt`
-# gaps the PLL layout (#16) hit were fixed only on the tool's `main`. See
-# `layout/klt-pin-decision.md` for that decision in full -- it is unchanged
-# history, kept for context on why a git-commit pin was chosen once.
-#
-# Bumped again for issue #17 (2026-09-05), this time back to a plain PyPI
-# version pin: `klayout-tools==0.4.0`
-# (https://pypi.org/project/klayout-tools/0.4.0/, published 2026-09-05).
-# `requirements.txt`'s prior header argued for a commit pin specifically
-# because "there is no newer release" -- that premise is now stale. PyPI
-# published `0.3.0` on 2026-08-22 and `0.4.0` on 2026-09-05 (release PR
-# klayout-tools#1486), so the artifact-immutability / hash-checkable-wheel
-# properties a version pin gives (and a commit pin does not) are available
-# again without giving up anything the prior commit pin (`66f73d0`) picked
-# up: `0.4.0`'s tag (`v0.4.0` -> commit `8a199cea7054b6a95144b0827f8484c9a7e0b52c`)
-# is a descendant of both `66f73d0` (`gh api .../compare/66f73d0...v0.4.0`
-# -> `ahead_by: 72, behind_by: 0`) and of klayout-tools#1201's DRC fix commit
-# `bd5c7f43288c1ca372eb2e57116de26882d132c4` (`gh api
-# .../compare/bd5c7f4...v0.4.0` -> `ahead_by: 258, behind_by: 0`), so this
-# bump is a strict superset of the prior pin, not a partial rebase onto a
-# different line of history.
-#
-# What #17's bump picks up, on top of everything #46 already picked up
-# (restated in this file's git history for anyone diffing the header):
-#
-#   * 2AMLogic/klayout-tools#1201 -> merged via PR #1201, commit `bd5c7f4`.
-#     `klt gen`'s minimum-gate-length MOS unit device no longer lets its
-#     source/drain local-metal pads abut the gate -- they are now padded
-#     clear of it. This is the fix for the exact defect this repo filed
-#     generically as klayout-tools#1187 ("MOS unit device S/D local-metal
-#     pads abut the gate at short l_um, tripping li1.space.1"), which is what
-#     every one of the 52 `li1.space.1` violations in the PLL layout's prior
-#     DRC record (`layout/pll/reports/20260821-080803-b0c10bd/drc.json`)
-#     traced back to. See `layout/pll/reports/<record-id>/record.md` (the
-#     record this bump produced) for whether the fresh DRC run at this pin
-#     actually comes back clean of that rule class -- this header states what
-#     the bump *picks up*, not what a re-run *proves*; those are checked
-#     separately, per this repo's CLAUDE.md ("no claim without evidence").
-#
-# Bumped again for issue #157 (2026-09-23), staying on a plain PyPI version
-# pin: `klayout-tools==0.6.0`
-# (https://pypi.org/project/klayout-tools/0.6.0/, published 2026-09-22).
-# The trigger was a reproducibility gap rather than a layout defect: the
-# committed `klt erc` supply record (`layout/pll/erc-reports/`, issue #147)
-# could not have been produced by this file's pinned build at all, because
-# `0.4.0`'s `klt erc` has neither the `stackup[0].active_layer` field that
-# `layout/pll/erc-supply-spec.json` requires nor the `provenance` block whose
-# content hashes make a record re-verifiable. `layout/pll/erc-reports/README.md`
-# said so in as many words. A pinned toolchain that cannot regenerate the
-# repository's own evidence is not a pin.
-#
-# `0.6.0` is a strict superset of `0.4.0`, not a rebase onto a different line
-# of history: `gh api .../compare/v0.4.0...v0.6.0` -> `ahead_by: 507,
-# behind_by: 0` (and `v0.5.0...v0.6.0` -> `ahead_by: 271, behind_by: 0`).
-# `0.5.0` was tagged 2026-09-15, which is before all three fixes below landed,
-# so it is NOT a sufficient target -- `0.6.0` (tag `v0.6.0` -> commit
-# `c622e8ad`) is the earliest published release that carries them.
-#
-# What #157's bump picks up, on top of everything #17 already picked up:
-#
-#   * 2AMLogic/klayout-tools#1979 -> fixed by PR #2001, merge commit
-#     `cfec44c1` (merged 2026-09-17; `gh api .../compare/cfec44c1...v0.6.0`
-#     -> `behind_by: 0`). `klt erc`'s antenna check counted tie-cell poly
-#     resistors as gates, producing false antenna-ratio violations. The fix
-#     adds `stackup[0].active_layer`, which makes the antenna denominator
-#     `poly n diff` (real gate-oxide area) instead of raw poly area. This
-#     repo's PLL layout draws poly resistors (`poly.res` 66/13 -- the
-#     loop-filter and PFD/CP xhigh devices), which is exactly the
-#     gate-oxide-free poly that field exists to exclude, and
-#     `layout/pll/erc-supply-spec.json` already declares it.
-#   * 2AMLogic/klayout-tools#1968 -> fixed by PR #1984, merge commit
-#     `f59e869f` (merged 2026-09-17; `behind_by: 0` vs `v0.6.0`). `klt erc`
-#     emitted no `status` and no `provenance` block, so its output could not
-#     be graded.
-#   * 2AMLogic/klayout-tools#2036 -> fixed by PR #2049, merge commit
-#     `471dc9f8` (merged 2026-09-18; `behind_by: 0` vs `v0.6.0`). `klt erc`'s
-#     `provenance` block gained the `content_hash` entries that pin a report
-#     to both of its inputs (the layout AND the spec), which is what makes a
-#     committed record re-verifiable rather than merely present.
-#
-# As with #17's header: this states what the bump *picks up*, not what a
-# re-run *proves*. What the re-runs actually produced is in the refreshed
-# records under `layout/trivial-cell/reports/`, `layout/pll/reports/` and
-# `layout/pll/erc-reports/` -- read those, not this comment, for the verdict.
-#
-# Bump discipline, mirrored from sky130-bandgap and from #46's own commit-pin
-# precedent (still the discipline to follow if a future bump goes back to a
-# git-commit pin instead of a PyPI version): pin explicitly (a commit hash or
-# an exact version, never floating `main` or an unpinned release); state in
-# this header what the bump picks up and what it changes; and re-run BOTH
-# layout/bin/run-trivial-cell-flow.sh and layout/bin/run-pll-layout-flow.sh,
-# checking the refreshed records in, as the non-regression proof.
-#
-# `klt --version` reports `0.8.0` at this pin (upstream has bumped the package
-# version on every release since `0.3.0`, unlike the #46 commit-pin era where
-# `klt --version` stayed at `0.2.0` across different commits) -- but
-# `layout/bin/setup-venv.sh` still installs with `--force-reinstall`
-# unconditionally, which remains correct and is not a no-op to remove: it is
-# what makes a future pin bump that reuses the same reported version (e.g. a
-# later commit pin) safe again without a separate code change.
-#
-# `klayout` (the KLayout Python engine `klt` runs on) is pinned explicitly
-# alongside `klayout-tools` as of issue #167 (2026-09-23). Before this pin,
-# `klayout` was an unpinned transitive dependency of `klayout-tools`, so a
-# cold `layout/bin/setup-venv.sh` install resolved whatever engine build was
-# current on PyPI that day. `klt` itself detects when the resolved engine
-# differs from the version the running `klt` build states it was tested
-# against, and warns on every `drc`/`extract`/`lvs`/`erc` invocation when it
-# does -- that warning text names the version to pin here.
-#
-# Confirmed live at the time of this fix: a bare `pip install
-# 'klayout-tools==0.6.0'` (no `klayout` pin) resolves `klayout==0.30.12`,
-# not the `0.30.10` that build's own engine-mismatch warning names as tested
-# against. The committed evidence already showed the resulting drift across
-# two cold installs of that pin: `layout/pll/erc-reports/` records went from
-# `klayout_version: 0.30.10`
-# (`20260923-062347-b3abad8/erc.json`, an earlier, non-PyPI `klt` build also
-# built against this engine) to `klayout_version: 0.30.12`
-# (`20260923-085051-13ecfe9/erc.json`, the `klayout-tools==0.6.0` PyPI pin,
-# installed cold the same day) -- and every record this repo committed after
-# that point, at the same `0.6.0` pin, kept resolving `0.30.12`, `klt`'s
-# warning included. `0.30.10` is exactly what `klayout-tools==0.6.0`'s own
-# warning names as its tested-against engine, so this pin adds no drift of
-# its own -- it only makes the previously-implicit resolution explicit and
-# reproducible, at the cost of moving this repo's records to an engine
-# version different from the one PyPI's dependency resolver had been
-# silently defaulting to.
-#
-# How to choose the value on a future bump: when `klayout-tools` is bumped,
-# read the *new* build's own engine-mismatch warning text (or its release
-# notes/changelog, if the warning does not fire because the two pins already
-# happen to agree) for the KLayout engine version it was tested against, and
-# move this pin to that value in the same commit as the `klayout-tools` bump
-# -- never leave the two pins to drift independently, and never bump one
-# without re-running both flows (per the bump-discipline paragraph above) to
-# confirm the engine-mismatch warning is gone and to check in the refreshed
-# records.
-# Bump to 0.8.0 (issue #382): `klayout-tools==0.8.0`'s own build info
-# (`klayout_tools/_build_info.py`, `KLAYOUT_VERSION_EXPECTED`) names
-# `klayout 0.30.12` as the tested-against engine, so the companion pin below
-# moved from 0.30.10 to 0.30.12 in the same commit, per the rule above. The
-# paragraphs above describe the 0.6.0-era pin and are kept as history.
-#
-# Bump to a git-commit pin (issue #18, 2026-12-09), back off the PyPI pin:
-# the latest release, v0.10.0 (2026-12-05), predates four gen-compose fixes
-# this repo's divider/inter-block routing measurement depends on. Commit
-# `1064e2c5e17c83ce12b0efd10ee51c985e67f630` is the merge of
-# klayout-tools#9533 (the last of them) and is a descendant of v0.10.0
-# (`gh api .../compare/v0.10.0...1064e2c5` -> `ahead_by: 1423, behind_by: 0`)
-# and of each fixing merge commit below (`behind_by: 0`). It picks up:
-#
-#   * klayout-tools#9525 -> PR #9533 (`1064e2c5`): `ports_from_labels`
-#     accepts `direction_deg`, so a label-derived port can face a side.
-#   * klayout-tools#9526 -> PR #9532 (`e84065d6`): `minimal_ladder` sizes the
-#     port-layer terminal pad (no fixed 0.42 um via-drop pad on li1 pins).
-#   * klayout-tools#9527 -> PR #9537 (`64f28a56`): a promoted port with null
-#     `direction_deg` no longer crashes a parent composition.
-#   * PR #9536 (`f9794d5f`): warns on label-derived landings far from label.
-#
-# `klt version` names klayout 0.30.14 as the tested-against engine at this
-# commit, so the companion pin moves 0.30.12 -> 0.30.14 in the same commit.
-#
-# Moved on (issue #18, 2026-12-09) from `1064e2c5` to
-# `773f1934d96aec45817d0d7bd14cc30f413371bd`, the merge of klayout-tools#9607
-# (the response to klayout-tools#9605, the `GND|VDD` short the `1064e2c5`
-# record measured). #9607 is a **warning backstop**: `gen-compose` now appends
-# a `warnings[]` entry for every pair of distinct nets whose drawn route metal
-# touches. It does not by itself stop the router drawing the touching metal.
-# The pin is 51 commits past `1064e2c5` (only #9607 is the reason for the move) and a descendant of it
-# (`gh api .../compare/1064e2c5...773f1934` -> `behind_by: 0`).
-#
-# Moved on (issue #18, 2026-12-09, later pass) from `773f1934` to
-# `804ada3e723747d25fe6cf728fa65fafccfd4575`, the merge of klayout-tools#9622
-# (the response to klayout-tools#9620, the `GND|VDD` short the `773f1934`
-# record localised to a route crossing block-owned metal). Like #9607 it is a
-# **warning backstop** (`gen-compose` warns when a route runs through another
-# net's metal inside a block), not a routing change. The pin is 21 commits past
-# `773f1934` and a descendant of it (`gh api .../compare/773f1934...804ada3e`
-# -> `ahead_by: 21, behind_by: 0`); only #9622 is the reason for the move.
-#
-# Moved on (issue #18, 2026-12-09, third pass) from `804ada3e` to
-# `615fc69ac98d2372756fe66973c07eb00508152f`, the merge of klayout-tools#9624
-# (the fix in review for klayout-tools#9621, the `GND|VDD` short the `804ada3e`
-# record measured with no warning firing). Like #9607 and #9622 its title
-# describes a **warning** (`gen-compose` warns when route metal meets another
-# net's metal inside a placed block), not a routing change. The pin is a
-# descendant of `804ada3e` (`gh api .../compare/804ada3e...615fc69a`); only
-# #9624 is the reason for the move.
-#
-# States what the bump picks up, not what a re-run proves; read the records.
-# When a release past v0.10.0 carries these, move back to a PyPI pin.
+# Earlier bumps: `git log -- layout/requirements.txt` and
+# layout/klt-pin-decision.md. Discipline mirrored from
+# 2AMLogic/sky130-bandgap's layout/requirements.txt (source commit
+# f3b2b2e461938e323670498bcdbe9f4ec7de699b).
 klayout-tools @ git+https://github.com/2AMLogic/klayout-tools.git@615fc69ac98d2372756fe66973c07eb00508152f
 klayout==0.30.14
