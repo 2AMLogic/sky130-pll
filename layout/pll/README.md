@@ -137,6 +137,7 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | `ports_from_labels` derives a port with no facing side, and the router reads the missing direction as east — so a label-derived pin is reachable only from the east, whatever side of the cell it sits on | [klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525) (closed upstream 2026-12-09) | Not requested: 1,757 of the 1,898 legs the divider's own wiring declares are refused as reaching the pin from behind — see "The divider's pins" below **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
 | A via-drop's landing pad on the port's own layer is a fixed 0.42 um square whatever that layer's rules need, and no pre-check measures it against the block's own geometry: a leg into a minimum-pitch li1 pin composes `routed: true` with an `li1.space.1` violation, and the `access` landing search, sized from the same pad, refuses the pin outright | [klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526) (closed upstream 2026-12-09) | Not requested: the label-position request draws 115 spacing violations on a cell row that is clean unrouted, and `access` finds no legal landing on 33 of the library's 43 signal pins **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
 | A promoted port with `direction_deg: null` (every label-derived one) crashes a parent composition that names it in `connectivity[]` with a `TypeError` instead of a JSON error — so a block whose only ports are label-derived cannot be wired at the level above | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (closed upstream 2026-12-09) | Not worked around: reproduced at the pin with that issue's own three-call synthetic (not recorded as a retrievable object), so the divider's terminals stay unexposed — a promoted one could not be consumed **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
+| A via-drop landing on a `met3` port under a `capm` top plate (a MiM capacitor's bottom-plate terminal) draws the met3-met4 cut the deck's `capm` rules forbid, and the leg reports `routed: true` with an empty `warnings[]`: the compose-time landing checks compare metal with metal, not a cut with a plate | [klayout-tools#9658](https://github.com/2AMLogic/klayout-tools/issues/9658) (open; no minimal reproduction yet) | Not lifted: the `top-supply-plane` lever keeps `GND`'s top-level legs on the base plane, whose ladder stops below the plate pair ("The top level above the blocks" below) |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
 `main`** and reached this repo only through the PyPI pin
@@ -987,7 +988,8 @@ lvs` envelopes.
   (#9624) only warns.
 - **Why `GND` stays down.** On `metal5` its leg into the loop filter lands
   a via on the capacitor's bottom plate and trips the two `capm` rules --
-  the effect the #575 trial measured for block-level supplies on `met4`.
+  the effect the #575 trial measured for block-level supplies on `met4`, and
+  the gap filed as [klayout-tools#9658](https://github.com/2AMLogic/klayout-tools/issues/9658).
   On the base plane the same leg is accepted, DRC stays 0, and the loop
   filter's three capacitor plates join the rest of `GND` through it (the
   other blocks already share `GND` through the common substrate). Lifting
