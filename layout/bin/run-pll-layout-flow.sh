@@ -16,10 +16,11 @@
 # the raw bytes are never committed as a fallback.
 #
 # Shape and conventions follow run-trivial-cell-flow.sh (same record-id
-# scheme, same "record.md is the deliverable" rule, same LATEST pointer), but
-# the content is different work: that flow proves the DRC/LVS *round trip* on
-# a fixture, this one draws the actual PLL device set from
-# design/top/netlist/top.spice.
+# scheme, same "record.md is the deliverable" rule, same `reports/LATEST`
+# pointer file -- which this flow does not move while the #459 hold stands,
+# see step 8), but the content is different work: that flow proves the
+# DRC/LVS *round trip* on a fixture, this one draws the actual PLL device set
+# from design/top/netlist/top.spice.
 #
 # Two builds are produced per record:
 #   * the shipped, unrouted build in the record root; and
@@ -291,8 +292,29 @@ python3 "$LAYOUT_DIR/bin/store_pll_evidence.py" store \
   --stage-dir "$OUT_DIR" --record-id "$RECORD_ID" --klt "$KLT"
 
 # A record whose verdicts failed is stored but not made LATEST (as before).
+# A record whose verdicts passed is deliberately not made LATEST either
+# (#803): the pointer is under a hold. The signoff superseded-record guard
+# (signoff/manifest_guards.py) requires `reports/LATEST` to name the record
+# `signoff/block-manifest.json` item 3 cites. A record minted after DR-012
+# has only `record.md` under `reports/<record-id>/` in git; its `drc.json`
+# and the GDS its pin re-hashes are in the artifact store, which the signoff
+# guards cannot read until `klt` can verify artifact-store evidence (#459,
+# 2AMLogic/klayout-tools#5591). So until then a new record cannot be what
+# item 3 cites, and re-pointing the pointer here broke
+# `signoff/run-signoff.sh --check` on every passing run -- the write had to
+# be hand-reverted before commit. When #459 closes, lift the hold in that
+# change: replace the notice below with
+#   flow_write_latest "$PLL_DIR"
+# and re-point the manifest at the record it names.
+# layout/tests/test_pll_latest_hold.py fails while the pointer and the
+# manifest disagree.
 if [[ "$RENDER_RC" -eq 0 ]]; then
-  flow_write_latest "$PLL_DIR"
+  echo "$SCRIPT_NAME: reports/LATEST deliberately not re-pointed at $RECORD_ID:" \
+    "it is held at $(cat "$PLL_DIR/reports/LATEST"). The pointer must name the" \
+    "record signoff/block-manifest.json item 3 cites -- the signoff" \
+    "superseded-record guard fails while they differ -- and a record minted" \
+    "after DR-012 has no drc.json in git for item 3 to cite" \
+    "(#459, 2AMLogic/klayout-tools#5591)"
 fi
 
 echo "$SCRIPT_NAME: done. See $PLL_DIR/reports/$RECORD_ID/record.md"
