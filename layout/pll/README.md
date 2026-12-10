@@ -14,7 +14,7 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record**: `20261209-190714-3dc696f5` — the issue #18 re-run at the git-commit `klayout-tools` pin `804ada3e` (the merge of klayout-tools#9622, the response to #9620; supersedes `20261209-143622-c833221e`, kept unedited). `klt lvs` is still `mismatch` with nothing matched (0 of 310 nets, 0 of 579 devices), and the routed spot-check **still shorts `GND|VDD`** — #9620 is closed upstream, but #9622 is a compose-time *warning* backstop, and every compose response in this run carries 0 `warnings[]`, so it did not fire on this short either. The shipped unrouted stream is unaffected (DRC 0). Verdict **PASS** (it covers the shipped stream and the reference/device checks, not a short-free routed build). It is *not* what `reports/LATEST` names, for the same reason as before (its raw evidence lives in the fleet artifact store, DR-012, and the signoff superseded-record guard [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591); re-pointing is issue #459); read it directly at [`reports/20261209-190714-3dc696f5/record.md`](reports/20261209-190714-3dc696f5/record.md).
+**Newest record**: `20261209-234417-5fbc3592` — the issue #18 re-run at the git-commit `klayout-tools` pin `615fc69a` (the merge of klayout-tools#9624; supersedes `20261209-190714-3dc696f5`, kept unedited). `klt lvs` is still `mismatch` with nothing matched (0 of 310 nets, 0 of 579 devices), and the routed spot-check **still shorts `GND|VDD`** — the #9624 compose-time warning backstop now fires once in `compose.top`, but it only warns and the router still draws the short. The shipped unrouted stream is unaffected (DRC 0). Verdict **PASS** (it covers the shipped stream and the reference/device checks, not a short-free routed build; the routed LVS is a recorded miss, issue #18's acceptance criterion is not met). It is *not* what `reports/LATEST` names, for the same reason as before (its raw evidence lives in the fleet artifact store, DR-012, and the signoff superseded-record guard [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591); re-pointing is issue #459); read it directly at [`reports/20261209-234417-5fbc3592/record.md`](reports/20261209-234417-5fbc3592/record.md).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and
@@ -905,6 +905,29 @@ runs through another net's metal inside a block). Both flows were re-run at it
   Evidence: the record's `compose.top.response.json` and
   `route-spot-check/extract.json`.
 - No clean `klt lvs` is claimed: this issue's acceptance criterion is not met.
+
+#### The routed spot-check at the klayout-tools#9624 pin (issue #18, 2026-12-09)
+
+`layout/requirements.txt` moved from `804ada3e` to `615fc69a`, the merge of
+[klayout-tools#9624](https://github.com/2AMLogic/klayout-tools/pull/9624) (the
+fix in review for [klayout-tools#9621](https://github.com/2AMLogic/klayout-tools/issues/9621)).
+Both flows' pin discipline is unchanged; the PLL flow was re-run at it (PLL
+`20261209-234417-5fbc3592`).
+
+- `klt lvs` on the routed spot-check: `mismatch`, 1,987 mismatches, 0 of 310
+  reference nets and 0 of 579 devices matched (same figures as the `804ada3e`
+  record: the pin change moved no routing).
+- `GND|VDD` is **still one node** in the routed build's extraction.
+- **The #9624 backstop now fires**: the routed build's `compose.top` carries one
+  `warnings[]` entry (VDD route metal touches `GND`-carrying metal inside block
+  `pll_vco_ring5` on layer 69/20 near (671.450, 8.520) um); the other eleven
+  compose responses are empty. This is the first pin at which compose reports
+  this short, but like #9607 and #9622 it only warns; the router still draws it.
+- No clean `klt lvs` is claimed: this issue's acceptance criterion is **not
+  met** and is recorded as a miss. The remaining gap is the router drawing the
+  `VDD` leg through the VCO block's `GND` metal (warned, not avoided), plus the
+  routing coverage gap (214 of 493 legs drawn). Evidence: the record's
+  `route-spot-check/lvs.json`, `extract.json` and `compose.top.response.json`.
 
 ## Directory layout
 
