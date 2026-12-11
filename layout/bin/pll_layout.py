@@ -220,7 +220,7 @@ TOP_SUPPLY_LAYER_ROLE = "metal5"
 TAP_PORTS = ("TAP_N", "TAP_S", "TAP_E", "TAP_W")
 
 #: The selectable lever names (`--route-levers`), in the order issue #548
-#: applied and measured them, then the three issue #18 added. ``all`` (the
+#: applied and measured them, followed by the issue #18 levers. ``all`` (the
 #: default) and ``none`` are convenience spellings the CLI expands.
 ROUTE_LEVER_NAMES = (
     "cross-block-plane",
@@ -230,6 +230,7 @@ ROUTE_LEVER_NAMES = (
     "tap-ring",
     "top-connectivity",
     "top-supply-plane",
+    "buffer-ground-south",
 )
 
 
@@ -1258,6 +1259,18 @@ class Builder:
         # this cell's nets by name (issue #18's top-connectivity lever).
         if pins:
             request["pins"] = pins
+            if (
+                self.route
+                and cell_name == "pll_clk_buf"
+                and "buffer-ground-south" in self.route_levers
+            ):
+                # The clock buffer sits above the loop filter. A south-facing
+                # ground port lets their inter-block leg reach the existing pad.
+                request["pins"] = [
+                    {**pin, "request": {"direction_deg": 270}}
+                    if pin["net"] == "GND" else pin
+                    for pin in pins
+                ]
         # `connectivity[]` cannot be declared without also asking the router to
         # draw it -- `gen-compose` rejects a request whose `connectivity[]` is
         # non-empty and whose `routing` block is absent. So the unrouted build
@@ -1757,7 +1770,7 @@ def main(argv: list[str] | None = None) -> int:
             "which routing levers the routed build requests from klt, as a "
             "comma-separated subset of cross-block-plane, interior-channel, "
             "supply-plane, fanout-plane (issue #548), tap-ring, "
-            "top-connectivity, top-supply-plane (issue #18), or 'all' "
+            "top-connectivity, top-supply-plane, buffer-ground-south (issue #18), or 'all' "
             "(default) or 'none'. The "
             "unrouted (--no-route) build is unaffected by this flag "
             "whichever way it is spelled"
