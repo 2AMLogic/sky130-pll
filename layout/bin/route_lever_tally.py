@@ -251,6 +251,7 @@ def tally_row(
             REASON_SHORT_LABELS.get(reason, reason): count
             for reason, count in stats["reasons"].most_common()
         },
+        # Historical key for the count of unexplained multi-label nodes.
         "shorted_nodes": len(merged_nodes(spot_dir)),
         "routed_drc_violations": drc.get("violation_count", 0),
         "lvs_status": lvs.get("status"),

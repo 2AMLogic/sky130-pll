@@ -144,7 +144,12 @@ class MergedNodesTests(unittest.TestCase):
         calls these nodes name-level candidates, never verified connectivity.
         """
         (self.spot_dir / "build.json").write_text(
-            json.dumps({"expected_label_aliases": [["A", "NSEL0"], ["VDD", "VPWR"], ["GND", "VGND"]]})
+            json.dumps(
+                {
+                    "blocks": [],
+                    "expected_label_aliases": [["A", "NSEL0"], ["VDD", "VPWR"], ["GND", "VGND"]],
+                }
+            )
         )
         (self.spot_dir / "pll_top.spice").write_text(
             "XODD A|NSEL0 VDD|VPWR GND|VGND inv\n"
@@ -152,6 +157,17 @@ class MergedNodesTests(unittest.TestCase):
         )
         self.assertEqual(declared_alias_nodes(self.spot_dir)[:1], ["A|NSEL0"])
         self.assertEqual(merged_nodes(self.spot_dir), [])
+        self.assertEqual(tally_row(self.run_dir, "record", "", [])["shorted_nodes"], 0)
+        (self.spot_dir / "compose.top.response.json").write_text('{"nets": []}')
+        spot = render._load_spot_check(self.run_dir)
+        lines: list[str] = []
+        render._render_routing_spotcheck(lines.append, spot, {}, {}, {}, {}, self.run_dir)
+        text = "\n".join(lines)
+        self.assertIn("0 unexplained multi-label nodes", text)
+        self.assertIn("name-level alias candidates", text)
+        self.assertIn("`A|NSEL0`", text)
+        self.assertIn("device-terminal connectivity audit", text)
+        self.assertNotIn("No drawn short", text)
 
 
 class SupersedesTests(unittest.TestCase):

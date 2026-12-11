@@ -15,16 +15,18 @@ record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
 **Newest record** [`20261211-185726-5968b20e`](reports/20261211-185726-5968b20e/record.md)
+(read with its [erratum](reports/20261211-185726-5968b20e/errata.md))
 uses the default flow at `klayout-tools` pin `615fc69a` and supersedes
 `20261211-165931-da9142e5`. With `divider-terminals` and
 `top-interblock-routing`, all 5 blocks expose every terminal (27/27,
 including all 11 divider terminals via `ports_from_labels`) and the top
 level routes all 6 inter-block nets (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`,
-`VCOCLK`) in full (12/12 legs, 0 warnings). Extraction reads each supply as
-one node across every block and finds 0 drawn shorts (11 declared
-multi-label alias nodes verified against schematic port mappings). Both the
-shipped stream (byte-identical to `20261211-165931-da9142e5`) and the routed
-spot-check have 0 DRC violations. The record's **PASS** covers the shipped
+`VCOCLK`) in full (12/12 legs, 0 warnings). The output `CLK` remains
+unpromoted (10 of 11 chip pins). Extraction reads each supply as one node
+across every block and reports 0 unexplained multi-label nodes and 11
+name-level alias candidates. Device-terminal connectivity still needs an
+audit. Both the shipped stream (byte-identical to `20261211-165931-da9142e5`)
+and the routed spot-check have 0 DRC violations. The record's **PASS** covers the shipped
 layout and the reference and device checks. Whole-PLL LVS remains a miss
 for issue #18 with 1,856 mismatches (4 of 310 nets and 21 of 579 devices
 matched). Signoff uses the record pinned by `reports/LATEST` while issue
@@ -925,11 +927,12 @@ layout/bin/run-pll-layout-flow.sh
 
 #### Divider terminal promotion and full inter-block routing (issue #18, 2026-12-11)
 
-The two remaining questions left open above — verifying the divider's
-terminals-only multi-label nodes against the schematic and completing the
-inter-block routes on the existing floorplan — are now closed in the routed
-spot-check (`divider-terminals` and `top-interblock-routing` levers, record
-[`20261211-185726-5968b20e`](reports/20261211-185726-5968b20e/record.md)).
+The routed spot-check promotes the divider's terminals and completes all
+declared inter-block routes on the existing floorplan using the
+`divider-terminals` and `top-interblock-routing` levers. The alias check
+compares label spellings with schematic-derived sets. See the
+[record](reports/20261211-185726-5968b20e/record.md) and its
+[erratum](reports/20261211-185726-5968b20e/errata.md).
 The shipped unrouted stream is untouched (all 38 shipped GDS files,
 `plan.json`, `build.json`, and `drc.json` are byte-identical to
 `20261211-165931-da9142e5`).
@@ -943,7 +946,7 @@ The shipped unrouted stream is untouched (all 38 shipped GDS files,
 | `clk_buf` internal nets routed in full | 2 / 5 | **3 / 5** (`CLKIN` now routed) |
 | Total legs drawn (blocks + top) | 217 / 491 | **226 / 493** |
 | Routed-build DRC violations | 0 | **0** |
-| Unexplained shorts / declared alias nodes | 0 / 0 | **0 / 11** (every alias verified) |
+| Unexplained multi-label nodes / name-level alias candidates | 0 / 0 | **0 / 11** |
 | `net.supply_fragmented` | 0 (analog only) | **0** (all 5 blocks unified) |
 | Whole-PLL `klt lvs` matched nets / devices | 0 / 310, 0 / 579 | **4 / 310**, **21 / 579** |
 | Whole-PLL `klt lvs` mismatches | `mismatch`, 1,984 | **`mismatch`, 1,856** (-128) |
@@ -973,9 +976,9 @@ What changed in the routed request (existing floorplan untouched):
      inter-block nets cleanly (`VDD`/`CP`/`FBCLK` on `metal5`, `GND` on
      `metal2`, `VCTRL` on `metal6` at 1.6 um, `VCOCLK` leg 1 on `metal2` and
      leg 2 on `metal3`).
-- **Alias verification (every multi-label node accounted for):** all 11
-  extracted multi-label nodes match the schematic's declared port mapping
-  with 0 unexplained merges and exact device counts: `VDD|VPWR` (312 = 79
+- **Multi-label alias candidates.** All 11 extracted multi-label nodes have
+  spellings that fit a schematic-derived alias set. The spot-check counted
+  devices on each candidate node, including `VDD|VPWR` (312 = 79
   analog + 233 divider; 0 gates, 0 nFETs), `GND|VGND` (649 = 414 analog +
   235 divider; 0 gates, 0 pFETs), `CLK|CLKIN|VCOCLK` (5 = 1 VCO drain + 2
   `clk_buf` gates + 2 divider `XPA` gates), `DIV|FBCLK|Q` (8 = 4 PFD gates +
@@ -983,17 +986,16 @@ What changed in the routed request (existing floorplan untouched):
   `C|NSEL2` (4), `D|NSEL3` (4), `A|NSEL4` (4), and `A|NSEL5` (8).
   `route_lever_tally.py` and `render-pll-record.py` check each node's label
   spellings against `build.json`'s schematic-derived `expected_label_aliases`.
-  That is a name-level candidate check only: it does not see which device
-  terminals sit on the node, so a short onto a same-named pin of another
-  instance would pass it. Labels outside the declared sets still count as a
-  drawn short; a device-terminal connectivity audit is still open.
-- **Still a miss for #18:** whole-PLL `klt lvs` remains `mismatch` (1,856
-  mismatches). Every declared inter-block net is wired, but the output chip
-  terminal `CLK` (wired to `clk_buf.CLKOUT`) is not promoted to a `pll_top`
-  pin (10 of 11). Block interiors are also incomplete (the analog per-block
-  routing residual, and the divider's internal single-row wiring: 20
+  A short onto a same-named pin of another instance could pass this check.
+  The count of unexplained multi-label nodes is 0. Device-terminal
+  connectivity still needs an audit.
+- **Whole-PLL LVS remains open for #18.** `klt lvs` reported 1,856
+  mismatches. Every declared inter-block net is wired. The output chip
+  terminal `CLK` (wired to `clk_buf.CLKOUT`) still needs promotion to a
+  `pll_top` pin (10 of 11). Block interiors are also incomplete (the analog
+  per-block routing residual and the divider's internal single-row wiring with 20
   `met1.space.1` violations and 34 unrouted nets in `gen-compose`). No
-  extraction-level evidence yet attributes the mismatches to either.
+  extraction-level evidence yet localizes the remaining mismatches.
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 

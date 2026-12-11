@@ -694,7 +694,6 @@ def _render_routing_spotcheck(
     a("## Routing spot-check (why the shipped layout is unrouted)")
     a("")
     merged = spot["merged_nodes"]
-    merged_nets = sum(node.count("|") + 1 for node in merged)
     routing = spot["routing"]
     block_status = route_stats(out_dir / "route-spot-check", include_top=False)["status"]
     partial = block_status.get("partial", 0)
@@ -722,58 +721,32 @@ def _render_routing_spotcheck(
         )
         a("")
     if merged:
-        node_word = "node" if len(merged) == 1 else "nodes"
         a(
-            f"**The drawn geometry still shorts {len(merged)} {node_word}.** "
-            "The routed run's own extracted netlist collapses "
-            f"{merged_nets} distinct declared net names onto "
-            f"{len(merged)} electrical {node_word}:"
+            f"**Unexplained multi-label nodes: {len(merged)}.** "
+            "These extracted nodes may contain unintended connections."
         )
         a("")
         for node in merged:
             a(f"- `{node}`")
         a("")
-        a(
-            "That is why the shipped stream is still the unrouted one: a "
-            "layout that shorts nets the schematic keeps apart is worse "
-            "than one with no wires, and nothing downstream (#17's DRC "
-            "closure, #18's LVS closure) can be argued from it. The "
-            "residual short survives the router's own route-vs-route check "
-            "(which this `klt` pin does have, and which fires on the legs "
-            "counted in the table above); it is a coverage gap in that "
-            "check. See the friction table in `layout/pll/README.md` for "
-            "the upstream issue that tracks the current instance (the "
-            "earlier #1197 / #7024 / #7325 fixes are closed and do not "
-            "cover it)."
-        )
     else:
-        aliases = spot.get("declared_alias_nodes") or []
-        if aliases:
-            alias_list = ", ".join(f"`{node}`" for node in aliases)
-            a(
-                "**No drawn short:** 0 unexplained multi-label nodes. The "
-                f"extracted netlist carries {len(aliases)} declared "
-                "multi-label node(s) whose label spellings are all names the "
-                "schematic declares for one net (a schematic net, a block "
-                "terminal, a standard-cell library pin) "
-                f"({alias_list}). This is a **name-level candidate** check "
-                "only: it sees label spellings, not which device terminals "
-                "sit on the node, so a short onto a same-named pin of an "
-                "unrelated instance would pass it. It is not evidence that "
-                "no two distinct schematic nets merged; that needs a "
-                "separate device-terminal connectivity audit. The shipped stream is still the "
-                "unrouted one because most block-internal nets remain "
-                "undrawn (see the table above), not because the drawn ones "
-                "are wrong."
-            )
-        else:
-            a(
-                "**No drawn short:** the routed run's extracted netlist carries "
-                "no multi-label node, so nothing the router drew merged two "
-                "declared nets. The shipped stream is still the unrouted one "
-                "because most nets remain undrawn (see the table above), not "
-                "because the drawn ones are wrong."
-            )
+        a("**0 unexplained multi-label nodes.**")
+        a("")
+    aliases = spot.get("declared_alias_nodes") or []
+    if aliases:
+        alias_list = ", ".join(f"`{node}`" for node in aliases)
+        a(
+            f"The extracted netlist has {len(aliases)} name-level alias candidates "
+            f"({alias_list}). Each candidate's label spellings fit a "
+            "schematic-derived alias set."
+        )
+        a("")
+    a(
+        "A connection to a same-named pin on the wrong instance can pass "
+        "this check. Establishing connectivity requires a device-terminal "
+        "connectivity audit. The shipped stream is unrouted, and the routed "
+        "spot-check still leaves many block-internal nets undrawn."
+    )
     a("")
     a(
         f"Its DRC reports {spot['drc'].get('violation_count')} "
@@ -781,10 +754,8 @@ def _render_routing_spotcheck(
         f"{drc.get('violation_count')} for the unrouted build, and its "
         f"extraction finds {spot['extract'].get('net_count')} nets against "
         f"{extract_top.get('net_count')} for the unrouted build. Most of "
-        "that difference is the routing doing its job -- each drawn leg "
-        "merges two device pads that the unrouted stream counts as two "
-        "separate nets -- which is why the multi-label node count above, "
-        "not the net-count delta, is what identifies a short."
+        "that difference is expected as routes join pads that extraction "
+        "counts separately in the unrouted stream."
     )
     a("")
     a("Per-block routing outcome from the spot-check:")
@@ -898,21 +869,13 @@ def _render_routing_spotcheck(
             gaps.append("the divider block's unexposed terminals")
         else:
             gaps.append("the divider block's internal wiring")
-        gap_text = (
-            ", ".join(gaps[:-1]) + ", and " + gaps[-1] if len(gaps) > 1 else gaps[0]
-        )
+        missing_pins = (spot["build"].get("top") or {}).get("unpromoted_chip_pins")
+        if missing_pins:
+            names = ", ".join(f"`{pin}`" for pin in missing_pins)
+            gaps.append(f"unpromoted chip terminals ({names})")
         a(
-            "This is the expected shape of the result, not a surprise: "
-            f"only {routing['drawn_legs']} of {routing['legs']} two-pin "
-            "legs are drawn (see the table above), so almost every "
-            "reference net and device is structurally unreachable from "
-            "the layout side. `klt lvs` is run and its result recorded "
-            "in full precisely so that claim rests on the tool's own "
-            "comparison rather than on this record's own leg-reason "
-            "tally -- per this repo's CLAUDE.md, a miss is recorded as a "
-            "miss, never rounded up to \"clean.\" What still stands "
-            "between this and a clean compare is named below, per block "
-            f"and at the top level: {gap_text}."
+            f"Known layout gaps include {', '.join(gaps[:-1])} and {gaps[-1]}. "
+            "The routing tally does not localize the remaining LVS mismatches."
         )
         a("")
         _render_top_level(a, spot, out_dir)
@@ -930,14 +893,11 @@ def _render_lvs_reference_cells(a: Any, spot: dict[str, Any], plan: dict[str, An
         if group["kind"] == "stdcell"
     )
     a(
-        "**The reference resolves its standard cells.** The flattened "
-        "whole-design compare cannot match most of the design while the "
-        "analog blocks are unrouted, so it cannot by itself tell a reference whose library "
-        "definitions are wrong from one that is merely unreachable. This "
-        "can: one `klt lvs` per distinct library cell the schematic "
-        "instantiates, the PDK cell's own GDS against the definition "
+        "**Standard-cell reference checks.** For each distinct library cell "
+        "the schematic instantiates, `klt lvs` compares the PDK cell's GDS "
+        "with the definition "
         "`reference.spice` carries (sizes and device map included, both "
-        "sides unflattened, devices combined):"
+        "sides unflattened, devices combined)."
     )
     a("")
     a("| Library cell | Instances | `klt lvs` vs the PDK cell's GDS | Nets matched | Devices matched |")
@@ -1107,6 +1067,14 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
         a(planes)
         a("")
     top_routing = _top_level_routing(out_dir)
+    missing_pins = top.get("unpromoted_chip_pins")
+    if missing_pins is None:
+        pin_status = "This build summary does not report unpromoted chip terminals."
+    elif missing_pins:
+        names = ", ".join(f"`{pin}`" for pin in missing_pins)
+        pin_status = f"Chip terminals still to promote to `pll_top` pins: {names}."
+    else:
+        pin_status = "All schematic chip terminals are promoted."
     a(
         f"The top level declared {len(top_routing['nets'])} net(s) between "
         f"blocks -- {', '.join(f'`{n}`' for n in top_routing['nets']) or '--'} "
@@ -1117,15 +1085,8 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             else "; none in full."
         )
         + f" The chip's own terminals promoted to `pll_top` pins: "
-        f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}."
-        + (
-            " Chip terminals declared by the schematic but **not** promoted "
-            "to `pll_top` pins: "
-            + ", ".join(f"`{p}`" for p in top["unpromoted_chip_pins"])
-            + "."
-            if top.get("unpromoted_chip_pins")
-            else ""
-        )
+        f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}. "
+        + pin_status
         + (" The router's reason per declined leg:" if top_routing["reasons"] else "")
     )
     a("")
@@ -1159,12 +1120,7 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
         )
     elif top_routing["drawn_legs"] == top_routing["legs"]:
         a(
-            "All declared inter-block legs are drawn across the blocks. This "
-            "record does not localize the remaining LVS mismatches: block "
-            "interiors are known to be incomplete, but the missing chip "
-            "terminals listed above are also unaccounted for, and no "
-            "extraction-level evidence here attributes the mismatches to "
-            "either."
+            "All declared inter-block legs are drawn across the blocks."
         )
     else:
         a(
@@ -1232,7 +1188,7 @@ def _render_routing_levers(
                 "`top-supply-plane` lever (issue #18)"
             )
         a("")
-    a("| Step (run) | Levers requested | Legs drawn | Nets full / partial / none | Declined legs by reason | Shorted nodes | Routed DRC | LVS |")
+    a("| Step (run) | Levers requested | Legs drawn | Nets full / partial / none | Declined legs by reason | Unexplained multi-label nodes | Routed DRC | LVS |")
     a("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in rows:
         reasons = "; ".join(
@@ -1266,20 +1222,13 @@ def _render_routing_levers(
     step_a = by_levers.get(("cross-block-plane",))
     if step_a and (step_a["shorted_nodes"] or step_a["routed_drc_violations"]):
         a(
-            "**The second-plane lever introduces a drawn short.** The "
+            "**Second-plane spot-check.** The "
             "cross-block-plane-only step carries "
-            f"{step_a['shorted_nodes']} shorted node(s) and "
-            f"{step_a['routed_drc_violations']} DRC violation(s) in its "
-            "routed build: a same-block leg retried on the "
-            "`cross_block_layer_role` plane composed `routed: true` while "
-            "another net's leg crossed its via-drop landing zone. Filed "
-            "upstream, with a two-net minimal repro, as "
-            "[klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) "
-            "-- the cross-plane analogue of the single-plane short #1197 "
-            "fixed. Later levers remove it here (the rails no longer "
-            "compete for the primary plane at that spot), and the final "
-            f"run's {rows[-1]['shorted_nodes']} shorted nodes is what any "
-            "later citation of this stream relies on."
+            f"{step_a['shorted_nodes']} unexplained multi-label node(s) and "
+            f"{step_a['routed_drc_violations']} DRC violation(s). The final "
+            f"run reports {rows[-1]['shorted_nodes']} unexplained multi-label "
+            "nodes. The earlier via-drop collision is documented in "
+            "[klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024)."
         )
         a("")
     final = rows[-1]
