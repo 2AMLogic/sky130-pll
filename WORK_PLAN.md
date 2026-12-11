@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-10T21:44:54Z (snapshot; compare against live labels)_
+_Generated: 2026-12-11T23:44:49Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,7 +18,7 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(held)*
+- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
@@ -41,6 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
+- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
 - **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
 
 ## PRs Awaiting Review
@@ -59,7 +60,7 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(curated)* *(held)*
+- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(curated)*
 - **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex *(curated)* *(held)*
 - **#98**: Closed-loop cold-start lock convergence still broadly fails across PVT after #95's loop-filter re-size *(curated)* *(held)*
 - **#159**: sim: no VCO supply-pushing or transient rail-ripple campaign exists, so spec row 13 cannot be derived *(curated)* *(held)*
@@ -79,8 +80,6 @@ Issues carrying `loom:curated`.
 
 - **#231**: design: add the digital lock output spec row 16 asks for (top-level has no LOCK port) *(architect)* *(held)*
 - **#247**: sim: add a standalone PFD/charge-pump characterization campaign (UP/DN asymmetry, Icp, compliance) *(architect)* *(held)*
-- **#434**: Collapse the layout klt pin narrative: 156 comment lines for 2 pins, with stale copies in layout/README.md and setup-venv.sh *(hermit)* *(held)*
-- **#554**: Remove the unused mim_cap_ff helper with the incorrect C1 example *(hermit)* *(held)*
 
 ## Epics
 
@@ -94,11 +93,11 @@ _None._
 | Very important | 1 |
 | Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 1 |
+| In Progress (`loom:building`) | 2 |
 | Held, no other bucket | 11 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
 | Curated | 15 |
-| Architect / Hermit proposals | 4 |
+| Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
