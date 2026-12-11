@@ -248,6 +248,16 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
         unlifted = render._supply_fragmentation_sentence({"category_counts": {}}, {})
         self.assertNotIn("one node", unlifted)
 
+    def test_supply_fragmentation_omits_divider_caveat_when_all_blocks_expose_terminals(self):
+        on = {"top_supply_layer_role": "metal5"}
+        all_exposed = [
+            {"name": "pfd_cp", "unpromoted_ports": []},
+            {"name": "divider_intN", "unpromoted_ports": []},
+        ]
+        sentence = render._supply_fragmentation_sentence({"category_counts": {}}, on, all_exposed)
+        self.assertIn("Each supply reads back as one node across every block.", sentence)
+        self.assertNotIn("exposes none", sentence)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,7 @@ for path in (REPO_ROOT, LAYOUT_BIN):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from route_lever_tally import merged_nodes, tally_row
+from route_lever_tally import declared_alias_nodes, merged_nodes, tally_row
 
 from scripts.test_support import load_module
 
@@ -101,6 +101,39 @@ class MergedNodesTests(unittest.TestCase):
                 )
                 self.assertFalse(ok)
                 self.assertIn("shorted_nodes", detail)
+
+    def test_declared_aliases_are_separated_from_drawn_shorts(self):
+        build = {
+            "expected_label_aliases": [
+                ["A", "NSEL0"],
+                ["A", "NSEL4"],
+                ["CLK", "CLKIN", "VCOCLK"],
+                ["DIV", "FBCLK", "Q"],
+                ["GND", "VGND"],
+                ["VDD", "VPWR"],
+            ]
+        }
+        (self.spot_dir / "build.json").write_text(json.dumps(build))
+        (self.spot_dir / "pll_top.spice").write_text(
+            "M1 VDD|VPWR A|NSEL0 GND|VGND GND|VGND nfet\n"
+            "M2 DIV|FBCLK|Q CLK|CLKIN|VCOCLK GND|VGND GND|VGND nfet\n"
+        )
+        self.assertEqual(merged_nodes(self.spot_dir), [])
+        self.assertEqual(
+            declared_alias_nodes(self.spot_dir),
+            ["A|NSEL0", "CLK|CLKIN|VCOCLK", "DIV|FBCLK|Q", "GND|VGND", "VDD|VPWR"],
+        )
+        row = tally_row(self.run_dir, "record", "", [])
+        self.assertEqual(row["shorted_nodes"], 0)
+        # Real shorts mixing two distinct schematic nets are still caught.
+        (self.spot_dir / "pll_top.spice").write_text(
+            "M1 VDD|VPWR A|NSEL0|NSEL4 GND|VDD|VGND CLK|VCOCLK|VDD|VPWR nfet\n"
+        )
+        self.assertEqual(
+            merged_nodes(self.spot_dir),
+            ["A|NSEL0|NSEL4", "CLK|VCOCLK|VDD|VPWR", "GND|VDD|VGND"],
+        )
+        self.assertEqual(declared_alias_nodes(self.spot_dir), ["VDD|VPWR"])
 
 
 class SupersedesTests(unittest.TestCase):

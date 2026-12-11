@@ -76,6 +76,7 @@ from render_common import (  # noqa: E402
 )
 from route_lever_tally import (  # noqa: E402
     ROUTE_REASON_BUCKETS,
+    declared_alias_nodes,
     merged_nodes,
     reason_bucket,
     route_stats,
@@ -426,6 +427,7 @@ def _load_spot_check(out_dir: Path) -> dict[str, Any] | None:
         "drc": _load(spot_dir / "drc.json"),
         "extract": _load(spot_dir / "extract.json"),
         "merged_nodes": merged_nodes(spot_dir, missing_ok=False),
+        "declared_alias_nodes": declared_alias_nodes(spot_dir, missing_ok=False),
         "routing": route_stats(spot_dir),
         "lvs": _load(lvs_path) if lvs_path.is_file() else None,
         # Issue #18: one `klt lvs` per library cell the schematic
@@ -745,13 +747,29 @@ def _render_routing_spotcheck(
             "cover it)."
         )
     else:
-        a(
-            "**No drawn short:** the routed run's extracted netlist carries "
-            "no multi-label node, so nothing the router drew merged two "
-            "declared nets. The shipped stream is still the unrouted one "
-            "because most nets remain undrawn (see the table above), not "
-            "because the drawn ones are wrong."
-        )
+        aliases = spot.get("declared_alias_nodes") or []
+        if aliases:
+            alias_list = ", ".join(f"`{node}`" for node in aliases)
+            a(
+                "**No drawn short:** 0 unexplained multi-label nodes. The "
+                f"extracted netlist carries {len(aliases)} declared "
+                "multi-label alias node(s) where a schematic net meets a "
+                "block terminal or standard-cell library pin label on the "
+                f"same electrical node ({alias_list}), each verified against "
+                "the schematic's declared port mapping (no two distinct "
+                "schematic nets merged). The shipped stream is still the "
+                "unrouted one because most block-internal nets remain "
+                "undrawn (see the table above), not because the drawn ones "
+                "are wrong."
+            )
+        else:
+            a(
+                "**No drawn short:** the routed run's extracted netlist carries "
+                "no multi-label node, so nothing the router drew merged two "
+                "declared nets. The shipped stream is still the unrouted one "
+                "because most nets remain undrawn (see the table above), not "
+                "because the drawn ones are wrong."
+            )
     a("")
     a(
         f"Its DRC reports {spot['drc'].get('violation_count')} "
@@ -836,7 +854,13 @@ def _render_routing_spotcheck(
             ):
                 a(f"| `{category}` | {count} |")
             a("")
-        a(_supply_fragmentation_sentence(lvs, spot["build"].get("routing_levers") or {}))
+        a(
+            _supply_fragmentation_sentence(
+                lvs,
+                spot["build"].get("routing_levers") or {},
+                spot["build"].get("blocks"),
+            )
+        )
         a("")
         _render_lvs_reference_cells(a, spot, plan)
         body = lvs.get("body_verification") or {}
@@ -863,6 +887,16 @@ def _render_routing_spotcheck(
                 "legs are drawn."
             )
         a("")
+        gaps: list[str] = ["the per-block routing residual"]
+        if top_routing["legs"] and top_routing["drawn_legs"] < top_routing["legs"]:
+            gaps.append("the inter-block legs the router declines")
+        if any(entry.get("unpromoted_ports") for entry in spot_blocks):
+            gaps.append("the divider block's unexposed terminals")
+        else:
+            gaps.append("the divider block's internal wiring")
+        gap_text = (
+            ", ".join(gaps[:-1]) + ", and " + gaps[-1] if len(gaps) > 1 else gaps[0]
+        )
         a(
             "This is the expected shape of the result, not a surprise: "
             f"only {routing['drawn_legs']} of {routing['legs']} two-pin "
@@ -874,9 +908,7 @@ def _render_routing_spotcheck(
             "tally -- per this repo's CLAUDE.md, a miss is recorded as a "
             "miss, never rounded up to \"clean.\" What still stands "
             "between this and a clean compare is named below, per block "
-            "and at the top level: the per-block routing residual, the "
-            "inter-block legs the router declines, and the divider block's "
-            "unexposed terminals."
+            f"and at the top level: {gap_text}."
         )
         a("")
         _render_top_level(a, spot, out_dir)
@@ -950,7 +982,11 @@ def _top_level_routing(out_dir: Path) -> dict[str, Any]:
             "ports": [p["name"] for p in response.get("ports") or []]}
 
 
-def _supply_fragmentation_sentence(lvs: dict[str, Any], levers_block: dict[str, Any]) -> str:
+def _supply_fragmentation_sentence(
+    lvs: dict[str, Any],
+    levers_block: dict[str, Any],
+    blocks: list[dict[str, Any]] | None = None,
+) -> str:
     """The record's one-line reading of `klt lvs`'s `net.supply_fragmented`.
 
     "One node" is claimed only for a run whose request put the supplies where
@@ -958,13 +994,20 @@ def _supply_fragmentation_sentence(lvs: dict[str, Any], levers_block: dict[str, 
     no fragmented supply; an absent category alone does not establish it.
     """
     fragmented = (lvs.get("category_counts") or {}).get("net.supply_fragmented", 0)
+    all_exposed = blocks is not None and not any(
+        entry.get("unpromoted_ports") for entry in blocks
+    )
     return (
         f"**Supplies: `net.supply_fragmented` reports {fragmented}.** "
         + (
             "A supply the layout splits is one the reference joins."
             if fragmented
-            else "Each supply reads back as one node across every block "
-            "that exposes it (the divider exposes none of its terminals)."
+            else (
+                "Each supply reads back as one node across every block."
+                if all_exposed
+                else "Each supply reads back as one node across every block "
+                "that exposes it (the divider exposes none of its terminals)."
+            )
             if levers_block.get("top_supply_layer_role")
             else ""
         )
@@ -1101,6 +1144,11 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             "placement, not a missing declaration -- the wiring itself is "
             "now declared, and the tool's own verdict on each leg is on "
             "record above."
+        )
+    elif top_routing["drawn_legs"] == top_routing["legs"]:
+        a(
+            "All declared inter-block legs are drawn across the blocks; the "
+            "remaining LVS mismatches are inside the blocks."
         )
     else:
         a(

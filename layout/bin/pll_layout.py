@@ -90,6 +90,18 @@ CAP_LAYERS = {"met3": (70, 20), "capm": (89, 44)}
 #: The two plate terminals `draw_mim_cap` synthesizes are the only ports of
 #: this design not on it. `lifted_supply_nets` keys on this (issue #18).
 BASE_PIN_LAYER = (67, 20)
+MET1_PIN_LAYER = (68, 20)
+ROUTABLE_PIN_LAYERS = frozenset({BASE_PIN_LAYER, MET1_PIN_LAYER})
+TOP_HIGH_LAYER_ROLE = "metal6"
+TOP_HIGH_WIDTH_UM = 1.6
+DIVIDER_LABEL_LAYERS = (
+    {"layer": 67, "datatype": 5},
+    {"layer": 68, "datatype": 5},
+)
+DIVIDER_RAIL_PORTS = {"VDD": "VPWR", "GND": "VGND"}
+DIVIDER_WELL_PORTS = frozenset({"VPB", "VNB"})
+DIVIDER_SOUTH_MIN_Y_UM = 0.56
+DIVIDER_SOUTH_STUB_Y_UM = 0.70
 
 #: Curated-deck electrical constants, used only to predict what `klt extract`
 #: should report back for a drawn passive (the record's cross-check), never to
@@ -231,6 +243,8 @@ ROUTE_LEVER_NAMES = (
     "top-connectivity",
     "top-supply-plane",
     "buffer-ground-south",
+    "divider-terminals",
+    "top-interblock-routing",
 )
 
 
@@ -928,7 +942,7 @@ def lifted_supply_nets(
     promoted: dict[str, list[dict[str, str]]],
     group_reports: dict[str, dict[str, Any]],
     supplies: list[str],
-    base_layer: tuple[int, int] = BASE_PIN_LAYER,
+    base_layer: tuple[int, int] | frozenset[tuple[int, int]] = BASE_PIN_LAYER,
 ) -> list[str]:
     """Supply nets the top level may lift above the blocks, in `supplies` order.
 
@@ -945,6 +959,11 @@ def lifted_supply_nets(
     block promotes a pin for is not listed: the top level declares no net
     for it.
     """
+    allowed = (
+        {base_layer}
+        if isinstance(base_layer, tuple) and len(base_layer) == 2 and isinstance(base_layer[0], int)
+        else set(base_layer)
+    )
     layers: dict[str, set[tuple[int, int]]] = {}
     for pins in promoted.values():
         for pin in pins:
@@ -954,7 +973,11 @@ def lifted_supply_nets(
             layers.setdefault(pin["net"], set()).add(
                 (port["layer"]["layer"], port["layer"]["datatype"])
             )
-    return [net for net in supplies if layers.get(net) == {base_layer}]
+    return [
+        net
+        for net in supplies
+        if layers.get(net) and layers[net].issubset(allowed)
+    ]
 
 
 def with_top_supply_plane(
@@ -1241,7 +1264,9 @@ class Builder:
         origins: dict[str, dict[str, float]],
         cell_name: str,
         connectivity: list[dict[str, Any]],
-        pins: list[dict[str, str]] | None = None,
+        pins: list[dict[str, Any]] | None = None,
+        *,
+        minimal_ladder: bool = False,
     ) -> dict[str, Any]:
         request: dict[str, Any] = {
             "schema": "klt.gen_compose.request/1",
@@ -1268,7 +1293,7 @@ class Builder:
                 # ground port lets their inter-block leg reach the existing pad.
                 request["pins"] = [
                     {**pin, "request": {"direction_deg": 270}}
-                    if pin["net"] == "GND" else pin
+                    if pin["net"] == "GND" and "request" not in pin else pin
                     for pin in pins
                 ]
         # `connectivity[]` cannot be declared without also asking the router to
@@ -1290,6 +1315,8 @@ class Builder:
                 # the primary plane (klayout-tools#1168) -- one via2 hop
                 # above the met1 primary on sky130.
                 routing["cross_block_layer_role"] = CROSS_BLOCK_LAYER_ROLE
+            if minimal_ladder:
+                routing["minimal_ladder"] = True
             request["routing"] = routing
         path = self._write_json(request_name, request)
         # Exit 3 is `gen-compose`'s documented *partial success*: every block
@@ -1378,6 +1405,8 @@ def promoted_pins(
     reports: dict[str, dict[str, Any]],
     origins: dict[str, dict[str, float]],
     extent: tuple[float, float, float, float],
+    *,
+    prefer_routable: bool = False,
 ) -> list[dict[str, str]]:
     """`pins[]` promoting each of a block's terminals to a composed port.
 
@@ -1396,16 +1425,390 @@ def promoted_pins(
         candidates = by_net.get(port)
         if not candidates:
             continue
+        chosen_pool = candidates
+        if prefer_routable:
+            routable = [
+                pin
+                for pin in candidates
+                if _pin_layer(pin, reports) in ROUTABLE_PIN_LAYERS
+            ]
+            if routable:
+                chosen_pool = routable
         pins.append(
             {
                 "net": port,
                 **min(
-                    candidates,
+                    chosen_pool,
                     key=lambda pin: _facing_margin(pin, reports, origins, extent),
                 ),
             }
         )
     return pins
+
+
+def _pin_layer(
+    pin: dict[str, str], reports: dict[str, dict[str, Any]]
+) -> tuple[int, int] | None:
+    port = next(p for p in reports[pin["block"]]["ports"] if p["name"] == pin["port"])
+    layer = port.get("layer")
+    if not layer:
+        return None
+    return (layer["layer"], layer["datatype"])
+
+
+def divider_cell_ports(library_spice_text: str, cell: str) -> list[str]:
+    match = re.search(rf"(?m)^\.subckt\s+{re.escape(cell)}\s+(.*)$", library_spice_text)
+    if match is None:
+        raise PlanError(f"the standard-cell library's SPICE does not define {cell!r}")
+    return match.group(1).split()
+
+
+def divider_terminal_blocks_and_pins(
+    block: dict[str, Any],
+    reports: dict[str, dict[str, Any]],
+    library_spice_text: str,
+    interblock_ports: set[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    sig_nets: dict[str, list[dict[str, str]]] = {}
+    blocks_field: list[dict[str, Any]] = []
+    rail_port_set = set(DIVIDER_RAIL_PORTS.values())
+    for index, group in enumerate(block["groups"]):
+        cell = group["params"]["cell"]
+        ports = divider_cell_ports(library_spice_text, cell)
+        member = group["members"][0]
+        names: list[str] = []
+        for port, net in zip(ports, member["nets"], strict=True):
+            if port in DIVIDER_WELL_PORTS:
+                continue
+            if port in rail_port_set:
+                if index == 0:
+                    names.append(port)
+                continue
+            names.append(port)
+            sig_nets.setdefault(net, []).append({"block": group["id"], "port": port})
+        report = reports[group["id"]]
+        blocks_field.append(
+            {
+                "id": group["id"],
+                "cell": {
+                    "cell_name": cell,
+                    "gds_path": report["gds_path"],
+                    "bbox_um": report["bbox_um"],
+                    "ports_from_labels": {
+                        "layers": [dict(layer) for layer in DIVIDER_LABEL_LAYERS],
+                        "names": names,
+                        "direction_deg": 90,
+                    },
+                },
+            }
+        )
+    first_id = block["groups"][0]["id"]
+    pins: list[dict[str, Any]] = []
+    for terminal in block["ports"]:
+        if terminal in DIVIDER_RAIL_PORTS:
+            pins.append(
+                {
+                    "net": terminal,
+                    "block": first_id,
+                    "port": DIVIDER_RAIL_PORTS[terminal],
+                    "request": {"direction_deg": 90 if terminal == "VDD" else 270},
+                }
+            )
+        elif terminal in sig_nets:
+            pin: dict[str, Any] = {"net": terminal, **sig_nets[terminal][0]}
+            if terminal in interblock_ports:
+                pin["request"] = {"direction_deg": 270}
+            pins.append(pin)
+    return blocks_field, pins
+
+
+def expected_label_aliases(
+    wiring: list[dict[str, str]],
+    promoted: dict[str, list[dict[str, Any]]],
+    stdcell_blocks: set[str],
+    labelled_top_nets: set[str] | None = None,
+) -> list[list[str]]:
+    groups: dict[str, set[str]] = {}
+    for row in wiring:
+        block = row["block"]
+        port = row["port"]
+        net = row["net"]
+        block_pins = promoted.get(block) or []
+        match = next((pin for pin in block_pins if pin["net"] == port), None)
+        if match is None:
+            continue
+        is_stdcell = block in stdcell_blocks
+        net_labelled = labelled_top_nets is None or net in labelled_top_nets
+        if not net_labelled and not is_stdcell:
+            continue
+        labels = groups.setdefault(net, set())
+        if net_labelled:
+            labels.add(net)
+        labels.add(port)
+        if is_stdcell:
+            labels.add(match["port"])
+    return sorted(
+        sorted(labels) for labels in groups.values() if len(labels) >= 2
+    )
+
+
+_INTERBLOCK_PIN_DIRECTIONS: dict[tuple[str, str], int] = {
+    ("pfd_cp", "GND"): 270,
+    ("loop_filter", "CP"): 270,
+    ("loop_filter", "VCTRL"): 270,
+    ("clk_buf", "GND"): 270,
+    ("clk_buf", "CLKIN"): 0,
+}
+
+
+def with_interblock_pin_directions(
+    block_name: str, pins: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for pin in pins:
+        direction = _INTERBLOCK_PIN_DIRECTIONS.get((block_name, pin["net"]))
+        if direction is not None and "request" not in pin:
+            out.append({**pin, "request": {"direction_deg": direction}})
+        else:
+            out.append(pin)
+    return out
+
+
+def with_resistor_clearance_detour(
+    block: dict[str, Any],
+    connectivity: list[dict[str, Any]],
+    reports: dict[str, dict[str, Any]],
+    origins: dict[str, dict[str, float]],
+) -> list[dict[str, Any]]:
+    res_ids = {g["id"] for g in block["groups"] if g["kind"] == "res_array"}
+    if len(res_ids) < 2:
+        return connectivity
+    res_y1 = max(
+        origins[gid]["y"] + reports[gid]["bbox_um"]["y1"] for gid in res_ids
+    )
+    y_clear = round(res_y1 + 1.2, 3)
+    out: list[dict[str, Any]] = []
+    for entry in connectivity:
+        res_pins = [p for p in entry["pins"] if p["block"] in res_ids]
+        if len(res_pins) == 2 and res_pins[0]["block"] != res_pins[1]["block"]:
+            coords = []
+            for pin in res_pins:
+                origin = origins[pin["block"]]
+                port = next(
+                    p for p in reports[pin["block"]]["ports"] if p["name"] == pin["port"]
+                )
+                coords.append((round(origin["x"] + port["x_um"], 3), round(origin["y"] + port["y_um"], 3)))
+            if abs(coords[0][1] - coords[1][1]) < 1e-6:
+                lo_x, hi_x = sorted((coords[0][0], coords[1][0]))
+                has_between = any(
+                    lo_x < origins[gid]["x"] + pt["x_um"] < hi_x
+                    and abs((origins[gid]["y"] + pt["y_um"]) - coords[0][1]) < 1e-6
+                    for gid in res_ids
+                    for pt in reports[gid]["ports"]
+                )
+                if has_between:
+                    out.append(
+                        {
+                            **entry,
+                            "legs": [
+                                {
+                                    "from_pin": res_pins[0],
+                                    "to_pin": res_pins[1],
+                                    "waypoints_um": [
+                                        [coords[0][0], y_clear],
+                                        [coords[1][0], y_clear],
+                                    ],
+                                }
+                            ],
+                        }
+                    )
+                    continue
+        out.append(entry)
+    return out
+
+
+def plan_top_interblock_routes(
+    connectivity: list[dict[str, Any]],
+    block_reports: list[dict[str, Any]],
+    origins: dict[str, dict[str, float]],
+) -> list[dict[str, Any]]:
+    world_bb: dict[str, dict[str, float]] = {}
+    world_port: dict[tuple[str, str], tuple[float, float]] = {}
+    for report in block_reports:
+        cid = report["cell_name"]
+        ox, oy = origins[cid]["x"], origins[cid]["y"]
+        bb = report["bbox_um"]
+        world_bb[cid] = {
+            "x0": ox + bb["x0"],
+            "y0": oy + bb["y0"],
+            "x1": ox + bb["x1"],
+            "y1": oy + bb["y1"],
+        }
+        for port in report.get("ports") or []:
+            world_port[(cid, port["name"])] = (
+                round(ox + port["x_um"], 3),
+                round(oy + port["y_um"], 3),
+            )
+
+    min_y0 = min(bb["y0"] for bb in world_bb.values())
+    min_x0 = min(bb["x0"] for bb in world_bb.values())
+    max_x1 = max(bb["x1"] for bb in world_bb.values())
+    y_cp = float(math.floor(min_y0) - 2)
+    y_vctrl = y_cp - 2.0
+    y_gnd = y_vctrl - 2.0
+    x_west = float(math.floor(min_x0) - 4)
+    x_east = float(math.ceil(max_x1) + 5)
+
+    pfd = world_bb.get("pll_pfd_cp")
+    lf = world_bb.get("pll_loop_filter")
+    vco = world_bb.get("pll_vco_ring5")
+    div = world_bb.get("pll_divider_intN")
+    buf = world_bb.get("pll_clk_buf")
+
+    x_ch01 = round((pfd["x1"] + lf["x0"]) / 2.0, 2) if pfd and lf else None
+    x_ch12 = round((lf["x1"] + vco["x0"]) / 2.0, 2) if lf and vco else None
+    x_ch34 = round((div["x1"] + buf["x0"]) / 2.0, 2) if div and buf else None
+    y_above_vco = float(math.ceil(vco["y1"]) + 5) if vco else None
+    y_above_div = float(math.ceil(div["y1"]) + 4) if div else None
+    row1_y0 = min(bb["y0"] for bb in (div, buf) if bb) if (div or buf) else None
+    y_r1_gnd = float(math.floor(row1_y0) - 4) if row1_y0 is not None else None
+    y_r1_clk = (y_r1_gnd - 4.0) if y_r1_gnd is not None else None
+    y_r1_fb = (y_r1_clk - 6.0) if y_r1_clk is not None else None
+    x_east_buf = float(math.ceil(buf["x1"]) + 6) if buf else None
+
+    out: list[dict[str, Any]] = []
+    for entry in connectivity:
+        net = entry["net"]
+        pin_set = {(p["block"], p["port"]) for p in entry["pins"]}
+        updated = dict(entry)
+        if net == "VDD":
+            if (
+                ("pll_clk_buf", "VDD") in pin_set
+                and ("pll_divider_intN", "VDD") in pin_set
+                and x_ch34 is not None
+                and y_above_div is not None
+            ):
+                bx, by = world_port[("pll_clk_buf", "VDD")]
+                dx, _ = world_port[("pll_divider_intN", "VDD")]
+                updated["legs"] = [
+                    {
+                        "from_pin": {"block": "pll_clk_buf", "port": "VDD"},
+                        "to_pin": {"block": "pll_divider_intN", "port": "VDD"},
+                        "waypoints_um": [
+                            [x_ch34, by],
+                            [x_ch34, y_above_div],
+                            [dx, y_above_div],
+                        ],
+                    }
+                ]
+        elif net == "GND":
+            legs: list[dict[str, Any]] = []
+            if (
+                ("pll_pfd_cp", "GND") in pin_set
+                and ("pll_loop_filter", "GND") in pin_set
+                and x_ch01 is not None
+            ):
+                px, _ = world_port[("pll_pfd_cp", "GND")]
+                _, ly = world_port[("pll_loop_filter", "GND")]
+                legs.append(
+                    {
+                        "from_pin": {"block": "pll_pfd_cp", "port": "GND"},
+                        "to_pin": {"block": "pll_loop_filter", "port": "GND"},
+                        "waypoints_um": [[px, y_gnd], [x_ch01, y_gnd], [x_ch01, ly]],
+                    }
+                )
+            if (
+                ("pll_pfd_cp", "GND") in pin_set
+                and ("pll_divider_intN", "GND") in pin_set
+                and y_r1_gnd is not None
+            ):
+                px, _ = world_port[("pll_pfd_cp", "GND")]
+                dx, _ = world_port[("pll_divider_intN", "GND")]
+                legs.append(
+                    {
+                        "from_pin": {"block": "pll_pfd_cp", "port": "GND"},
+                        "to_pin": {"block": "pll_divider_intN", "port": "GND"},
+                        "waypoints_um": [
+                            [px, y_gnd],
+                            [x_west, y_gnd],
+                            [x_west, y_r1_gnd],
+                            [dx, y_r1_gnd],
+                        ],
+                    }
+                )
+            if legs:
+                updated["legs"] = legs
+        elif net == "CP":
+            if (
+                ("pll_pfd_cp", "CP") in pin_set
+                and ("pll_loop_filter", "CP") in pin_set
+                and x_ch01 is not None
+            ):
+                _, py = world_port[("pll_pfd_cp", "CP")]
+                lx, _ = world_port[("pll_loop_filter", "CP")]
+                x_cp = round(x_ch01 - 3.0, 2)
+                updated["layer_role"] = TOP_SUPPLY_LAYER_ROLE
+                updated["waypoints_um"] = [[x_cp, py], [x_cp, y_cp], [lx, y_cp]]
+        elif net == "VCTRL":
+            if (
+                ("pll_loop_filter", "VCTRL") in pin_set
+                and ("pll_vco_ring5", "VCTRL") in pin_set
+                and x_ch12 is not None
+                and y_above_vco is not None
+            ):
+                lx, _ = world_port[("pll_loop_filter", "VCTRL")]
+                vx, _ = world_port[("pll_vco_ring5", "VCTRL")]
+                updated["layer_role"] = TOP_HIGH_LAYER_ROLE
+                updated["width_um"] = TOP_HIGH_WIDTH_UM
+                updated["waypoints_um"] = [
+                    [lx, y_vctrl],
+                    [x_ch12, y_vctrl],
+                    [x_ch12, y_above_vco],
+                    [vx, y_above_vco],
+                ]
+        elif net == "VCOCLK":
+            if ("pll_vco_ring5", "CLK") in pin_set and ("pll_clk_buf", "CLKIN") in pin_set:
+                _, vy = world_port[("pll_vco_ring5", "CLK")]
+                _, by = world_port[("pll_clk_buf", "CLKIN")]
+                updated["layer_role"] = ROUTING_LAYER_ROLE
+                if (
+                    ("pll_divider_intN", "CLK") in pin_set
+                    and x_east_buf is not None
+                    and y_r1_clk is not None
+                ):
+                    dx, _ = world_port[("pll_divider_intN", "CLK")]
+                    updated["legs"] = [
+                        {
+                            "from_pin": {"block": "pll_vco_ring5", "port": "CLK"},
+                            "to_pin": {"block": "pll_clk_buf", "port": "CLKIN"},
+                            "layer_role": ROUTING_LAYER_ROLE,
+                            "waypoints_um": [[x_east, vy], [x_east, by]],
+                        },
+                        {
+                            "from_pin": {"block": "pll_clk_buf", "port": "CLKIN"},
+                            "to_pin": {"block": "pll_divider_intN", "port": "CLK"},
+                            "layer_role": CROSS_BLOCK_LAYER_ROLE,
+                            "waypoints_um": [
+                                [x_east_buf, by],
+                                [x_east_buf, y_r1_clk],
+                                [dx, y_r1_clk],
+                            ],
+                        },
+                    ]
+                else:
+                    updated["waypoints_um"] = [[x_east, vy], [x_east, by]]
+        elif net == "FBCLK":
+            if (
+                ("pll_pfd_cp", "DIV") in pin_set
+                and ("pll_divider_intN", "FBCLK") in pin_set
+                and y_r1_fb is not None
+            ):
+                px, _ = world_port[("pll_pfd_cp", "DIV")]
+                dx, _ = world_port[("pll_divider_intN", "FBCLK")]
+                updated["layer_role"] = TOP_SUPPLY_LAYER_ROLE
+                updated["waypoints_um"] = [[px, y_r1_fb], [dx, y_r1_fb]]
+        out.append(updated)
+    return out
 
 
 def _facing_margin(
@@ -1520,6 +1923,8 @@ def build(
     supplies = supplies or []
     taps = builder.route and "tap-ring" in builder.route_levers
     nesting = builder.route and "top-connectivity" in builder.route_levers
+    div_terminals = nesting and "divider-terminals" in builder.route_levers
+    interblock = nesting and "top-interblock-routing" in builder.route_levers
     connectivity_by_block = {
         block["name"]: block_connectivity(block, tap_ports=taps)
         for block in plan["blocks"]
@@ -1555,8 +1960,20 @@ def build(
             "top_supply_layer_role": (
                 TOP_SUPPLY_LAYER_ROLE if "top-supply-plane" in builder.route_levers else None
             ),
+            "divider_terminals": div_terminals,
+            "top_interblock_routing": interblock,
         }
 
+    top_net_block_count: dict[str, set[str]] = {}
+    for row in plan.get("top_wiring") or []:
+        top_net_block_count.setdefault(row["net"], set()).add(row["block"])
+    interblock_ports_by_block: dict[str, set[str]] = {}
+    for row in plan.get("top_wiring") or []:
+        if len(top_net_block_count.get(row["net"], ())) >= 2:
+            interblock_ports_by_block.setdefault(row["block"], set()).add(row["port"])
+
+    stdcell_blocks: set[str] = set()
+    library_spice_text: str | None = None
     group_reports: dict[str, dict[str, Any]] = {}
     for block in plan["blocks"]:
         reports: dict[str, dict[str, Any]] = {}
@@ -1573,6 +1990,7 @@ def build(
 
         stdcell_only = all(g["kind"] == "stdcell" for g in block["groups"])
         if stdcell_only:
+            stdcell_blocks.add(block["name"])
             # One abutted standard-cell row on the site grid. One row, not a
             # stacked array, because `gen-compose`'s explicit placement has no
             # orientation control -- and unmirrored stacked rows would abut a
@@ -1599,33 +2017,108 @@ def build(
                 sizes, BLOCK_TARGET_WIDTH_UM, GROUP_SPACING_UM
             )
 
-        blocks_field = [
-            {"id": group["id"], "generator_report": reports[group["id"]]}
-            for group in block["groups"]
-        ]
         connectivity = connectivity_by_block[block["name"]]
-        if builder.route and "supply-plane" in builder.route_levers:
-            connectivity = with_supply_plane(
-                connectivity, supplies, SUPPLY_LAYER_ROLE
+        if stdcell_only and div_terminals:
+            if library_spice_text is None:
+                library_spice_text = builder.stdcell_library_spice().read_text()
+            blocks_field, pins = divider_terminal_blocks_and_pins(
+                block,
+                reports,
+                library_spice_text,
+                interblock_ports_by_block.get(block["name"], set()),
             )
-        if fanout_nets:
-            connectivity = with_fanout_plane(
-                connectivity, fanout_nets, FANOUT_LAYER_ROLE
+            report = builder.compose(
+                f"compose.{block['name']}.request.json",
+                blocks_field,
+                origins,
+                block["cell_name"],
+                connectivity,
+                pins=pins,
             )
-        pins = (
-            promoted_pins(block, reports, origins, placed_extent(reports, origins))
-            if nesting
-            else []
-        )
-        promoted[block["name"]] = pins
-        report = builder.compose(
-            f"compose.{block['name']}.request.json",
-            blocks_field,
-            origins,
-            block["cell_name"],
-            connectivity,
-            pins=pins,
-        )
+            resp_by_name = {p["name"]: p for p in report.get("ports") or []}
+            needs_stub = False
+            adjusted_pins: list[dict[str, Any]] = []
+            for pin in pins:
+                rp = resp_by_name.get(pin["net"])
+                layer = rp.get("layer") if rp else None
+                if (
+                    rp
+                    and layer
+                    and (layer["layer"], layer["datatype"]) == BASE_PIN_LAYER
+                    and rp.get("direction_deg") == 270
+                    and rp["y_um"] < DIVIDER_SOUTH_MIN_Y_UM
+                ):
+                    req = {**(pin.get("request") or {}), "y_um": DIVIDER_SOUTH_STUB_Y_UM}
+                    adjusted_pins.append({**pin, "request": req})
+                    needs_stub = True
+                else:
+                    adjusted_pins.append(pin)
+            if needs_stub:
+                pins = adjusted_pins
+                report = builder.compose(
+                    f"compose.{block['name']}.request.json",
+                    blocks_field,
+                    origins,
+                    block["cell_name"],
+                    connectivity,
+                    pins=pins,
+                )
+                resp_by_name = {p["name"]: p for p in report.get("ports") or []}
+            for pin in pins:
+                rp = resp_by_name.get(pin["net"])
+                if rp and rp.get("layer"):
+                    group_reports[pin["block"]] = {
+                        **group_reports[pin["block"]],
+                        "ports": [
+                            *group_reports[pin["block"]].get("ports", []),
+                            {"name": pin["port"], "layer": rp["layer"]},
+                        ],
+                    }
+            promoted[block["name"]] = pins
+        else:
+            blocks_field = [
+                {"id": group["id"], "generator_report": reports[group["id"]]}
+                for group in block["groups"]
+            ]
+            if builder.route and "supply-plane" in builder.route_levers:
+                has_mim = any(g["kind"] == "mim_cap" for g in block["groups"])
+                has_fanout = any(entry["net"] in fanout_nets for entry in connectivity)
+                supply_role = (
+                    FANOUT_LAYER_ROLE
+                    if interblock and fanout_nets and not has_mim and not has_fanout
+                    else SUPPLY_LAYER_ROLE
+                )
+                connectivity = with_supply_plane(connectivity, supplies, supply_role)
+            if fanout_nets:
+                connectivity = with_fanout_plane(
+                    connectivity, fanout_nets, FANOUT_LAYER_ROLE
+                )
+            if interblock:
+                connectivity = with_resistor_clearance_detour(
+                    block, connectivity, reports, origins
+                )
+            pins = (
+                promoted_pins(
+                    block,
+                    reports,
+                    origins,
+                    placed_extent(reports, origins),
+                    prefer_routable=interblock,
+                )
+                if nesting
+                else []
+            )
+            if interblock:
+                pins = with_interblock_pin_directions(block["name"], pins)
+            promoted[block["name"]] = pins
+            report = builder.compose(
+                f"compose.{block['name']}.request.json",
+                blocks_field,
+                origins,
+                block["cell_name"],
+                connectivity,
+                pins=pins,
+            )
         summary["blocks"].append(
             {
                 "name": block["name"],
@@ -1682,7 +2175,8 @@ def build(
         connectivity = top_connectivity(plan["top_wiring"], promoted, cell_names)
         if "supply-plane" in builder.route_levers:
             if "top-supply-plane" in builder.route_levers:
-                lifted = lifted_supply_nets(promoted, group_reports, supplies)
+                lift_layers = ROUTABLE_PIN_LAYERS if div_terminals else BASE_PIN_LAYER
+                lifted = lifted_supply_nets(promoted, group_reports, supplies, lift_layers)
                 connectivity = with_top_supply_plane(
                     connectivity,
                     supplies,
@@ -1692,6 +2186,10 @@ def build(
                 )
             else:
                 connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
+        if interblock:
+            connectivity = plan_top_interblock_routes(
+                connectivity, block_reports, origins
+            )
         pins = top_chip_pins(
             chip_pins or [], plan["top_wiring"], promoted, cell_names
         )
@@ -1716,7 +2214,17 @@ def build(
         plan["top_cell_name"],
         connectivity,
         pins=pins,
+        minimal_ladder=div_terminals,
     )
+    if nesting:
+        labelled_top_nets = {entry["net"] for entry in connectivity} | {
+            pin["net"] for pin in pins
+        }
+        aliases = expected_label_aliases(
+            plan["top_wiring"], promoted, stdcell_blocks, labelled_top_nets
+        )
+        if aliases:
+            summary["expected_label_aliases"] = aliases
     if "routing_levers" in summary and "top-supply-plane" in builder.route_levers:
         top_supplies = [entry["net"] for entry in connectivity if entry["net"] in supplies]
         summary["routing_levers"]["top_supply_lifted_nets"] = [
@@ -1770,7 +2278,8 @@ def main(argv: list[str] | None = None) -> int:
             "which routing levers the routed build requests from klt, as a "
             "comma-separated subset of cross-block-plane, interior-channel, "
             "supply-plane, fanout-plane (issue #548), tap-ring, "
-            "top-connectivity, top-supply-plane, buffer-ground-south (issue #18), or 'all' "
+            "top-connectivity, top-supply-plane, buffer-ground-south, "
+            "divider-terminals, top-interblock-routing (issue #18), or 'all' "
             "(default) or 'none'. The "
             "unrouted (--no-route) build is unaffected by this flag "
             "whichever way it is spelled"
