@@ -981,15 +981,19 @@ What changed in the routed request (existing floorplan untouched):
   `clk_buf` gates + 2 divider `XPA` gates), `DIV|FBCLK|Q` (8 = 4 PFD gates +
   4 `XFBFF.Q` devices), `RESETB|RESET_B` (4), `A|NSEL0` (4), `B|NSEL1` (4),
   `C|NSEL2` (4), `D|NSEL3` (4), `A|NSEL4` (4), and `A|NSEL5` (8).
-  `route_lever_tally.py` and `render-pll-record.py` verify each node against
-  `build.json`'s schematic-derived `expected_label_aliases`; any merge across
-  two distinct schematic nets still counts as a drawn short.
+  `route_lever_tally.py` and `render-pll-record.py` check each node's label
+  spellings against `build.json`'s schematic-derived `expected_label_aliases`.
+  That is a name-level candidate check only: it does not see which device
+  terminals sit on the node, so a short onto a same-named pin of another
+  instance would pass it. Labels outside the declared sets still count as a
+  drawn short; a device-terminal connectivity audit is still open.
 - **Still a miss for #18:** whole-PLL `klt lvs` remains `mismatch` (1,856
-  mismatches). Every inter-block net is now wired; the remaining gap is
-  exclusively inside the blocks — the analog per-block routing residual
-  (placement-structural on the existing floorplan) and the divider's
-  internal single-row wiring (20 `met1.space.1` violations and 34 unrouted
-  nets in `gen-compose`).
+  mismatches). Every declared inter-block net is wired, but the output chip
+  terminal `CLK` (wired to `clk_buf.CLKOUT`) is not promoted to a `pll_top`
+  pin (10 of 11). Block interiors are also incomplete (the analog per-block
+  routing residual, and the divider's internal single-row wiring: 20
+  `met1.space.1` violations and 34 unrouted nets in `gen-compose`). No
+  extraction-level evidence yet attributes the mismatches to either.
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 

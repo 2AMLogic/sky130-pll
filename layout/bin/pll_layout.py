@@ -2241,6 +2241,9 @@ def build(
         "declared_nets": len(connectivity),
         "routed_nets": sum(1 for n in top.get("nets", []) if n.get("routed")),
         "promoted_pins": [pin["net"] for pin in pins],
+        "unpromoted_chip_pins": [
+            net for net in (chip_pins or []) if net not in {pin["net"] for pin in pins}
+        ],
     }
     return summary
 

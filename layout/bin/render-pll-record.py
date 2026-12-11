@@ -753,11 +753,15 @@ def _render_routing_spotcheck(
             a(
                 "**No drawn short:** 0 unexplained multi-label nodes. The "
                 f"extracted netlist carries {len(aliases)} declared "
-                "multi-label alias node(s) where a schematic net meets a "
-                "block terminal or standard-cell library pin label on the "
-                f"same electrical node ({alias_list}), each verified against "
-                "the schematic's declared port mapping (no two distinct "
-                "schematic nets merged). The shipped stream is still the "
+                "multi-label node(s) whose label spellings are all names the "
+                "schematic declares for one net (a schematic net, a block "
+                "terminal, a standard-cell library pin) "
+                f"({alias_list}). This is a **name-level candidate** check "
+                "only: it sees label spellings, not which device terminals "
+                "sit on the node, so a short onto a same-named pin of an "
+                "unrelated instance would pass it. It is not evidence that "
+                "no two distinct schematic nets merged; that needs a "
+                "separate device-terminal connectivity audit. The shipped stream is still the "
                 "unrouted one because most block-internal nets remain "
                 "undrawn (see the table above), not because the drawn ones "
                 "are wrong."
@@ -927,8 +931,8 @@ def _render_lvs_reference_cells(a: Any, spot: dict[str, Any], plan: dict[str, An
     )
     a(
         "**The reference resolves its standard cells.** The flattened "
-        "whole-design compare cannot match anything while the analog blocks "
-        "are unrouted, so it cannot by itself tell a reference whose library "
+        "whole-design compare cannot match most of the design while the "
+        "analog blocks are unrouted, so it cannot by itself tell a reference whose library "
         "definitions are wrong from one that is merely unreachable. This "
         "can: one `klt lvs` per distinct library cell the schematic "
         "instantiates, the PDK cell's own GDS against the definition "
@@ -1114,6 +1118,14 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
         )
         + f" The chip's own terminals promoted to `pll_top` pins: "
         f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}."
+        + (
+            " Chip terminals declared by the schematic but **not** promoted "
+            "to `pll_top` pins: "
+            + ", ".join(f"`{p}`" for p in top["unpromoted_chip_pins"])
+            + "."
+            if top.get("unpromoted_chip_pins")
+            else ""
+        )
         + (" The router's reason per declined leg:" if top_routing["reasons"] else "")
     )
     a("")
@@ -1147,8 +1159,12 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
         )
     elif top_routing["drawn_legs"] == top_routing["legs"]:
         a(
-            "All declared inter-block legs are drawn across the blocks; the "
-            "remaining LVS mismatches are inside the blocks."
+            "All declared inter-block legs are drawn across the blocks. This "
+            "record does not localize the remaining LVS mismatches: block "
+            "interiors are known to be incomplete, but the missing chip "
+            "terminals listed above are also unaccounted for, and no "
+            "extraction-level evidence here attributes the mismatches to "
+            "either."
         )
     else:
         a(

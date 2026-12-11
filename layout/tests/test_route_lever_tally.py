@@ -135,6 +135,24 @@ class MergedNodesTests(unittest.TestCase):
         )
         self.assertEqual(declared_alias_nodes(self.spot_dir), ["VDD|VPWR"])
 
+    def test_wrong_instance_short_is_not_detectable_by_name_alone(self):
+        """Negative control (#812 review): the alias check is name-level only.
+
+        XODD.A belongs on NSEL0 and XQINV0.A on Q0 (same inverter master). If
+        both gates land on one `A|NSEL0` node, no extra label spelling appears,
+        so the check classifies it as a declared alias. That is why the record
+        calls these nodes name-level candidates, never verified connectivity.
+        """
+        (self.spot_dir / "build.json").write_text(
+            json.dumps({"expected_label_aliases": [["A", "NSEL0"], ["VDD", "VPWR"], ["GND", "VGND"]]})
+        )
+        (self.spot_dir / "pll_top.spice").write_text(
+            "XODD A|NSEL0 VDD|VPWR GND|VGND inv\n"
+            "XQINV0 A|NSEL0 VDD|VPWR GND|VGND inv\n"
+        )
+        self.assertEqual(declared_alias_nodes(self.spot_dir)[:1], ["A|NSEL0"])
+        self.assertEqual(merged_nodes(self.spot_dir), [])
+
 
 class SupersedesTests(unittest.TestCase):
     oldest = "20260101-000000-abc1234"
