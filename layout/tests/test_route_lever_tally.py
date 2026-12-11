@@ -16,7 +16,7 @@ for path in (REPO_ROOT, LAYOUT_BIN):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from route_lever_tally import merged_nodes, tally_row
+from route_lever_tally import declared_alias_nodes, merged_nodes, tally_row
 
 from scripts.test_support import load_module
 
@@ -101,6 +101,73 @@ class MergedNodesTests(unittest.TestCase):
                 )
                 self.assertFalse(ok)
                 self.assertIn("shorted_nodes", detail)
+
+    def test_declared_aliases_are_separated_from_drawn_shorts(self):
+        build = {
+            "expected_label_aliases": [
+                ["A", "NSEL0"],
+                ["A", "NSEL4"],
+                ["CLK", "CLKIN", "VCOCLK"],
+                ["DIV", "FBCLK", "Q"],
+                ["GND", "VGND"],
+                ["VDD", "VPWR"],
+            ]
+        }
+        (self.spot_dir / "build.json").write_text(json.dumps(build))
+        (self.spot_dir / "pll_top.spice").write_text(
+            "M1 VDD|VPWR A|NSEL0 GND|VGND GND|VGND nfet\n"
+            "M2 DIV|FBCLK|Q CLK|CLKIN|VCOCLK GND|VGND GND|VGND nfet\n"
+        )
+        self.assertEqual(merged_nodes(self.spot_dir), [])
+        self.assertEqual(
+            declared_alias_nodes(self.spot_dir),
+            ["A|NSEL0", "CLK|CLKIN|VCOCLK", "DIV|FBCLK|Q", "GND|VGND", "VDD|VPWR"],
+        )
+        row = tally_row(self.run_dir, "record", "", [])
+        self.assertEqual(row["shorted_nodes"], 0)
+        # Real shorts mixing two distinct schematic nets are still caught.
+        (self.spot_dir / "pll_top.spice").write_text(
+            "M1 VDD|VPWR A|NSEL0|NSEL4 GND|VDD|VGND CLK|VCOCLK|VDD|VPWR nfet\n"
+        )
+        self.assertEqual(
+            merged_nodes(self.spot_dir),
+            ["A|NSEL0|NSEL4", "CLK|VCOCLK|VDD|VPWR", "GND|VDD|VGND"],
+        )
+        self.assertEqual(declared_alias_nodes(self.spot_dir), ["VDD|VPWR"])
+
+    def test_wrong_instance_short_is_not_detectable_by_name_alone(self):
+        """Negative control (#812 review): the alias check is name-level only.
+
+        XODD.A belongs on NSEL0 and XQINV0.A on Q0 (same inverter master). If
+        both gates land on one `A|NSEL0` node, no extra label spelling appears,
+        so the check classifies it as a declared alias. That is why the record
+        calls these nodes name-level candidates, never verified connectivity.
+        """
+        (self.spot_dir / "build.json").write_text(
+            json.dumps(
+                {
+                    "blocks": [],
+                    "expected_label_aliases": [["A", "NSEL0"], ["VDD", "VPWR"], ["GND", "VGND"]],
+                }
+            )
+        )
+        (self.spot_dir / "pll_top.spice").write_text(
+            "XODD A|NSEL0 VDD|VPWR GND|VGND inv\n"
+            "XQINV0 A|NSEL0 VDD|VPWR GND|VGND inv\n"
+        )
+        self.assertEqual(declared_alias_nodes(self.spot_dir)[:1], ["A|NSEL0"])
+        self.assertEqual(merged_nodes(self.spot_dir), [])
+        self.assertEqual(tally_row(self.run_dir, "record", "", [])["shorted_nodes"], 0)
+        (self.spot_dir / "compose.top.response.json").write_text('{"nets": []}')
+        spot = render._load_spot_check(self.run_dir)
+        lines: list[str] = []
+        render._render_routing_spotcheck(lines.append, spot, {}, {}, {}, {}, self.run_dir)
+        text = "\n".join(lines)
+        self.assertIn("0 unexplained multi-label nodes", text)
+        self.assertIn("name-level alias candidates", text)
+        self.assertIn("`A|NSEL0`", text)
+        self.assertIn("device-terminal connectivity audit", text)
+        self.assertNotIn("No drawn short", text)
 
 
 class SupersedesTests(unittest.TestCase):

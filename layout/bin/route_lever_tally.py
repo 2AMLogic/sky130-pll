@@ -175,16 +175,51 @@ def _supply_status(spot_dir: Path, supplies: list[str]) -> dict[str, dict[str, s
     return out
 
 
-def merged_nodes(spot_dir: Path, *, missing_ok: bool = True) -> list[str]:
-    """Return sorted, distinct multi-label nodes from the extracted netlist.
+def _expected_alias_sets(spot_dir: Path) -> list[set[str]]:
+    build_path = spot_dir / "build.json"
+    if not build_path.is_file():
+        return []
+    build = _load(build_path)
+    return [set(group) for group in build.get("expected_label_aliases") or []]
 
-    A tally can lack a netlist. The record requires it as evidence for
-    its drawn-short claim, so it passes `missing_ok=False`.
-    """
+
+def _is_declared_alias(node: str, alias_sets: list[set[str]]) -> bool:
+    if not alias_sets:
+        return False
+    labels = set(node.split("|"))
+    return any(labels.issubset(group) for group in alias_sets)
+
+
+def _all_multi_label_nodes(spot_dir: Path, *, missing_ok: bool = True) -> list[str]:
     spice = spot_dir / "pll_top.spice"
     if missing_ok and not spice.is_file():
         return []
     return sorted(set(_MULTI_LABEL_NODE_RE.findall(spice.read_text())))
+
+
+def declared_alias_nodes(spot_dir: Path, *, missing_ok: bool = True) -> list[str]:
+    alias_sets = _expected_alias_sets(spot_dir)
+    if not alias_sets:
+        return []
+    return [
+        node
+        for node in _all_multi_label_nodes(spot_dir, missing_ok=missing_ok)
+        if _is_declared_alias(node, alias_sets)
+    ]
+
+
+def merged_nodes(spot_dir: Path, *, missing_ok: bool = True) -> list[str]:
+    """Return sorted, distinct unexplained multi-label nodes from the extracted netlist.
+
+    A tally can lack a netlist. The record requires it as evidence for
+    its drawn-short claim, so it passes `missing_ok=False`.
+    """
+    alias_sets = _expected_alias_sets(spot_dir)
+    return [
+        node
+        for node in _all_multi_label_nodes(spot_dir, missing_ok=missing_ok)
+        if not _is_declared_alias(node, alias_sets)
+    ]
 
 
 def tally_row(
@@ -216,6 +251,7 @@ def tally_row(
             REASON_SHORT_LABELS.get(reason, reason): count
             for reason, count in stats["reasons"].most_common()
         },
+        # Historical key for the count of unexplained multi-label nodes.
         "shorted_nodes": len(merged_nodes(spot_dir)),
         "routed_drc_violations": drc.get("violation_count", 0),
         "lvs_status": lvs.get("status"),

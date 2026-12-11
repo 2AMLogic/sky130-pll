@@ -14,18 +14,25 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record** [`20261211-165931-da9142e5`](reports/20261211-165931-da9142e5/record.md)
+**Newest record** [`20261211-185726-5968b20e`](reports/20261211-185726-5968b20e/record.md)
+(read with its [erratum](reports/20261211-185726-5968b20e/errata.md))
 uses the default flow at `klayout-tools` pin `615fc69a` and supersedes
-`20261210-042048-42896358`. With `top-supply-plane` and `buffer-ground-south`,
-the routed spot-check draws 4 of 10 inter-block legs, including all `VDD`
-legs. Extraction reads each supply as one node and finds 0 multi-label
-nodes. Both the shipped stream and the routed spot-check have 0 DRC
-violations. The record's **PASS** covers the shipped layout and the
-reference and device checks. Whole-PLL LVS remains a miss for issue #18
-with 1,984 mismatches (0 of 310 nets and 0 of 579 devices matched).
-Signoff uses the record pinned by `reports/LATEST` while issue #459 tracks
-moving the pointer to a record whose raw evidence lives in the fleet
-artifact store (DR-012, [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
+`20261211-165931-da9142e5`. With `divider-terminals` and
+`top-interblock-routing`, all 5 blocks expose every terminal (27/27,
+including all 11 divider terminals via `ports_from_labels`) and the top
+level routes all 6 inter-block nets (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`,
+`VCOCLK`) in full (12/12 legs, 0 warnings). The output `CLK` remains
+unpromoted (10 of 11 chip pins). Extraction reads each supply as one node
+across every block and reports 0 unexplained multi-label nodes and 11
+name-level alias candidates. Device-terminal connectivity still needs an
+audit. Both the shipped stream (byte-identical to `20261211-165931-da9142e5`)
+and the routed spot-check have 0 DRC violations. The record's **PASS** covers the shipped
+layout and the reference and device checks. Whole-PLL LVS remains a miss
+for issue #18 with 1,856 mismatches (4 of 310 nets and 21 of 579 devices
+matched). Signoff uses the record pinned by `reports/LATEST` while issue
+#459 tracks moving the pointer to a record whose raw evidence lives in the
+fleet artifact store (DR-012,
+[klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and
@@ -917,6 +924,78 @@ PLL_ROUTE_LEVERS=cross-block-plane,interior-channel,supply-plane,fanout-plane,ta
   layout/bin/run-pll-layout-flow.sh
 layout/bin/run-pll-layout-flow.sh
 ```
+
+#### Divider terminal promotion and full inter-block routing (issue #18, 2026-12-11)
+
+The routed spot-check promotes the divider's terminals and completes all
+declared inter-block routes on the existing floorplan using the
+`divider-terminals` and `top-interblock-routing` levers. The alias check
+compares label spellings with schematic-derived sets. See the
+[record](reports/20261211-185726-5968b20e/record.md) and its
+[erratum](reports/20261211-185726-5968b20e/errata.md).
+The shipped unrouted stream is untouched (all 38 shipped GDS files,
+`plan.json`, `build.json`, and `drc.json` are byte-identical to
+`20261211-165931-da9142e5`).
+
+| Whole PLL at pin `615fc69a`, same floorplan | Prior default (`20261211-165931-da9142e5`) | Adopted (`20261211-185726-5968b20e`) |
+| --- | ---: | ---: |
+| Terminals promoted across all 5 blocks | 16 / 27 (divider 0 / 11) | **27 / 27** (divider 11 / 11) |
+| Chip pins promoted to `pll_top` | 3 / 11 | **10 / 11** (`VDD`, `GND`, `REF`, `RESETB`, `NSEL0..5`) |
+| Inter-block nets routed in full | 1 / 5 (`VDD`) | **6 / 6** (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`, `VCOCLK`) |
+| Inter-block legs drawn | 4 / 10 | **12 / 12** (`compose.top` exit 0, 0 warnings) |
+| `clk_buf` internal nets routed in full | 2 / 5 | **3 / 5** (`CLKIN` now routed) |
+| Total legs drawn (blocks + top) | 217 / 491 | **226 / 493** |
+| Routed-build DRC violations | 0 | **0** |
+| Unexplained multi-label nodes / name-level alias candidates | 0 / 0 | **0 / 11** |
+| `net.supply_fragmented` | 0 (analog only) | **0** (all 5 blocks unified) |
+| Whole-PLL `klt lvs` matched nets / devices | 0 / 310, 0 / 579 | **4 / 310**, **21 / 579** |
+| Whole-PLL `klt lvs` mismatches | `mismatch`, 1,984 | **`mismatch`, 1,856** (-128) |
+
+What changed in the routed request (existing floorplan untouched):
+
+- **Divider terminals (`divider-terminals`):** promotes all 11 divider
+  terminals from `ports_from_labels` with no internal divider routing (so
+  the divider stays DRC-clean), facing `CLK`/`FBCLK`/`GND` south and
+  `VDD`/`RESETB`/`NSEL0..5` north. Any south-facing `li1` pin within 0.56 um
+  of the cell's bottom `VGND` `met1` rail (`XFBFF.Q` for `FBCLK`, at
+  `y = 0.51 um`) is stubbed to `y = 0.70 um` via `pins[].request.y_um`,
+  which clears `met1.space.1` under `routing.minimal_ladder` at the top level.
+- **Inter-block routing (`top-interblock-routing`):**
+  1. `promoted_pins(..., prefer_routable=True)` selects a routable `li1`/`met1`
+     pin over a `capm` plate when both exist, so `loop_filter.CP` promotes
+     `loop_filter_resxhigh_w1_l2p53.R0_B` (`li1`) instead of `XC2.TOP` (`capm`).
+  2. Inside `loop_filter`, the `CP` resistor-to-resistor leg detours north
+     (`y = 3.0 um`) clear of `XR3.R0_A` (`VCTRL`), preventing a `met1` overlap
+     when top-level `VCTRL` drops down to `XR3.R0_A`.
+  3. Inside `clk_buf` (no MiM caps and no nets in `fanout_nets`), supplies
+     lift to `metal4` (`met3`), routing `CLKIN` in full (`2/5 -> 3/5`) and
+     leaving `metal3` (`met2`) clear for `VCOCLK`.
+  4. Legal channel-facing `direction_deg` requests (`pfd_cp.GND` 270°,
+     `loop_filter.CP`/`VCTRL` 270°, `clk_buf.GND` 270° and `CLKIN` 0°) plus
+     bbox-derived perimeter/inter-block channel waypoints route all six
+     inter-block nets cleanly (`VDD`/`CP`/`FBCLK` on `metal5`, `GND` on
+     `metal2`, `VCTRL` on `metal6` at 1.6 um, `VCOCLK` leg 1 on `metal2` and
+     leg 2 on `metal3`).
+- **Multi-label alias candidates.** All 11 extracted multi-label nodes have
+  spellings that fit a schematic-derived alias set. The spot-check counted
+  devices on each candidate node, including `VDD|VPWR` (312 = 79
+  analog + 233 divider; 0 gates, 0 nFETs), `GND|VGND` (649 = 414 analog +
+  235 divider; 0 gates, 0 pFETs), `CLK|CLKIN|VCOCLK` (5 = 1 VCO drain + 2
+  `clk_buf` gates + 2 divider `XPA` gates), `DIV|FBCLK|Q` (8 = 4 PFD gates +
+  4 `XFBFF.Q` devices), `RESETB|RESET_B` (4), `A|NSEL0` (4), `B|NSEL1` (4),
+  `C|NSEL2` (4), `D|NSEL3` (4), `A|NSEL4` (4), and `A|NSEL5` (8).
+  `route_lever_tally.py` and `render-pll-record.py` check each node's label
+  spellings against `build.json`'s schematic-derived `expected_label_aliases`.
+  A short onto a same-named pin of another instance could pass this check.
+  The count of unexplained multi-label nodes is 0. Device-terminal
+  connectivity still needs an audit.
+- **Whole-PLL LVS remains open for #18.** `klt lvs` reported 1,856
+  mismatches. Every declared inter-block net is wired. The output chip
+  terminal `CLK` (wired to `clk_buf.CLKOUT`) still needs promotion to a
+  `pll_top` pin (10 of 11). Block interiors are also incomplete (the analog
+  per-block routing residual and the divider's internal single-row wiring with 20
+  `met1.space.1` violations and 34 unrouted nets in `gen-compose`). No
+  extraction-level evidence yet localizes the remaining mismatches.
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 

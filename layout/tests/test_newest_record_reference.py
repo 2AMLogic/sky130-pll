@@ -70,7 +70,7 @@ def note_record_id(readme: Path) -> str:
 class NewestRecordReferenceTests(unittest.TestCase):
     def test_newest_record_is_the_lvs_increment_pass_record(self):
         # Keep the expected default-flow record in sync with the README notes.
-        self.assertEqual(newest_record_id(), "20261211-165931-da9142e5")
+        self.assertEqual(newest_record_id(), "20261211-185726-5968b20e")
 
     def test_pll_readme_note_names_newest_record(self):
         self.assertEqual(

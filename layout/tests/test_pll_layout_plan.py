@@ -834,5 +834,175 @@ class TapRingTests(unittest.TestCase):
         )
 
 
+class InterblockRoutingAndDividerTerminalTests(unittest.TestCase):
+    def _layer(self, pair):
+        return {"layer": pair[0], "datatype": pair[1]}
+
+    def test_new_route_levers_are_registered(self):
+        self.assertIn("divider-terminals", pll_layout.ROUTE_LEVER_NAMES)
+        self.assertIn("top-interblock-routing", pll_layout.ROUTE_LEVER_NAMES)
+
+    def test_promoted_pins_prefers_routable_layer_over_capm_plate(self):
+        block = {
+            "ports": ["CP", "GND"],
+            "groups": [
+                {
+                    "id": "res",
+                    "kind": "res_array",
+                    "members": [{"device": "XR1", "ports": {"R0_B": "CP"}}],
+                },
+                {
+                    "id": "cap",
+                    "kind": "mim_cap",
+                    "members": [{"device": "XC2", "ports": {"TOP": "CP", "BOT": "GND"}}],
+                },
+            ],
+        }
+        reports = {
+            "res": {
+                "ports": [
+                    {
+                        "name": "R0_B",
+                        "layer": self._layer(pll_layout.BASE_PIN_LAYER),
+                        "x_um": 5.0,
+                        "y_um": 0.5,
+                        "direction_deg": 0,
+                    }
+                ]
+            },
+            "cap": {
+                "ports": [
+                    {
+                        "name": "TOP",
+                        "layer": self._layer(pll_layout.CAP_LAYERS["capm"]),
+                        "x_um": 10.0,
+                        "y_um": 99.0,
+                        "direction_deg": 90,
+                    },
+                    {
+                        "name": "BOT",
+                        "layer": self._layer(pll_layout.CAP_LAYERS["met3"]),
+                        "x_um": 0.1,
+                        "y_um": 50.0,
+                        "direction_deg": 180,
+                    },
+                ]
+            },
+        }
+        origins = {"res": {"x": 0.0, "y": 0.0}, "cap": {"x": 0.0, "y": 10.0}}
+        extent = (0.0, 0.0, 100.0, 110.0)
+        pins = pll_layout.promoted_pins(
+            block, reports, origins, extent, prefer_routable=True
+        )
+        self.assertEqual(
+            pins,
+            [
+                {"net": "CP", "block": "res", "port": "R0_B"},
+                {"net": "GND", "block": "cap", "port": "BOT"},
+            ],
+        )
+
+    def test_lifted_supply_nets_allows_met1_stdcell_rail_ports(self):
+        base = self._layer(pll_layout.BASE_PIN_LAYER)
+        met1 = self._layer(pll_layout.MET1_PIN_LAYER)
+        plate = self._layer(pll_layout.CAP_LAYERS["met3"])
+        reports = {
+            "analog": {"ports": [{"name": "U0_S", "layer": base}]},
+            "div": {"ports": [{"name": "VPWR", "layer": met1}, {"name": "VGND", "layer": met1}]},
+            "cap": {"ports": [{"name": "BOT", "layer": plate}]},
+        }
+        promoted = {
+            "pfd_cp": [{"net": "VDD", "block": "analog", "port": "U0_S"}],
+            "divider_intN": [
+                {"net": "VDD", "block": "div", "port": "VPWR"},
+                {"net": "GND", "block": "div", "port": "VGND"},
+            ],
+            "loop_filter": [{"net": "GND", "block": "cap", "port": "BOT"}],
+        }
+        self.assertEqual(
+            pll_layout.lifted_supply_nets(
+                promoted, reports, ["VDD", "GND"], pll_layout.ROUTABLE_PIN_LAYERS
+            ),
+            ["VDD"],
+        )
+
+    def test_divider_cell_ports_parses_subckt_header(self):
+        lib = ".subckt sky130_fd_sc_hd__dfrtp_2 CLK D RESET_B VGND VNB VPB VPWR Q\n.ends\n"
+        self.assertEqual(
+            pll_layout.divider_cell_ports(lib, "sky130_fd_sc_hd__dfrtp_2"),
+            ["CLK", "D", "RESET_B", "VGND", "VNB", "VPB", "VPWR", "Q"],
+        )
+
+    def test_expected_label_aliases_derives_top_wiring_and_stdcell_aliases(self):
+        wiring = [
+            {"block": "pfd_cp", "port": "VDD", "net": "VDD"},
+            {"block": "pfd_cp", "port": "DIV", "net": "FBCLK"},
+            {"block": "vco_ring5", "port": "CLK", "net": "VCOCLK"},
+            {"block": "clk_buf", "port": "CLKIN", "net": "VCOCLK"},
+            {"block": "clk_buf", "port": "CLKOUT", "net": "CLK"},
+            {"block": "divider_intN", "port": "VDD", "net": "VDD"},
+            {"block": "divider_intN", "port": "GND", "net": "GND"},
+            {"block": "divider_intN", "port": "CLK", "net": "VCOCLK"},
+            {"block": "divider_intN", "port": "FBCLK", "net": "FBCLK"},
+            {"block": "divider_intN", "port": "NSEL0", "net": "NSEL0"},
+        ]
+        promoted = {
+            "pfd_cp": [{"net": "VDD", "block": "g", "port": "U0_S"}, {"net": "DIV", "block": "g", "port": "U0_G"}],
+            "vco_ring5": [{"net": "CLK", "block": "g", "port": "U0_D"}],
+            "clk_buf": [{"net": "CLKIN", "block": "g", "port": "U0_G"}, {"net": "CLKOUT", "block": "g", "port": "U0_D"}],
+            "divider_intN": [
+                {"net": "VDD", "block": "d0", "port": "VPWR"},
+                {"net": "GND", "block": "d0", "port": "VGND"},
+                {"net": "CLK", "block": "d1", "port": "CLK"},
+                {"net": "FBCLK", "block": "d2", "port": "Q"},
+                {"net": "NSEL0", "block": "d3", "port": "A"},
+            ],
+        }
+        labelled = {"VDD", "GND", "FBCLK", "VCOCLK", "NSEL0"}
+        aliases = pll_layout.expected_label_aliases(wiring, promoted, {"divider_intN"}, labelled)
+        self.assertIn(["A", "NSEL0"], aliases)
+        self.assertIn(["CLK", "CLKIN", "VCOCLK"], aliases)
+        self.assertIn(["DIV", "FBCLK", "Q"], aliases)
+        self.assertIn(["GND", "VGND"], aliases)
+        self.assertIn(["VDD", "VPWR"], aliases)
+        self.assertNotIn(["CLK", "CLKOUT"], aliases)
+
+    def test_with_interblock_pin_directions_sets_channel_facing_ports(self):
+        pins = [{"net": "GND", "block": "a", "port": "p"}, {"net": "CP", "block": "b", "port": "q"}]
+        out = pll_layout.with_interblock_pin_directions("pfd_cp", pins)
+        self.assertEqual(out[0]["request"], {"direction_deg": 270})
+        self.assertNotIn("request", out[1])
+        lf = pll_layout.with_interblock_pin_directions(
+            "loop_filter",
+            [
+                {"net": "CP", "block": "r", "port": "R0_B"},
+                {"net": "GND", "block": "c", "port": "BOT"},
+                {"net": "VCTRL", "block": "r2", "port": "R0_A"},
+            ],
+        )
+        self.assertEqual(lf[0]["request"], {"direction_deg": 270})
+        self.assertNotIn("request", lf[1])
+        self.assertEqual(lf[2]["request"], {"direction_deg": 270})
+
+    def test_loop_filter_cp_detour_avoids_intervening_resistor_pin(self):
+        block = {
+            "name": "loop_filter",
+            "groups": [
+                {"id": "r1", "kind": "res_array", "members": [{"ports": {"R0_A": "Z1", "R0_B": "CP"}}]},
+                {"id": "r3", "kind": "res_array", "members": [{"ports": {"R0_A": "VCTRL", "R0_B": "CP"}}]},
+                {"id": "c2", "kind": "mim_cap", "members": [{"ports": {"TOP": "CP", "BOT": "GND"}}]},
+            ],
+        }
+        reports = {
+            "r1": {"bbox_um": {"x0": 0.0, "y0": -0.8, "x1": 7.1, "y1": 1.8}, "ports": [{"name": "R0_B", "x_um": 5.77, "y_um": 0.5}]},
+            "r3": {"bbox_um": {"x0": 0.0, "y0": -0.8, "x1": 9.57, "y1": 1.8}, "ports": [{"name": "R0_A", "x_um": 1.08, "y_um": 0.5}, {"name": "R0_B", "x_um": 8.24, "y_um": 0.5}]},
+        }
+        origins = {"r1": {"x": 0.0, "y": 0.0}, "r3": {"x": 11.35, "y": 0.0}}
+        conn = [{"net": "CP", "pins": [{"block": "r1", "port": "R0_B"}, {"block": "r3", "port": "R0_B"}, {"block": "c2", "port": "TOP"}]}]
+        out = pll_layout.with_resistor_clearance_detour(block, conn, reports, origins)
+        self.assertEqual(len(out[0]["legs"]), 1)
+        self.assertEqual(out[0]["legs"][0]["waypoints_um"], [[5.77, 3.0], [19.59, 3.0]])
+
+
 if __name__ == "__main__":
     unittest.main()

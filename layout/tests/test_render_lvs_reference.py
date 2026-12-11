@@ -248,6 +248,65 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
         unlifted = render._supply_fragmentation_sentence({"category_counts": {}}, {})
         self.assertNotIn("one node", unlifted)
 
+    def test_supply_fragmentation_omits_divider_caveat_when_all_blocks_expose_terminals(self):
+        on = {"top_supply_layer_role": "metal5"}
+        all_exposed = [
+            {"name": "pfd_cp", "unpromoted_ports": []},
+            {"name": "divider_intN", "unpromoted_ports": []},
+        ]
+        sentence = render._supply_fragmentation_sentence({"category_counts": {}}, on, all_exposed)
+        self.assertIn("Each supply reads back as one node across every block.", sentence)
+        self.assertNotIn("exposes none", sentence)
+
+    def test_top_level_emits_no_trailing_space_when_all_legs_route(self):
+        text = self._render(self.LEVERS)
+        self.assertIn("All declared inter-block legs are drawn", text)
+        for line in text.splitlines():
+            self.assertEqual(line, line.rstrip(), f"trailing whitespace in {line!r}")
+
+
+class ChipPinProseTests(unittest.TestCase):
+    def test_full_inter_block_routing_reports_each_chip_pin_state(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            run_dir = Path(temp_dir)
+            spot_dir = run_dir / "route-spot-check"
+            spot_dir.mkdir()
+            (spot_dir / "compose.top.response.json").write_text(
+                json.dumps({"nets": [
+                    {"net": "VDD", "status": "routed", "legs": [{"routed": True}]}
+                ]})
+            )
+            for pin_fields, expected in (
+                ({"unpromoted_chip_pins": ["CLK"]}, "unpromoted chip terminals (`CLK`)"),
+                ({"unpromoted_chip_pins": []}, "All schematic chip terminals are promoted."),
+                ({}, "This build summary does not report unpromoted chip terminals."),
+            ):
+                with self.subTest(pin_fields=pin_fields):
+                    spot = {
+                        "build": {
+                            "top": {"promoted_pins": ["VDD"], **pin_fields},
+                            "routing_levers": {"top_connectivity": True},
+                            "blocks": [],
+                        },
+                        "drc": {},
+                        "extract": {},
+                        "lvs": {"status": "mismatch", "mismatch_count": 1856},
+                        "merged_nodes": [],
+                        "routing": route_stats(spot_dir),
+                    }
+                    lines: list[str] = []
+                    build = {"top": {"cell_name": "pll_top"}}
+                    render._render_routing_spotcheck(lines.append, spot, build, {}, {}, {}, run_dir)
+                    text = "\n".join(lines)
+                    self.assertIn("All declared inter-block legs are drawn", text)
+                    self.assertIn("does not localize the remaining LVS mismatches", text)
+                    self.assertNotIn("terminals listed above", text)
+                    self.assertIn(expected, text)
+                    if pin_fields.get("unpromoted_chip_pins"):
+                        self.assertIn("to `pll_top` pins: `CLK`.", text)
+                    else:
+                        self.assertNotIn("`CLK`", text)
+
 
 if __name__ == "__main__":
     unittest.main()

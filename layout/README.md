@@ -5,7 +5,7 @@ Two flows live here, both headless and repeatable, both driven by
 
 | Directory | What it is | Issue |
 | --- | --- | --- |
-| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice`. **Newest record** [`20261211-165931-da9142e5`](pll/reports/20261211-165931-da9142e5/record.md) measures issue #18's default routing at `klt` pin `615fc69a`. The routed spot-check has zero DRC violations and no extracted shorts. Whole-PLL LVS reports `mismatch`. See [`pll/README.md`](pll/README.md) for the signoff pointer. | #16 |
+| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice`. **Newest record** [`20261211-185726-5968b20e`](pll/reports/20261211-185726-5968b20e/record.md) ([erratum](pll/reports/20261211-185726-5968b20e/errata.md)) promotes all 11 divider terminals and routes all 6 inter-block nets (12/12 legs) at `klt` pin `615fc69a` on the existing floorplan. The spot-check reports 0 DRC violations, 0 unexplained multi-label nodes and 11 name-level alias candidates. The output `CLK` chip pin still needs promotion (10/11). Whole-PLL LVS matched 4/310 nets and 21/579 devices and reported 1,856 mismatches. See [`pll/README.md`](pll/README.md) for the signoff pointer. | #16 |
 | [`pll/erc-reports/`](pll/erc-reports/) | **`klt erc` supply-spec evidence** against that same layout — the structural power-delivery read T1 item 11 is graded from, driven by [`pll/erc-supply-spec.json`](pll/erc-supply-spec.json) | #147 |
 | `trivial-cell/` | The DRC/LVS flow's own gating proof on a trivial known-good cell, plus its negative controls | #2 |
 
