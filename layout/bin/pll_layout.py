@@ -1688,7 +1688,7 @@ def plan_top_interblock_routes(
                 and x_ch34 is not None
                 and y_above_div is not None
             ):
-                bx, by = world_port[("pll_clk_buf", "VDD")]
+                _, by = world_port[("pll_clk_buf", "VDD")]
                 dx, _ = world_port[("pll_divider_intN", "VDD")]
                 updated["legs"] = [
                     {
@@ -1797,16 +1797,16 @@ def plan_top_interblock_routes(
                     ]
                 else:
                     updated["waypoints_um"] = [[x_east, vy], [x_east, by]]
-        elif net == "FBCLK":
-            if (
-                ("pll_pfd_cp", "DIV") in pin_set
-                and ("pll_divider_intN", "FBCLK") in pin_set
-                and y_r1_fb is not None
-            ):
-                px, _ = world_port[("pll_pfd_cp", "DIV")]
-                dx, _ = world_port[("pll_divider_intN", "FBCLK")]
-                updated["layer_role"] = TOP_SUPPLY_LAYER_ROLE
-                updated["waypoints_um"] = [[px, y_r1_fb], [dx, y_r1_fb]]
+        elif (
+            net == "FBCLK"
+            and ("pll_pfd_cp", "DIV") in pin_set
+            and ("pll_divider_intN", "FBCLK") in pin_set
+            and y_r1_fb is not None
+        ):
+            px, _ = world_port[("pll_pfd_cp", "DIV")]
+            dx, _ = world_port[("pll_divider_intN", "FBCLK")]
+            updated["layer_role"] = TOP_SUPPLY_LAYER_ROLE
+            updated["waypoints_um"] = [[px, y_r1_fb], [dx, y_r1_fb]]
         out.append(updated)
     return out
 
