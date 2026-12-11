@@ -7,14 +7,9 @@
 #
 # Provenance: adapted from 2AMLogic/sky130-bandgap layout/bin/setup-venv.sh
 # (source commit b24b40485ff2a1a53a7eeb2cd6c4beadd1ef33c6) per this repo's
-# CLAUDE.md harness-bootstrap rule, including its `--force-reinstall` install
-# step. That flag is load-bearing whenever requirements.txt pins `klt` by git
-# commit (it has since issue #46, see that file's header): upstream has not
-# bumped the package version, so two different commits both report
-# `klt 0.2.0` and pip would consider an already-installed build up to date --
-# silently leaving the old `klt` in place after a pin bump. It was dropped
-# while this repo pinned a plain PyPI version, which does not have that
-# failure mode; it is back for the same reason bandgap has it.
+# CLAUDE.md harness-bootstrap rule.
+# Use --force-reinstall so pip installs the pinned commit even when two
+# commits report the same package version.
 set -euo pipefail
 
 LAYOUT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

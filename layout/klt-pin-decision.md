@@ -155,7 +155,7 @@ Same discipline sky130-bandgap uses, and what this bump followed:
 
 1. Pin an exact commit, never floating `main`.
 2. Say in `requirements.txt`'s header what the bump picks up and what it
-   changes.
+   changes. Keep only the current bump there. For earlier bumps, see `git log -- layout/requirements.txt` and this document.
 3. Re-run **both** `layout/bin/run-trivial-cell-flow.sh` and
    `layout/bin/run-pll-layout-flow.sh`, and check the refreshed records in as
    the non-regression proof.

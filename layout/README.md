@@ -74,44 +74,12 @@ id).
 
 ## Why `klt`, and how it is pinned
 
-`layout/requirements.txt` pins `klt` by **exact PyPI version** —
-`klayout-tools==0.6.0` since issue #157 — and, since issue #167, pins the
-`klayout` engine it runs on the same way (`klayout==0.30.10`). The pin form
-has moved twice: a plain
-version (`==0.2.0`) from issue #2 through #16, a git-commit pin in issue #46
-while PyPI had published nothing newer, and back to a version pin in issue #17
-once releases resumed. Never a floating `main` or an unpinned release, in any
-era.
-
-**Read [`klt-pin-decision.md`](klt-pin-decision.md) for the commit-pin
-decision** — what the version pin bought, what it cost, and what was measured
-on each side. Its premise ("PyPI has published nothing since `0.2.0`") is
-history, not current state: PyPI has released steadily since, which is why the
-pin is a version again. What survives from it unchanged is the bump discipline
-below. `requirements.txt`'s own header lists exactly what the current pin picks
-up, and what each earlier bump picked up before it.
-
-A pin bump is never just a version edit here: it re-runs **both** flows below
-and checks the refreshed records in as the non-regression proof. Issue #157 is
-the worked example of why — that re-run is what caught two upstream behaviour
-changes (`klt lvs` now requiring `reference.deck` to resolve a unit-less
-length, and `klt extract`'s SPICE writer dropping the model name from `C`
-cards) that a version edit alone would have shipped broken.
-
-`requirements.txt` also pins the `klayout` Python engine `klt` runs on
-explicitly (`klayout==0.30.10`, since issue #167) — before that it was an
-unpinned transitive dependency of `klayout-tools`, so a cold
-`layout/bin/setup-venv.sh` install resolved whatever engine build PyPI had
-current that day. Confirmed live at the time of this fix: a bare `pip
-install 'klayout-tools==0.6.0'` (no `klayout` pin) resolves
-`klayout==0.30.12`, not the `0.30.10` that build's own engine-mismatch
-warning names as tested against — and every record this repo committed at
-that pin before issue #167 carries the resulting warning. `klt` detects the
-mismatch itself and warns on every `drc`/`extract`/`lvs`/`erc` call; the fix
-is to read the warning's own named "tested against" version and pin
-`klayout` to it, in the same commit as whichever `klayout-tools` bump the
-warning came from. See `requirements.txt`'s own header for the
-bump-discipline paragraph covering both pins together.
+[`requirements.txt`](requirements.txt) gives the exact `klayout-tools` (`klt`)
+and `klayout` engine pins and explains why the layout flows use that build.
+When bumping `klt`, update both pins in the same commit. Use the engine
+version the new build was tested against. Re-run both layout flows and check
+in their refreshed records. For earlier bumps, see
+`git log -- layout/requirements.txt` and the [pin decision](klt-pin-decision.md).
 
 ## The flow
 
@@ -180,8 +148,8 @@ accident on a compare that ignores the other axis. Both must (and do) report
 ```
 layout/
   README.md                  # this file
-  klt-pin-decision.md        # why the `klt` pin is a git commit (issue #46)
-  requirements.txt           # pinned `klt` install (git commit; see above)
+  klt-pin-decision.md        # original pin decision and how to update the pins
+  requirements.txt           # exact klt and KLayout engine pins
   bin/
     setup-venv.sh             # create/refresh layout/.venv from requirements.txt
     run-trivial-cell-flow.sh  # the repeatable driver: gen -> drc -> extract -> lvs -> report
