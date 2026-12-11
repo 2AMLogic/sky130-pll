@@ -133,10 +133,10 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 | ~~No per-net track/layer allocation between nets: one routing plane per request, so crossing nets on that plane are an unresolvable short~~ **Fixed upstream** (per-net track allocation inside a plane, and per-net `connectivity[].layer_role` / `legs[].layer_role` planes) | [klayout-tools#1467](https://github.com/2AMLogic/klayout-tools/issues/1467) (closed), [klayout-tools#1655](https://github.com/2AMLogic/klayout-tools/issues/1655) (closed) | The routed spot-check build puts the supplies on their own plane (ordered ahead of every signal net) and the highest-fanout signal nets on the next one up, both derived from the plan (issue #548) |
 | A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — in the pin since issue #18's git-commit bump to `1064e2c5` (`gh api .../compare/ca09759e...1064e2c5` → `status: ahead`, `behind_by: 0`); the family's descendant [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325) is closed too (2026-11-23). **Yet the records at the git-commit pins, through `20261209-234417-5fbc3592`, short `GND\|VDD` again** — a regression from `0.8.0`, filed as [klayout-tools#9605](https://github.com/2AMLogic/klayout-tools/issues/9605), closed 2026-12-09 by PR #9607, which adds a `warnings[]` backstop only. **Re-measured at `773f1934` (issue #18): the short is still drawn and no warning fires; localised to the top-level `VDD` leg crossing the VCO block's own `GND` met2, filed as [klayout-tools#9620](https://github.com/2AMLogic/klayout-tools/issues/9620) (closed 2026-12-09 by PR #9622, a warning backstop; **re-measured at `804ada3e`: that warning did not fire either**). This shape's upstream tracker was [klayout-tools#9621](https://github.com/2AMLogic/klayout-tools/issues/9621) (the `804ada3e` measurement is posted there), closed 2026-12-09 by [klayout-tools#9624](https://github.com/2AMLogic/klayout-tools/pull/9624) — a second warning backstop, which fires at the pin `615fc69a` while the router still draws the short** — see the subsections below) | Worked around on this side since record `20261210-042048-42896358`: the `top-supply-plane` lever lifts the top level's supply off the blocks' own supply plane, where the short was drawn ("The top level above the blocks" below); the second-plane lever stays on (it measurably helps). History: the final `0.8.0` configuration measured 0 shorted nodes (the supply plane removed the specific collision); the git-commit pins `1064e2c5` to `615fc69a` measured **1** (`GND\|VDD`, first record `20261209-115018-bd3b2985`) because the top level pinned its supplies to that same plane. The shipped stream stays the unrouted one, which has no short; any routed stream cited downstream must show 0 shorted nodes |
 | The `klt lvs` reference reader does not honour a library's ambient `.option scale=1.0u` (its `w=420000u` reads as 420000 um), and the curated sky130 device map lacks the standard-cell library's `pfet_01v8_hvt` and two `special_*` device wrappers — so a library's own SPICE cannot serve as a reference source as shipped **Fixed upstream** (klayout-tools PR #9084 / `aecd3bd0` and PR #9074 / `17271296`, merged 2026-12-06) — in the git-commit pin `1064e2c5` (both `behind_by: 0`), in no PyPI release yet | [klayout-tools#9069](https://github.com/2AMLogic/klayout-tools/issues/9069), [klayout-tools#9070](https://github.com/2AMLogic/klayout-tools/issues/9070) (closed) | `pll_layout.py` appends the library's definition of every instantiated cell to `reference.spice` with its sizes re-expressed as the bare micrometres the library means, and the request's `reference.device_map` names the three wrappers ("The comparison itself", below). Both are pinned-reader workarounds. The pin now passes both fixes, so they are droppable, but they are **kept for now**: dropping them changes the reference the LVS record compares against and must be its own measured re-run, not folded into this pin bump (follow-up on issue #18); the record asserts the result per cell against the PDK's own GDS |
-| `gen-compose` nesting exposes one port per net per composed block, and a parent-level leg may approach a port only from the side it faces — so a net across three sibling blocks in a row cannot be wired at the parent level | [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522) (closed upstream 2026-12-09); downstream: [klayout-tools#9629](https://github.com/2AMLogic/klayout-tools/issues/9629) (open) | Not worked around: the `top-connectivity` lever declares the inter-block wiring and promotes every analog block's terminals, and the record tabulates the router's own verdict per leg (0 of 12 drawn on this design at the `klayout-tools==0.8.0` run, record `20261208-220153-48581b3f`; 1 of 12 at the `1064e2c5` run, record `20261209-115018-bd3b2985`). **Re-measured at the git-commit pin `773f1934` (issue #18, 2026-12-09), with `pins[].request.direction_deg` requested: every request was refused (klayout-tools#9629) and the build stays at 1 of 12 legs drawn — see "The inter-block legs with a stated port direction (klayout-tools#9522), measured, not adopted" below** (the "The divider's pins, re-measured" subsection did not make this measurement). |
+| A parent-level leg can reach a promoted port only from the side it faces | [klayout-tools#9522](https://github.com/2AMLogic/klayout-tools/issues/9522), [klayout-tools#9629](https://github.com/2AMLogic/klayout-tools/issues/9629) (both closed) | At pin `615fc69a`, the routed spot-check requests a south-facing clock-buffer ground pin. The parent can then draw the ground leg from the loop filter. See [Clock-buffer ground direction](#clock-buffer-ground-direction). |
 | `ports_from_labels` derives a port with no facing side, and the router reads the missing direction as east — so a label-derived pin is reachable only from the east, whatever side of the cell it sits on | [klayout-tools#9525](https://github.com/2AMLogic/klayout-tools/issues/9525) (closed upstream 2026-12-09) | Not requested: 1,757 of the 1,898 legs the divider's own wiring declares are refused as reaching the pin from behind — see "The divider's pins" below **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
 | A via-drop's landing pad on the port's own layer is a fixed 0.42 um square whatever that layer's rules need, and no pre-check measures it against the block's own geometry: a leg into a minimum-pitch li1 pin composes `routed: true` with an `li1.space.1` violation, and the `access` landing search, sized from the same pad, refuses the pin outright | [klayout-tools#9526](https://github.com/2AMLogic/klayout-tools/issues/9526) (closed upstream 2026-12-09) | Not requested: the label-position request draws 115 spacing violations on a cell row that is clean unrouted, and `access` finds no legal landing on 33 of the library's 43 signal pins **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
-| A promoted port with `direction_deg: null` (every label-derived one) crashes a parent composition that names it in `connectivity[]` with a `TypeError` instead of a JSON error — so a block whose only ports are label-derived cannot be wired at the level above | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (closed upstream 2026-12-09) | Not worked around: reproduced at the pin with that issue's own three-call synthetic (not recorded as a retrievable object), so the divider's terminals stay unexposed — a promoted one could not be consumed **Re-measured at the git-commit pin (issue #18, 2026-12-09): see "The divider's pins, re-measured" below.** |
+| A parent composition used to crash when wiring a promoted label-derived port | [klayout-tools#9527](https://github.com/2AMLogic/klayout-tools/issues/9527) (closed) | At pin `615fc69a` the parent consumes the divider's ports successfully. Whole-PLL DRC and extraction results for the wiring trials are under [Clock-buffer ground direction](#clock-buffer-ground-direction). |
 | A via-drop landing on a `met3` port under a `capm` top plate (a MiM capacitor's bottom-plate terminal) draws the met3-met4 cut the deck's `capm` rules forbid, and the leg reports `routed: true` with an empty `warnings[]`: the compose-time landing checks compare metal with metal, not a cut with a plate | [klayout-tools#9658](https://github.com/2AMLogic/klayout-tools/issues/9658) (open; no minimal reproduction yet) | Not lifted: the `top-supply-plane` lever keeps `GND`'s top-level legs on the base plane, whose ladder stops below the plate pair ("The top level above the blocks" below) |
 
 Five further gaps this layout originally hit were **already fixed on the tool's
@@ -850,6 +850,61 @@ is the nearer half of the block.
   legs — `VDD` in full — without any direction request. The refusals on
   `GND`'s other legs and on `CP`, `VCTRL` and `VCOCLK` stand. See "The
   top level above the blocks" below.
+
+#### Clock-buffer ground direction
+
+At the pinned `klt` commit `615fc69a`, the clock buffer's ground pad accepts
+`pins[].request.direction_deg = 270`. This lets the loop filter reach that
+pad from the south at the existing placement. The `buffer-ground-south`
+lever applies the direction to the routed spot-check.
+
+| Whole PLL at the same pin and placement | December 10 control | South-facing buffer ground |
+| --- | ---: | ---: |
+| Inter-block legs drawn / attempted | 3 / 11 | 4 / 10 |
+| Inter-block ground legs drawn | 1 | 2 |
+| DRC violations | 0 | 0 |
+| Extracted nodes with multiple labels | 0 | 0 |
+| LVS mismatches | 1,984 | 1,984 |
+
+The router attempts one fewer ground leg once it connects the buffer.
+`VDD` still reaches all three blocks that expose it. Extraction reported
+one node per supply in both runs. The routed whole-PLL comparison matches
+0 of 310 reference nets and 0 of 579 devices.
+
+The local direction trial requested nine legal directions across the four
+analog blocks. In degrees, these were `pfd_cp` (VDD 90, CP 0),
+`loop_filter` (GND 270, CP 180), `vco_ring5` (GND 180, VCTRL 180) and
+`clk_buf` (VDD 270, GND 270, CLKIN 0). All nine composed. Changing only the buffer ground
+reproduced the routing gain. A separate divider trial used
+`divider_ports_trial.py --direction 90 --minimal-ladder`, with the
+divider's promoted CLK and FBCLK facing south for the parent. The parent
+consumed its nine promoted signal ports and attempted the `FBCLK` and
+`VCOCLK` connections. Both nets remained unrouted. The divider's internal
+wiring introduced 20 `met1.space.1` violations, also present in whole-PLL
+DRC. The default flow therefore keeps the divider placement-only.
+
+A terminals-only trial removed the divider's internal `connectivity` and
+`routing` from that request and promoted the nine signals plus the first
+cell's `VPWR`/`VGND` rail pins as VDD/GND. Using the inherited
+directions produced six whole-PLL DRC violations and a signal-to-supply
+short (`CLK|VCOCLK|VDD|VPWR`). With the directions above, adjusted to
+180° for the loop filter ground and 270° for the divider ground, DRC was
+clean and that short disappeared. Extraction
+still returned ten multi-label nodes, including `FBCLK|Q` and `VDD|VPWR`.
+LVS matched four nets and 21 devices. Adopting this variant needs a check
+of those nodes against the schematic connectivity of the labelled cell
+instances.
+
+These December 11 measurements were run locally. The most recent
+artifact-store record is the [December 10 control](reports/20261210-042048-42896358/record.md).
+On a worker with the artifact broker, these commands reproduce the control
+and then the south-facing variant.
+
+```sh
+PLL_ROUTE_LEVERS=cross-block-plane,interior-channel,supply-plane,fanout-plane,tap-ring,top-connectivity,top-supply-plane \
+  layout/bin/run-pll-layout-flow.sh
+layout/bin/run-pll-layout-flow.sh
+```
 
 #### The routed spot-check at the klayout-tools#9607 pin (issue #18, 2026-12-09)
 

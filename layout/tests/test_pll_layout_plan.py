@@ -15,9 +15,12 @@ port) fails here, in `npm run check:ci`, without needing a PDK install.
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 LAYOUT_BIN = Path(__file__).resolve().parents[1] / "bin"
 if str(LAYOUT_BIN) not in sys.path:
@@ -406,6 +409,31 @@ class RouteLeverTests(unittest.TestCase):
     def test_unknown_lever_name_is_refused(self):
         with self.assertRaises(pll_layout.PlanError):
             pll_layout.parse_route_levers("cross-block-plane,warp-drive")
+
+    def test_only_the_routed_clock_buffers_ground_pin_faces_south(self):
+        pins = [
+            {"net": "GND", "block": "nfet", "port": "U0_S"},
+            {"net": "CLKOUT", "block": "nfet", "port": "U0_D"},
+        ]
+        for cell, route, levers, south in (
+            ("pll_clk_buf", True, "all", True),
+            ("pll_clk_buf", True, "top-connectivity", False),
+            ("pll_clk_buf", False, "all", False),
+            ("pll_pfd_cp", True, "all", False),
+        ):
+            with (
+                self.subTest(cell=cell, route=route, levers=levers),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                out = Path(tmp)
+                builder = pll_layout.Builder(
+                    "klt", "sky130A", out, route, pll_layout.parse_route_levers(levers)
+                )
+                with patch.object(builder, "_run", return_value="{}"):
+                    builder.compose("compose.request.json", [], {}, cell, [], pins)
+                request = json.loads((out / "compose.request.json").read_text())
+                ground = {**pins[0], "request": {"direction_deg": 270}} if south else pins[0]
+                self.assertEqual(request["pins"], [ground, pins[1]])
 
     def test_supply_plane_puts_supplies_first_on_their_own_layer(self):
         connectivity = [
