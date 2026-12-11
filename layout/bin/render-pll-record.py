@@ -1106,6 +1106,15 @@ def _supply_fragmentation_sentence(
 
 def _top_supply_planes(levers_block: dict[str, Any]) -> str:
     """The `top-supply-plane` lever's own statement; "" when the lever is off."""
+    if levers_block.get("block_hv_routing"):
+        return (
+            "With the `block-hv-routing` lever on, every block routes internally on "
+            "`metal2`/`metal3`/`metal4` (with `loop_filter` adding `metal5` MiM top-plate "
+            "drops), while the top level routes `VDD`, `CP`, and `VCTRL` on `metal6` "
+            "(1.6 um) and `GND`, `FBCLK`, and `VCOCLK` on `metal5` (`loop_filter`'s "
+            "`GND` steps onto `metal3` outside the MiM capacitor bottom plate so no "
+            "`via3` lands outside `capm`)."
+        )
     role = levers_block.get("top_supply_layer_role")
     if not role:
         return ""

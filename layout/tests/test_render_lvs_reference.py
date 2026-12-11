@@ -386,6 +386,7 @@ class ChipPinProseTests(unittest.TestCase):
             self.assertIn("579/579 reference devices matched", text)
             self.assertIn("device-terminal connectivity audit: PASS (3/3", text)
             self.assertIn("`route-spot-check/pll_top.gds`", text)
+            self.assertIn("`block-hv-routing` lever on", text)
             self.assertNotIn("The router declined the rest", text)
             self.assertNotIn("does not localize the remaining LVS mismatches", text)
             self.assertNotIn("reports a large, honestly-recorded mismatch", text)
