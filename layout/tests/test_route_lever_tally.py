@@ -16,7 +16,12 @@ for path in (REPO_ROOT, LAYOUT_BIN):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
-from route_lever_tally import declared_alias_nodes, merged_nodes, tally_row
+from route_lever_tally import (
+    audit_multi_label_connectivity,
+    declared_alias_nodes,
+    merged_nodes,
+    tally_row,
+)
 
 from scripts.test_support import load_module
 
@@ -168,6 +173,115 @@ class MergedNodesTests(unittest.TestCase):
         self.assertIn("`A|NSEL0`", text)
         self.assertIn("device-terminal connectivity audit", text)
         self.assertNotIn("No drawn short", text)
+
+    def test_device_terminal_audit_catches_wrong_instance_and_wrong_terminal_shorts(self):
+        plan = {
+            "blocks": [
+                {
+                    "name": "divider_intN",
+                    "groups": [
+                        {
+                            "id": "divider_intN_XODD",
+                            "kind": "stdcell",
+                            "params": {"cell": "inv"},
+                            "members": [{"nets": ["NSEL0", "GND", "GND", "VDD", "VDD", "ODD"]}],
+                        },
+                        {
+                            "id": "divider_intN_XQINV0",
+                            "kind": "stdcell",
+                            "params": {"cell": "inv"},
+                            "members": [{"nets": ["Q0", "GND", "GND", "VDD", "VDD", "NQ0"]}],
+                        },
+                    ],
+                }
+            ],
+            "top_wiring": [
+                {"block": "divider_intN", "port": "NSEL0", "net": "NSEL0"},
+                {"block": "divider_intN", "port": "VDD", "net": "VDD"},
+                {"block": "divider_intN", "port": "GND", "net": "GND"},
+            ],
+        }
+        ref_spice = (
+            ".subckt inv A VGND VNB VPB VPWR Y\n"
+            "X0 Y A VGND VNB sky130_fd_pr__nfet_01v8 w=0.65 l=0.15\n"
+            "X1 Y A VPWR VPB sky130_fd_pr__pfet_01v8 w=1.0 l=0.15\n"
+            ".ends\n"
+        )
+        (self.run_dir / "plan.json").write_text(json.dumps(plan))
+        (self.spot_dir / "reference.spice").write_text(ref_spice)
+        (self.spot_dir / "build.json").write_text(
+            json.dumps({"expected_label_aliases": [["A", "NSEL0"], ["VDD", "VPWR"], ["GND", "VGND"]]})
+        )
+        clean_extract = {
+            "devices": [
+                {
+                    "name": "$1",
+                    "class": "nfet",
+                    "nets": {"g": "A|NSEL0", "s": "GND|VGND", "d": "ODD", "b": "GND|VGND"},
+                    "instance_path": [
+                        {"cell": "pll_divider_intN__pll_divider_intN"},
+                        {"cell": "divider_intN_XODD__inv"},
+                    ],
+                },
+                {
+                    "name": "$2",
+                    "class": "pfet",
+                    "nets": {"g": "A|NSEL0", "s": "VDD|VPWR", "d": "ODD", "b": "VDD|VPWR"},
+                    "instance_path": [
+                        {"cell": "pll_divider_intN__pll_divider_intN"},
+                        {"cell": "divider_intN_XODD__inv"},
+                    ],
+                },
+            ]
+        }
+        (self.spot_dir / "extract.json").write_text(json.dumps(clean_extract))
+        clean_res = audit_multi_label_connectivity(self.spot_dir, plan, ref_spice)
+        self.assertTrue(clean_res["passed"], clean_res)
+        self.assertEqual(clean_res["audited_nodes"], 3)
+        self.assertEqual(clean_res["findings"], [])
+
+        wrong_inst_extract = {
+            "devices": [
+                *clean_extract["devices"],
+                {
+                    "name": "$3",
+                    "class": "nfet",
+                    "nets": {"g": "A|NSEL0", "s": "GND|VGND", "d": "NQ0", "b": "GND|VGND"},
+                    "instance_path": [
+                        {"cell": "pll_divider_intN__pll_divider_intN"},
+                        {"cell": "divider_intN_XQINV0__inv"},
+                    ],
+                },
+            ]
+        }
+        (self.spot_dir / "extract.json").write_text(json.dumps(wrong_inst_extract))
+        bad_res = audit_multi_label_connectivity(self.spot_dir, plan, ref_spice)
+        self.assertFalse(bad_res["passed"])
+        self.assertTrue(
+            any("divider_intN_XQINV0" in f["group"] and f["node"] == "A|NSEL0" for f in bad_res["findings"]),
+            bad_res["findings"],
+        )
+
+        wrong_term_extract = {
+            "devices": [
+                {
+                    "name": "$4",
+                    "class": "nfet",
+                    "nets": {"g": "VDD|VPWR", "s": "GND|VGND", "d": "ODD", "b": "GND|VGND"},
+                    "instance_path": [
+                        {"cell": "pll_divider_intN__pll_divider_intN"},
+                        {"cell": "divider_intN_XODD__inv"},
+                    ],
+                }
+            ]
+        }
+        (self.spot_dir / "extract.json").write_text(json.dumps(wrong_term_extract))
+        bad_term = audit_multi_label_connectivity(self.spot_dir, plan, ref_spice)
+        self.assertFalse(bad_term["passed"])
+        self.assertTrue(
+            any(f["node"] == "VDD|VPWR" and f["terminal"] == "g" for f in bad_term["findings"]),
+            bad_term["findings"],
+        )
 
 
 class SupersedesTests(unittest.TestCase):

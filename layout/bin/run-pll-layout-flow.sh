@@ -243,7 +243,7 @@ for request in "$SPOT_DIR"/lvs.libcell.*.request.json; do
   "$KLT" lvs "$request" --format json > "${request%.request.json}.json" || true
 done
 
-find "$SPOT_DIR" \( -name '*.gds' -o -name 'draw.*.json' -o -name 'plan.json' \) -delete
+find "$SPOT_DIR" \( \( -name '*.gds' ! -name "$TOP_CELL.gds" \) -o -name 'draw.*.json' -o -name 'plan.json' \) -delete
 # The spot-check's per-group generator envelopes are byte-identical to the
 # shipped build's (same plan, same `klt gen` calls -- only the composition
 # requests differ) *unless* the interior-channel lever is on: that lever

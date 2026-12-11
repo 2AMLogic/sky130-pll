@@ -1003,6 +1003,56 @@ class InterblockRoutingAndDividerTerminalTests(unittest.TestCase):
         self.assertEqual(len(out[0]["legs"]), 1)
         self.assertEqual(out[0]["legs"][0]["waypoints_um"], [[5.77, 3.0], [19.59, 3.0]])
 
+    def test_block_hv_routing_lever_and_renamed_clk_chip_pin_promotion(self):
+        self.assertIn("block-hv-routing", pll_layout.ROUTE_LEVER_NAMES)
+        text = NETLIST.read_text()
+        plan = pll_layout.build_plan(text)
+        chip_pins = pll_layout.top_level_pins(text, plan["top_subckt"])
+        promoted = {
+            blk["name"]: [{"net": port, "block": "g", "port": port} for port in blk["ports"]]
+            for blk in plan["blocks"]
+        }
+        cell_names = {blk["name"]: blk["cell_name"] for blk in plan["blocks"]}
+        without_rename = pll_layout.top_chip_pins(chip_pins, plan["top_wiring"], promoted, cell_names)
+        self.assertNotIn("CLK", [p["net"] for p in without_rename])
+        with_rename = pll_layout.top_chip_pins(
+            chip_pins, plan["top_wiring"], promoted, cell_names, allow_renamed=True
+        )
+        self.assertEqual([p["net"] for p in with_rename], chip_pins)
+        self.assertEqual(len(with_rename), 11)
+        clk_pin = next(p for p in with_rename if p["net"] == "CLK")
+        self.assertEqual(clk_pin, {"net": "CLK", "block": "pll_clk_buf", "port": "CLKOUT"})
+
+    def test_expected_label_aliases_covers_divider_internal_vpb_and_clk_output(self):
+        wiring = [
+            {"block": "clk_buf", "port": "CLKOUT", "net": "CLK"},
+            {"block": "divider_intN", "port": "VDD", "net": "VDD"},
+            {"block": "divider_intN", "port": "GND", "net": "GND"},
+        ]
+        promoted = {
+            "clk_buf": [{"net": "CLKOUT", "block": "g", "port": "U0_D"}],
+            "divider_intN": [
+                {"net": "VDD", "block": "tap", "port": "VPWR"},
+                {"net": "GND", "block": "tap", "port": "VGND"},
+            ],
+        }
+        stdcell_nets = {
+            "DDEC1": {"A0", "X"},
+            "VDD": {"VPWR", "VPB"},
+            "GND": {"VGND"},
+        }
+        aliases = pll_layout.expected_label_aliases(
+            wiring,
+            promoted,
+            {"divider_intN"},
+            {"CLK", "VDD", "GND"},
+            stdcell_internal_ports=stdcell_nets,
+        )
+        self.assertIn(["CLK", "CLKOUT"], aliases)
+        self.assertIn(["A0", "DDEC1", "X"], aliases)
+        self.assertIn(["VDD", "VPB", "VPWR"], aliases)
+        self.assertIn(["GND", "VGND"], aliases)
+
 
 if __name__ == "__main__":
     unittest.main()

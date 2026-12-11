@@ -255,7 +255,10 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
             {"name": "divider_intN", "unpromoted_ports": []},
         ]
         sentence = render._supply_fragmentation_sentence({"category_counts": {}}, on, all_exposed)
-        self.assertIn("Each supply reads back as one node across every block.", sentence)
+        self.assertIn(
+            "Each supply reads back as one node across every block that uses that supply.",
+            sentence,
+        )
         self.assertNotIn("exposes none", sentence)
 
     def test_top_level_emits_no_trailing_space_when_all_legs_route(self):
@@ -306,6 +309,86 @@ class ChipPinProseTests(unittest.TestCase):
                         self.assertIn("to `pll_top` pins: `CLK`.", text)
                     else:
                         self.assertNotIn("`CLK`", text)
+
+    def test_clean_whole_pll_lvs_match_renders_match_prose_and_warnings(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            run_dir = Path(temp_dir)
+            spot_dir = run_dir / "route-spot-check"
+            spot_dir.mkdir()
+            (spot_dir / "pll_top.gds").write_bytes(b"gds")
+            (spot_dir / "compose.top.response.json").write_text(
+                json.dumps(
+                    {
+                        "nets": [
+                            {"net": "VDD", "status": "routed", "legs": [{"routed": True}]},
+                            {"net": "GND", "status": "routed", "legs": [{"routed": True}]},
+                        ]
+                    }
+                )
+            )
+            spot = {
+                "build": {
+                    "top": {
+                        "promoted_pins": ["VDD", "GND", "CLK"],
+                        "unpromoted_chip_pins": [],
+                    },
+                    "routing_levers": {
+                        "top_connectivity": True,
+                        "top_supply_layer_role": "metal5",
+                        "block_hv_routing": True,
+                    },
+                    "blocks": [
+                        {
+                            "name": "clk_buf",
+                            "declared_nets": 5,
+                            "routed_nets": 5,
+                            "unrouted_nets": 0,
+                            "promoted_ports": ["VDD", "GND", "CLKIN", "CLKOUT"],
+                            "unpromoted_ports": [],
+                        }
+                    ],
+                },
+                "drc": {"status": "clean", "violation_count": 0, "rule_counts": {}},
+                "extract": {"net_count": 310},
+                "lvs": {
+                    "status": "match",
+                    "mismatch_count": 6,
+                    "error_count": 0,
+                    "counts": {
+                        "nets": {"layout": 310, "reference": 310, "matched": 310},
+                        "devices": {"layout": 579, "reference": 579, "matched": 579},
+                    },
+                    "category_counts": {
+                        "device.geometry_not_compared": 2,
+                        "device.placeholder_value": 2,
+                        "topology": 1,
+                        "topology.flattened": 1,
+                    },
+                    "category_error_counts": {},
+                    "body_verification": {"status": "verified", "inspected_count": 573},
+                    "power_connectivity": {"status": "unchecked"},
+                },
+                "merged_nodes": [],
+                "declared_alias_nodes": ["CLK|CLKOUT", "GND|VGND", "VDD|VPB|VPWR"],
+                "connectivity_audit": {"passed": True, "audited_nodes": 3, "findings": []},
+                "routing": route_stats(spot_dir),
+            }
+            lines: list[str] = []
+            build = {"top": {"cell_name": "pll_top"}, "blocks": [{"declared_nets": 5}]}
+            drc = {"status": "clean", "violation_count": 0, "rule_counts": {}}
+            render._render_layout_is_not(lines.append, build, drc, spot=spot)
+            render._render_routing_spotcheck(
+                lines.append, spot, build, drc, {"net_count": 638}, {"blocks": []}, run_dir
+            )
+            text = "\n".join(lines)
+            self.assertIn("**Status: `match`**, 0 errors", text)
+            self.assertIn("310/310 reference nets matched", text)
+            self.assertIn("579/579 reference devices matched", text)
+            self.assertIn("device-terminal connectivity audit: PASS (3/3", text)
+            self.assertIn("`route-spot-check/pll_top.gds`", text)
+            self.assertNotIn("The router declined the rest", text)
+            self.assertNotIn("does not localize the remaining LVS mismatches", text)
+            self.assertNotIn("reports a large, honestly-recorded mismatch", text)
 
 
 if __name__ == "__main__":
