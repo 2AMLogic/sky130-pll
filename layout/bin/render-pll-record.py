@@ -1113,8 +1113,8 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             else "; none in full."
         )
         + f" The chip's own terminals promoted to `pll_top` pins: "
-        f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}. "
-        + ("The router's reason per declined leg:" if top_routing["reasons"] else "")
+        f"{', '.join(f'`{p}`' for p in top.get('promoted_pins') or []) or '--'}."
+        + (" The router's reason per declined leg:" if top_routing["reasons"] else "")
     )
     a("")
     if top_routing["reasons"]:

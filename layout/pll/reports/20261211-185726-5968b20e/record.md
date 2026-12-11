@@ -126,7 +126,7 @@ Each block's `gen-compose` request promotes its terminals to ports of the compos
 
 The `top-supply-plane` lever routes `VDD` on `metal5`, above every plane a block routes on, so an inter-block backbone meets block-internal metal only through its own via ladder; it pins `GND` to the base plane `metal2` instead, because a promoted pin drawn on a plate above the metal stack cannot be landed on from above. On the blocks' own supply plane the same legs composed `routed: true` straight through a block's other-supply metal (klayout-tools#9621).
 
-The top level declared 6 net(s) between blocks -- `VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`, `VCOCLK` -- and drew 12 of 12 legs (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`, `VCOCLK` in full). The chip's own terminals promoted to `pll_top` pins: `VDD`, `GND`, `REF`, `RESETB`, `NSEL0`, `NSEL1`, `NSEL2`, `NSEL3`, `NSEL4`, `NSEL5`. 
+The top level declared 6 net(s) between blocks -- `VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`, `VCOCLK` -- and drew 12 of 12 legs (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`, `VCOCLK` in full). The chip's own terminals promoted to `pll_top` pins: `VDD`, `GND`, `REF`, `RESETB`, `NSEL0`, `NSEL1`, `NSEL2`, `NSEL3`, `NSEL4`, `NSEL5`.
 
 All declared inter-block legs are drawn across the blocks; the remaining LVS mismatches are inside the blocks.
 

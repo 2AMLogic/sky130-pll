@@ -258,6 +258,12 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
         self.assertIn("Each supply reads back as one node across every block.", sentence)
         self.assertNotIn("exposes none", sentence)
 
+    def test_top_level_emits_no_trailing_space_when_all_legs_route(self):
+        text = self._render(self.LEVERS)
+        self.assertIn("All declared inter-block legs are drawn", text)
+        for line in text.splitlines():
+            self.assertEqual(line, line.rstrip(), f"trailing whitespace in {line!r}")
+
 
 if __name__ == "__main__":
     unittest.main()
