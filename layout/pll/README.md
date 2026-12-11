@@ -8,13 +8,24 @@ record: `reports/<record-id>/record.md` and
 raw outputs (GDS, extracts, JSON envelopes, renders) are in the fleet artifact
 store (DR-012). Records minted before #371 still carry their bytes in git.
 
-**Read the current record's `record.md` first** — it is the actual pass/fail
-evidence this issue delivers, not this file. `reports/LATEST` names it.
+**Read the newest record below** for the layout evidence. Signoff reads the
+record named by `reports/LATEST`.
 The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record**: `20261210-042048-42896358` — the default flow with the new `top-supply-plane` lever, at the unchanged git-commit `klayout-tools` pin `615fc69a` (supersedes `20261209-234417-5fbc3592`, kept unedited). The routed spot-check **draws no short** (0 multi-label nodes; the previous record read `GND\|VDD`), routes `VDD` in full across the three blocks that expose it, and reads both supplies back as one node each (`net.supply_fragmented` 0, was 2); its DRC is 0. `klt lvs` is still `mismatch` with nothing matched (0 of 310 nets, 0 of 579 devices; 1,984 mismatches, was 1,987). The shipped unrouted stream is byte-identical to the previous record's (DRC 0). Verdict **PASS** (it covers the shipped stream and the reference/device checks, not a clean routed LVS; that is a recorded miss and issue #18's acceptance criterion is not met). It is *not* what `reports/LATEST` names, for the same reason as before (its raw evidence lives in the fleet artifact store, DR-012, and the signoff superseded-record guard [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591); re-pointing is issue #459); read it directly at [`reports/20261210-042048-42896358/record.md`](reports/20261210-042048-42896358/record.md).
+**Newest record** [`20261211-165931-da9142e5`](reports/20261211-165931-da9142e5/record.md)
+uses the default flow at `klayout-tools` pin `615fc69a` and supersedes
+`20261210-042048-42896358`. With `top-supply-plane` and `buffer-ground-south`,
+the routed spot-check draws 4 of 10 inter-block legs, including all `VDD`
+legs. Extraction reads each supply as one node and finds 0 multi-label
+nodes. Both the shipped stream and the routed spot-check have 0 DRC
+violations. The record's **PASS** covers the shipped layout and the
+reference and device checks. Whole-PLL LVS remains a miss for issue #18
+with 1,984 mismatches (0 of 310 nets and 0 of 579 devices matched).
+Signoff uses the record pinned by `reports/LATEST` while issue #459 tracks
+moving the pointer to a record whose raw evidence lives in the fleet
+artifact store (DR-012, [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
 `artifact put`, and a reachable broker it exits nonzero before drawing and
@@ -128,7 +139,7 @@ Filed after the `klt` pin bump (#46), by the router the bump made usable:
 
 | Gap | Filed | How this flow copes |
 | --- | --- | --- |
-| ~~`gen-compose`'s route-vs-route collision check misses two same-block self-nets: both compose `routed: true` with no warning, and extraction reads them back as one node~~ **Fixed upstream** (klayout-tools PR #1216, merged as `dd41d23f`) | [klayout-tools#1197](https://github.com/2AMLogic/klayout-tools/issues/1197) (closed) | Issue #17's DRC-motivated pin bump (`klayout-tools==0.4.0`) turned out to be a strict descendant of this fix too — a re-run of this design's routing spot-check confirmed 0 shorted nodes, down from 3, and so did every record through `20261208-220153-48581b3f` (`klayout-tools==0.8.0`). The records at the git-commit pins `1064e2c5` to `615fc69a` read 1 shorted node (`GND|VDD`) again — see the #7024 row below; that was a new regression, not this issue's gap — and the newest record, `20261210-042048-42896358`, is back to 0. Still ships the unrouted stream regardless (most legs remain undrawn — see the routing-channel gap below), and the routed build stays as a spot-check under `route-spot-check/` |
+| ~~`gen-compose`'s route-vs-route collision check misses two same-block self-nets: both compose `routed: true` with no warning, and extraction reads them back as one node~~ **Fixed upstream** (klayout-tools PR #1216, merged as `dd41d23f`) | [klayout-tools#1197](https://github.com/2AMLogic/klayout-tools/issues/1197) (closed) | Issue #17's DRC-motivated pin bump (`klayout-tools==0.4.0`) turned out to be a strict descendant of this fix too — a re-run of this design's routing spot-check confirmed 0 shorted nodes, down from 3, and so did every record through `20261208-220153-48581b3f` (`klayout-tools==0.8.0`). The records at the git-commit pins `1064e2c5` to `615fc69a` read 1 shorted node (`GND|VDD`) again — see the #7024 row below; that was a new regression, not this issue's gap — and 0 shorted nodes were restored in `20261210-042048-42896358` and confirmed in `20261211-165931-da9142e5`. Still ships the unrouted stream regardless (most legs remain undrawn — see the routing-channel gap below), and the routed build stays as a spot-check under `route-spot-check/` |
 | ~~`mos_array` emits one opaque hierarchical cell with no internal routing channel reserved between rows/columns, and `gen-compose` treats every placed block as a solid obstacle with no notion of navigable space inside it — so a pin on any unit device not on the array's outermost reachable row/column is structurally unroutable, for any net, regardless of placement spacing~~ **Fixed upstream** (`mos_array` `interior_channel_um` + `navigable_regions`, and `gen-compose` subtracting those regions from the block's obstacle bbox) | [klayout-tools#1531](https://github.com/2AMLogic/klayout-tools/issues/1531) (closed) | The routed spot-check build now requests `interior_channel_um = 1.0` on every multi-unit matched array (routed build only — the shipped stream's geometry is unchanged); issue #548 measured the full lever ladder, see the routing-lever measurement section below and the newest record's own table. The row-channel split below stays (it is free, already shipped, and buys *placement* space the channel does not) |
 | ~~No per-net track/layer allocation between nets: one routing plane per request, so crossing nets on that plane are an unresolvable short~~ **Fixed upstream** (per-net track allocation inside a plane, and per-net `connectivity[].layer_role` / `legs[].layer_role` planes) | [klayout-tools#1467](https://github.com/2AMLogic/klayout-tools/issues/1467) (closed), [klayout-tools#1655](https://github.com/2AMLogic/klayout-tools/issues/1655) (closed) | The routed spot-check build puts the supplies on their own plane (ordered ahead of every signal net) and the highest-fanout signal nets on the next one up, both derived from the plan (issue #548) |
 | A leg retried on `routing.cross_block_layer_role` can silently short two declared nets — both compose `routed: true` with no warning, extraction reads one node; same family, drawn same-layer spacing violations on the fallback/per-net planes | [klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024) (closed upstream 2026-11-22 by klayout-tools PR #7138, "Reject shared-edge shorts at fallback via landings" — in the pin since issue #18's git-commit bump to `1064e2c5` (`gh api .../compare/ca09759e...1064e2c5` → `status: ahead`, `behind_by: 0`); the family's descendant [klayout-tools#7325](https://github.com/2AMLogic/klayout-tools/issues/7325) is closed too (2026-11-23). **Yet the records at the git-commit pins, through `20261209-234417-5fbc3592`, short `GND\|VDD` again** — a regression from `0.8.0`, filed as [klayout-tools#9605](https://github.com/2AMLogic/klayout-tools/issues/9605), closed 2026-12-09 by PR #9607, which adds a `warnings[]` backstop only. **Re-measured at `773f1934` (issue #18): the short is still drawn and no warning fires; localised to the top-level `VDD` leg crossing the VCO block's own `GND` met2, filed as [klayout-tools#9620](https://github.com/2AMLogic/klayout-tools/issues/9620) (closed 2026-12-09 by PR #9622, a warning backstop; **re-measured at `804ada3e`: that warning did not fire either**). This shape's upstream tracker was [klayout-tools#9621](https://github.com/2AMLogic/klayout-tools/issues/9621) (the `804ada3e` measurement is posted there), closed 2026-12-09 by [klayout-tools#9624](https://github.com/2AMLogic/klayout-tools/pull/9624) — a second warning backstop, which fires at the pin `615fc69a` while the router still draws the short** — see the subsections below) | Worked around on this side since record `20261210-042048-42896358`: the `top-supply-plane` lever lifts the top level's supply off the blocks' own supply plane, where the short was drawn ("The top level above the blocks" below); the second-plane lever stays on (it measurably helps). History: the final `0.8.0` configuration measured 0 shorted nodes (the supply plane removed the specific collision); the git-commit pins `1064e2c5` to `615fc69a` measured **1** (`GND\|VDD`, first record `20261209-115018-bd3b2985`) because the top level pinned its supplies to that same plane. The shipped stream stays the unrouted one, which has no short; any routed stream cited downstream must show 0 shorted nodes |
@@ -846,7 +857,7 @@ is the nearer half of the block.
   773f1934"). Re-running the trial would mint a manifest under
   `manifests/artifacts/`.
 - **Partly superseded (2026-12-10):** with the `top-supply-plane` lever
-  the newest record, `20261210-042048-42896358`, draws 3 of 11 inter-block
+  the December 10 control, `20261210-042048-42896358`, draws 3 of 11 inter-block
   legs — `VDD` in full — without any direction request. The refusals on
   `GND`'s other legs and on `CP`, `VCTRL` and `VCOCLK` stand. See "The
   top level above the blocks" below.
@@ -895,8 +906,9 @@ LVS matched four nets and 21 devices. Adopting this variant needs a check
 of those nodes against the schematic connectivity of the labelled cell
 instances.
 
-These December 11 measurements were run locally. The most recent
-artifact-store record is the [December 10 control](reports/20261210-042048-42896358/record.md).
+The artifact store carries the [December 10 control](reports/20261210-042048-42896358/record.md)
+and the [December 11 default flow with south-facing buffer ground](reports/20261211-165931-da9142e5/record.md).
+The divider label-port variants above were measured locally.
 On a worker with the artifact broker, these commands reproduce the control
 and then the south-facing variant.
 
@@ -1085,8 +1097,8 @@ each carrying the sha256 of every envelope it was derived from:
 `61e81bcd73311f54de64adb831caa7b6d51f996560ed8d412cf88f0c53832450`,
 `adopted`
 `1b90718fcf0212b940c578303ae941dadd40f68fc6f37b96a235541ab968309d`.
-The adopted request's own full run, with every block re-composed, is the
-newest record above.
+The full run of the adopted supply-plane request, with every block
+re-composed, is the [December 10 control](reports/20261210-042048-42896358/record.md).
 
 ## Directory layout
 
@@ -1098,7 +1110,7 @@ manifest entry named `layout/pll/reports/<record-id>/<path>`.
 layout/pll/
   README.md                  # this file
   reports/
-    LATEST                   # plain-text pointer to the newest record id
+    LATEST                   # record ID used by signoff (issue #459)
     <record-id>/             # <YYYYMMDD-HHMMSS>-<short-git-sha>, one per run
       record.md              # verdicts + the schematic-vs-extracted tables (read first)
       plan.json              # the schematic-derived plan: device set + full port/net map

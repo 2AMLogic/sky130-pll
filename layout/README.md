@@ -5,7 +5,7 @@ Two flows live here, both headless and repeatable, both driven by
 
 | Directory | What it is | Issue |
 | --- | --- | --- |
-| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice` — start at `pll/README.md`, then the current record's `record.md` (`pll/reports/LATEST`). **Newest record** `20261210-042048-42896358`, issue #18's run with the `top-supply-plane` lever at the unchanged klayout-tools#9624 pin (`klt lvs` still `mismatch` with nothing matched; the routed spot-check now draws no short, routes `VDD` in full between the blocks that expose it and reads both supplies as one node each) — deliberately not `LATEST` yet, see `pll/README.md` | #16 |
+| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice`. **Newest record** [`20261211-165931-da9142e5`](pll/reports/20261211-165931-da9142e5/record.md) measures issue #18's default routing at `klt` pin `615fc69a`. The routed spot-check has zero DRC violations and no extracted shorts. Whole-PLL LVS reports `mismatch`. See [`pll/README.md`](pll/README.md) for the signoff pointer. | #16 |
 | [`pll/erc-reports/`](pll/erc-reports/) | **`klt erc` supply-spec evidence** against that same layout — the structural power-delivery read T1 item 11 is graded from, driven by [`pll/erc-supply-spec.json`](pll/erc-supply-spec.json) | #147 |
 | `trivial-cell/` | The DRC/LVS flow's own gating proof on a trivial known-good cell, plus its negative controls | #2 |
 
