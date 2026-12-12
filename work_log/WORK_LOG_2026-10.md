@@ -2,6 +2,11 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-11
+
+- **PR #270**: docs(sim/pfd-cp): full-grid campaign still blocked on batch route (Part of #250)
+- **PR #268**: sim: pfd-cp campaign testbench/manifest and nominal resolution record (Part of #250)
+
 ### 2026-10-10
 
 - **PR #266**: sim: wire charge-pump analysis through PVT execution and records
