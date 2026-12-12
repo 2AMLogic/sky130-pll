@@ -406,13 +406,10 @@ def _parse_supersedes(line: str, path: Path) -> tuple[str, ...]:
     return supersedes_ids(value, where=f"{path}: **Supersedes**")
 
 
-# One token of a **Supersedes** list: an id, bare or backticked. The lookahead
-# ends the id at the token's edge, a closing backtick or the next separator,
-# so a token that merely *starts* like an id (`...-073b241abc`) is not one.
-_SUPERSEDES_TOKEN_RE = re.compile(r"`?(?P<id>\d{8}-\d{6}-[0-9a-f]{7})`?(?=$|[\s,])")
-
-
-_RECORD_ID_ANYWHERE_RE = re.compile(r"\d{8}-\d{6}-[0-9a-f]{7}")
+# The harness writes seven hex digits. The original PLL PEX record uses eight.
+_RECORD_ID_PATTERN = r"\d{8}-\d{6}-[0-9a-f]{7,8}"
+_SUPERSEDES_TOKEN_RE = re.compile(rf"`?(?P<id>{_RECORD_ID_PATTERN})`?(?=$|[\s,])")
+_RECORD_ID_ANYWHERE_RE = re.compile(_RECORD_ID_PATTERN)
 
 
 def supersedes_ids(value: str | None, *, where: str = "**Supersedes**") -> tuple[str, ...]:

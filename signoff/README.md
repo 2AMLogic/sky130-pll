@@ -371,11 +371,11 @@ report as pinned:
 - **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
 - Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
   loaded-pin record, a PASS against DRAFT bounds. The 45-corner PEX record adds
-  schematic-to-extracted comparisons for CLK period (row 2), whole-PLL average
-  supply current (row 12) and transitions into 50 fF (row 15). Both sets of
-  measurements met the testbench limits at all 45 corners. Rows 2 and 5 also
+  schematic-to-extracted startup comparisons for CLK period (row 2), whole-PLL
+  average supply current (row 12) and transitions into 50 fF (row 15). Both
+  netlists met the startup testbench limits at all 45 corners. Rows 2 and 5 also
   list the buffered VCO tuning sweep `sim/vco-buffered` alongside the unbuffered
-  `sim/vco` records. [PEX evidence](../sim/pll-pex/records/20261212-110400-ea81c56b.md)
+  `sim/vco` records. [PEX startup evidence](../sim/pll-pex/records/20261212-115357-aff3100.md)
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
@@ -406,18 +406,26 @@ record format, produced by `sim/run_corners.py`, not by `klt sim`. `klt
 signoff` grades envelopes, so none of that evidence is citable as it stands.
 This bears most directly on item 5.
 
-**2. The artifact does not exist yet.** No LVS-clean result exists for the
-shipped stream (item 4 — the stream is unrouted, so no `klt lvs` run is
+**2. The required evidence is still incomplete.** No LVS-clean result exists
+for the shipped stream (item 4 — the stream is unrouted, so no `klt lvs` run is
 attempted against it; the routed spot-check under the same record's
 `route-spot-check/` reports a large, honest mismatch, and it is a *different*
 build from the one item 3 cites, so citing it here would be citing the wrong
-artifact for the claim as well as a failing one; closure is issue #18). There
-is no `klt pex` run (item 7, issue #21). Item 8's digital-partition row is in
-this case too: the report it would cite has no power or area evidence for the
-divider, and its committed Fmax records alone do not make the row citable
+artifact for the claim as well as a failing one; closure is issue #18).
+Item 8's digital-partition row is in this case too: the report it would cite
+has no power or area evidence for the divider, and its committed Fmax
+records alone do not make the row citable
 (see "Item 8" above). Item 5 additionally needs a ratified
 spec: `spec/target-spec.md` ratifies only rows 0, 1, 9, 19 and 20, so a corner
 verdict against any other row is provisional by construction.
+
+For item 7, the [45-corner PEX startup record](../sim/pll-pex/records/20261212-115357-aff3100.md)
+compares early CLK period, transition times and supply current for the
+schematic and the netlist extracted from the routed whole-PLL layout.
+The signoff manifest leaves item 7 uncited, so both partitions render
+`unmet / no_evidence`. Issue #21 tracks the remaining closed-loop
+comparisons on both netlists for lock time (row 8), in-lock RMS period
+jitter (row 9) and duty cycle (row 14).
 
 **3. The tool cannot check what the item claims, and we decline to game it.**
 Items **1** (design sources), **2** (layout), **9** (testbenches shipped) and
