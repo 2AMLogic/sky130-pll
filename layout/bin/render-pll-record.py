@@ -65,6 +65,7 @@ from pll_layout import (  # noqa: E402
     ROUTING_LAYER_ROLE,
     SHEET_RHO_OHM_SQ,
     read_cards,
+    top_supply_layer_roles,
 )
 from render_common import (  # noqa: E402
     git_provenance,
@@ -1058,16 +1059,22 @@ def _top_level_routing(out_dir: Path) -> dict[str, Any]:
     response = _load(out_dir / "route-spot-check" / "compose.top.response.json")
     status: Counter = Counter()
     reasons: Counter = Counter()
+    net_legs: dict[str, tuple[int, int]] = {}
     legs = drawn = 0
     for net in response.get("nets", []) or []:
         status[net.get("status") or "unrouted"] += 1
-        for leg in net.get("legs") or []:
-            legs += 1
+        net_drawn = 0
+        route_legs = net.get("legs") or []
+        for leg in route_legs:
             if leg.get("routed"):
-                drawn += 1
+                net_drawn += 1
             else:
                 reasons[reason_bucket(leg.get("reason"))] += 1
+        legs += len(route_legs)
+        drawn += net_drawn
+        net_legs[net["net"]] = (net_drawn, len(route_legs))
     return {"status": status, "legs": legs, "drawn_legs": drawn, "reasons": reasons,
+            "net_legs": net_legs,
             "nets": [net["net"] for net in response.get("nets", []) or []],
             "routed": [net["net"] for net in response.get("nets", []) or [] if net.get("routed")],
             "unrouted": response.get("unrouted_nets") or [],
@@ -1081,9 +1088,8 @@ def _supply_fragmentation_sentence(
 ) -> str:
     """The record's one-line reading of `klt lvs`'s `net.supply_fragmented`.
 
-    "One node" is claimed only for a run whose request put the supplies where
-    that can hold (the `top-supply-plane` lever on) and whose compare found
-    no fragmented supply; an absent category alone does not establish it.
+    A clean compare verifies the supplies. For the earlier top-supply-plane
+    trials, also report whether LVS found any fragmented supply nodes.
     """
     fragmented = (lvs.get("category_counts") or {}).get("net.supply_fragmented", 0)
     all_exposed = blocks is not None and not any(
@@ -1100,22 +1106,25 @@ def _supply_fragmentation_sentence(
                 else "Each supply reads back as one node across every block "
                 "that exposes it (the divider exposes none of its terminals)."
             )
-            if levers_block.get("top_supply_layer_role")
+            if _lvs_is_clean_match(lvs) or levers_block.get("top_supply_layer_role")
             else ""
         )
     )
 
 
 def _top_supply_planes(levers_block: dict[str, Any]) -> str:
-    """The `top-supply-plane` lever's own statement; "" when the lever is off."""
+    """Describe the top-level routing planes selected by the levers."""
     if levers_block.get("block_hv_routing"):
+        roles = levers_block.get("top_supply_layer_roles") or {}
+        supplies = ", ".join(f"`{net}` on `{role}`" for net, role in roles.items())
         return (
             "With the `block-hv-routing` lever on, every block routes internally on "
             "`metal2`/`metal3`/`metal4` (with `loop_filter` adding `metal5` MiM top-plate "
-            "drops), while the top level routes `VDD`, `CP`, and `VCTRL` on `metal6` "
-            "(1.6 um) and `GND`, `FBCLK`, and `VCOCLK` on `metal5` (`loop_filter`'s "
-            "`GND` steps onto `metal3` outside the MiM capacitor bottom plate so no "
-            "`via3` lands outside `capm`)."
+            "drops). The top-level signal backbones use `metal6` (1.6 um) for "
+            "`CP` and `VCTRL`, and `metal5` for `FBCLK` and `VCOCLK`."
+            + (f" The top-level supply backbones use {supplies}." if supplies else "")
+            + " The `loop_filter` branch of `GND` steps onto `metal3` outside the "
+            "MiM capacitor bottom plate so no `via3` lands outside `capm`."
         )
     role = levers_block.get("top_supply_layer_role")
     if not role:
@@ -1272,6 +1281,7 @@ def _render_routing_levers(
     a: Any,
     rows: list[dict[str, Any]],
     spot: dict[str, Any],
+    out_dir: Path,
 ) -> None:
     """The issue-#548 lever-ladder measurement table.
 
@@ -1280,19 +1290,27 @@ def _render_routing_levers(
     steps' rows); the final row is this record's own run and was
     field-checked by `_check_levers_final_row` above.
     """
-    levers_block = (spot["build"].get("routing_levers") or {})
+    levers_block = spot["build"].get("routing_levers") or {}
+    final = rows[-1]
+    supply_status = final.get("supply_status") or {}
+    supplies = sorted({net for statuses in supply_status.values() for net in statuses})
+    supply_nets = levers_block.get("supply_nets") or supplies or ["VDD", "GND"]
+    top_supply_roles = levers_block.get("top_supply_layer_roles")
+    if top_supply_roles is None:
+        # Historical build summaries did not record the effective per-net layer.
+        request_path = out_dir / "route-spot-check" / "compose.top.request.json"
+        request = _load(request_path) if request_path.is_file() else {}
+        top_supply_roles = top_supply_layer_roles(
+            request.get("connectivity") or [],
+            supply_nets,
+            (request.get("routing") or {}).get("layer_role", ROUTING_LAYER_ROLE),
+        )
     a("## Routing-lever measurement (issue #548)")
     a("")
     a(
-        "The spot-check above was re-measured once per shipped routing lever "
-        "the generator had never requested, applied cumulatively in the "
-        "issue's order, one full flow run per step. Every row below is "
-        "derived from that run's own `klt` envelopes by "
-        "`layout/bin/route_lever_tally.py` (the row also carries each "
-        "envelope's sha256 -- fetch any of them from the artifact store with "
-        "`klt artifact get <sha256>`); the first row is the committed "
-        "baseline record, quoted from its own `record.md`. The levers this "
-        "record's own run requests:"
+        "The table compares routing lever settings across runs. "
+        "`layout/bin/route_lever_tally.py` derives each new row from that run's "
+        "`klt` envelopes and records their SHA-256 digests."
     )
     a("")
     if levers_block:
@@ -1315,16 +1333,10 @@ def _render_routing_levers(
                 "ports from the schematic's own wiring (klayout-tools#1189 "
                 "nesting) -- issue #18"
             )
-        if levers_block.get("top_supply_layer_role"):
-            a(
-                "- top-level `connectivity[].layer_role = "
-                f"{levers_block['top_supply_layer_role']!r}` for "
-                f"{levers_block.get('top_supply_lifted_nets') or []} and "
-                f"{ROUTING_LAYER_ROLE!r} for "
-                f"{levers_block.get('top_supply_base_nets') or []} -- the "
-                "`top-supply-plane` lever (issue #18)"
-            )
-        a("")
+    if top_supply_roles:
+        planes = ", ".join(f"`{net}` on `{role}`" for net, role in top_supply_roles.items())
+        a(f"- Top-level supply backbone layers from the compose request are {planes}.")
+    a("")
     a("| Step (run) | Levers requested | Legs drawn | Nets full / partial / none | Declined legs by reason | Unexplained multi-label nodes | Routed DRC | LVS |")
     a("| --- | --- | --- | --- | --- | --- | --- | --- |")
     for row in rows:
@@ -1347,13 +1359,9 @@ def _render_routing_levers(
     by_levers = {tuple(row.get("levers") or []): row for row in rows}
     totals = ", ".join(str(row["legs_total"]) for row in rows)
     a(
-        "**The legs-total column is not a fixed basis.** The bundle router "
-        "decomposes a multi-pin net into two-pin legs from the trunk it "
-        "picks, and the trunk changes with the lever set (the supplies "
-        f"going first, onto their own plane, re-picks trunks for everything "
-        f"after them) -- {totals} legs across these runs. Compare *nets "
-        "routed in full* and the decline reasons, not leg percentages "
-        "across rows."
+        f"The leg totals for these runs are {totals}. The route requests and the "
+        "router's choice of trunk can change how a net is split into legs. "
+        "Compare the counts of fully routed nets and the recorded decline reasons."
     )
     a("")
     step_a = by_levers.get(("cross-block-plane",))
@@ -1368,43 +1376,28 @@ def _render_routing_levers(
             "[klayout-tools#7024](https://github.com/2AMLogic/klayout-tools/issues/7024)."
         )
         a("")
-    final = rows[-1]
     prior = rows[-2] if len(rows) > 1 else final
     if final["routed_drc_violations"] > prior["routed_drc_violations"]:
         a(
-            "**The fanout-plane lever buys legs at a DRC cost.** The last "
-            f"step adds {final['legs_drawn'] - prior['legs_drawn']} legs "
-            f"and {final['routed_drc_violations'] - prior['routed_drc_violations']} "
-            "more routed-build DRC violations "
-            f"({prior['routed_drc_violations']} -> {final['routed_drc_violations']}): "
-            "the per-net higher planes' via-drop ladders land on "
-            "intermediate planes where the spacing check does not model "
-            "them -- the same ladder-footprint gap the #1962 discussion "
-            "records as rejections, here surfacing as drawn violations. "
-            "Both are reported upstream (#7024 carries the family)."
+            "Routed-build DRC violations increased from "
+            f"{prior['routed_drc_violations']} to {final['routed_drc_violations']} "
+            "in the final step."
         )
         a("")
-    residual_crossings = (final.get("declined_reasons") or {}).get("route-vs-route", 0)
-    a(
-        "**What the remainder needs.** With every shipped lever enabled, "
-        f"{residual_crossings} legs are still declined as crossing an "
-        "already-drawn route, one net at a time in `connectivity[]` "
-        "order. The layer-suggestion search that closed "
-        "klayout-tools#1962 upstream was measured on this design and "
-        "returns no assignment (see `layout/pll/README.md`); the residual "
-        "is placement-structural, and the top-level composition's own "
-        "verdict is in the top-level connectivity section above."
-    )
-    a("")
-    supplies = sorted(
-        {net for statuses in (final.get("supply_status") or {}).values() for net in statuses}
-    )
-    a("### Supply rails under the supply-plane lever")
+    total_legs = final["legs_total"]
+    declined_legs = total_legs - final["legs_drawn"]
+    if declined_legs:
+        a(f"{declined_legs} of {total_legs} requested routing legs were declined in the final run.")
+        a("")
+    elif total_legs:
+        a(f"All {total_legs} requested routing legs were drawn.")
+        a("")
+    a("### Supply routing")
     a("")
     for supply in supplies:
         per_block = {
             block: statuses[supply]
-            for block, statuses in (final.get("supply_status") or {}).items()
+            for block, statuses in supply_status.items()
             if supply in statuses
         }
         full = [b for b, s in per_block.items() if s == "routed"]
@@ -1417,32 +1410,23 @@ def _render_routing_levers(
             + "."
         )
     a("")
-    if (spot["build"].get("routing_levers") or {}).get("top_connectivity"):
-        a(
-            "No supply routes as a single island *across* blocks in this "
-            "build either: the top-level composition declares the supplies "
-            "between the blocks' promoted ports, and the router declines "
-            "every one of those inter-block legs (see the top-level "
-            "connectivity section above), so each block's rail is still "
-            "drawn inside that block only. The declaration issue #156 "
-            "needed from this record now exists; a design-wide rail also "
-            "needs the inter-block legs to draw."
-        )
-    else:
-        a(
-            "No supply routes as a single island *across* blocks, and none "
-            "can in this build: the top-level composition declares no "
-            "connectivity at all (the `top-connectivity` lever is off, so "
-            "the composed block cells promote no ports), so each block's "
-            "rail is drawn inside that block only."
-        )
+    top_net_legs = _top_level_routing(out_dir)["net_legs"]
+    top_supplies = top_net_legs.keys() & (set(top_supply_roles) | set(supply_nets))
+    for net in sorted(top_supplies):
+        drawn, total = top_net_legs[net]
+        a(f"- Top-level `{net}` drew {drawn} of {total} inter-block legs.")
+    if not top_supplies:
+        a("The top-level compose response declares no inter-block supply nets.")
     a("")
-    a(
-        "Full `klt lvs` closure (issue #18) remains open on the residual "
-        "declined legs tabulated above; see the issue-#548 report on "
-        "klayout-tools#1962 for the generic residual with every shipped "
-        "lever enabled."
-    )
+    lvs = spot.get("lvs") or {}
+    if _lvs_is_clean_match(lvs):
+        a("Whole-PLL `klt lvs` matched with zero errors.")
+    elif final["lvs_status"]:
+        errors = lvs.get("error_count")
+        detail = f" with {errors} errors" if errors is not None else ""
+        a(f"Whole-PLL `klt lvs` reported `{final['lvs_status']}`{detail}.")
+    else:
+        a("This run has no recorded whole-PLL LVS result.")
     a("")
 
 
@@ -1568,7 +1552,7 @@ def main() -> int:
     if spot:
         _render_routing_spotcheck(a, spot, build, drc, extract_top, plan, out_dir)
         if levers_rows:
-            _render_routing_levers(a, levers_rows, spot)
+            _render_routing_levers(a, levers_rows, spot, out_dir)
     _render_device_set(a, device_rows, out_dir, plan)
     _render_flow(a)
     render_provenance(

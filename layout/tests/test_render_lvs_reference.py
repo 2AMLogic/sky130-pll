@@ -20,7 +20,7 @@ for path in (REPO_ROOT, LAYOUT_BIN):
         continue
     sys.path.insert(0, str(path))
 
-from route_lever_tally import ROUTE_REASON_BUCKETS, route_stats  # noqa: E402
+from route_lever_tally import ROUTE_REASON_BUCKETS, route_stats, tally_row  # noqa: E402
 
 from scripts.test_support import load_module  # noqa: E402
 
@@ -268,6 +268,72 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
             self.assertEqual(line, line.rstrip(), f"trailing whitespace in {line!r}")
 
 
+class RoutingLeverReportTests(unittest.TestCase):
+    def test_report_uses_measured_supply_routes_and_lvs(self):
+        for full, has_layer_summary in ((True, True), (True, False), (False, False)):
+            with (
+                self.subTest(full=full, has_layer_summary=has_layer_summary),
+                tempfile.TemporaryDirectory() as temp_dir,
+            ):
+                run_dir = Path(temp_dir)
+                spot_dir = run_dir / "route-spot-check"
+                spot_dir.mkdir()
+                roles = (
+                    {"VDD": "metal6", "GND": "metal5"}
+                    if full else {"VDD": "metal5", "GND": "metal2"}
+                )
+                build = {"routing_levers": TopSupplyPlaneProseTests.LEVERS.copy()}
+                if has_layer_summary:
+                    build["routing_levers"]["top_supply_layer_roles"] = roles
+                lvs = (
+                    {"status": "match", "mismatch_count": 6, "error_count": 0}
+                    if full else {"status": "mismatch", "mismatch_count": 1850}
+                )
+                drawn_ground = 4 if full else 1
+                nets = [
+                    {"net": "VDD", "status": "routed", "legs": [{"routed": True}] * 3},
+                    {
+                        "net": "GND",
+                        "status": "routed" if full else "partial",
+                        "legs": [
+                            {"routed": index < drawn_ground, "reason": "crosses already-routed net"}
+                            for index in range(4)
+                        ],
+                    },
+                ]
+                evidence = {
+                    "build.json": build,
+                    "compose.top.request.json": {
+                        "connectivity": [
+                            {"net": net, "layer_role": role} for net, role in roles.items()
+                        ],
+                    },
+                    "compose.top.response.json": {"nets": nets},
+                    "drc.json": {"violation_count": 0},
+                    "lvs.json": lvs,
+                }
+                for name, value in evidence.items():
+                    (spot_dir / name).write_text(json.dumps(value))
+                row = tally_row(run_dir, "current", "final", ["top-supply-plane"])
+                lines: list[str] = []
+                render._render_routing_levers(
+                    lines.append, [row], {"build": build, "lvs": lvs}, run_dir
+                )
+                report = "\n".join(lines)
+                for net, role in roles.items():
+                    self.assertIn(f"`{net}` on `{role}`", report)
+                self.assertIn("Top-level `VDD` drew 3 of 3 inter-block legs.", report)
+                self.assertIn(f"Top-level `GND` drew {drawn_ground} of 4 inter-block legs.", report)
+                self.assertNotIn("declines every one", report)
+                if full:
+                    self.assertIn("All 7 requested routing legs were drawn.", report)
+                    self.assertIn("Whole-PLL `klt lvs` matched with zero errors.", report)
+                    self.assertNotIn("still declined", report)
+                else:
+                    self.assertIn("3 of 7 requested routing legs were declined", report)
+                    self.assertIn("Whole-PLL `klt lvs` reported `mismatch`.", report)
+
+
 class ChipPinProseTests(unittest.TestCase):
     def test_full_inter_block_routing_reports_each_chip_pin_state(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -334,7 +400,7 @@ class ChipPinProseTests(unittest.TestCase):
                     },
                     "routing_levers": {
                         "top_connectivity": True,
-                        "top_supply_layer_role": "metal5",
+                        "top_supply_layer_roles": {"VDD": "metal6", "GND": "metal5"},
                         "block_hv_routing": True,
                     },
                     "blocks": [
@@ -389,6 +455,8 @@ class ChipPinProseTests(unittest.TestCase):
             self.assertIn("members of a MOS array can pass this check", text)
             self.assertIn("`route-spot-check/pll_top.gds`", text)
             self.assertIn("`block-hv-routing` lever on", text)
+            self.assertIn("`VDD` on `metal6`, `GND` on `metal5`", text)
+            self.assertIn("Each supply reads back as one node across every block", text)
             self.assertNotIn("The router declined the rest", text)
             self.assertNotIn("does not localize the remaining LVS mismatches", text)
             self.assertNotIn("reports a large, honestly-recorded mismatch", text)

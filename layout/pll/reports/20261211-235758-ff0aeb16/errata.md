@@ -10,3 +10,11 @@ NFET `$75`'s gate from `A0|DDEC1|X` to `A1|L1|X` still passes because both
 inputs allow an NFET gate in that instance. A MOS array likewise shares
 allowances across its members. The separate whole-PLL LVS comparison on the
 recorded GDS matched 310/310 nets and 579/579 devices with zero errors.
+
+## Top-level supply routing
+
+The stored `route-spot-check/build.json` lists VDD on `metal5` and GND on the
+base plane. Those values came from the initial layer selection. The final
+`route-spot-check/compose.top.request.json` assigns the VDD backbone to
+`metal6` and the GND backbone to `metal5`. Its compose response reports all
+three VDD legs and all four GND legs routed.

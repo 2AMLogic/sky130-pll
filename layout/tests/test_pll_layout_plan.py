@@ -514,6 +514,56 @@ class RouteLeverTests(unittest.TestCase):
 
 
 class TopSupplyPlaneTests(unittest.TestCase):
+    def test_build_summary_uses_final_top_supply_layer_roles(self):
+        plan = {"blocks": [], "top_wiring": [], "top_cell_name": "pll_top"}
+        supplies = ["VDD", "GND"]
+        levers = pll_layout.parse_route_levers("all")
+        hv_roles = {"VDD": "metal6", "GND": "metal5"}
+        hv_connectivity = [
+            {"net": net, "layer_role": role} for net, role in hv_roles.items()
+        ] + [{"net": "CLK"}]
+        for block_hv, expected in (
+            (True, hv_roles),
+            (False, {"VDD": "metal5", "GND": "metal2"}),
+        ):
+            with self.subTest(block_hv=block_hv), tempfile.TemporaryDirectory() as temp_dir:
+                out_dir = Path(temp_dir)
+                active_levers = levers if block_hv else levers - {"block-hv-routing"}
+                builder = pll_layout.Builder("klt", "sky130A", out_dir, True, active_levers)
+                connectivity = [{"net": net} for net in (*supplies, "CLK")]
+                response = {"cell_name": "pll_top", "gds_path": "pll_top.gds", "bbox_um": {}}
+
+                with (
+                    patch.object(builder, "_run", return_value=json.dumps(response)),
+                    patch.object(pll_layout, "top_connectivity", return_value=connectivity),
+                    patch.object(pll_layout, "lifted_supply_nets", return_value=["VDD"]),
+                    patch.object(
+                        pll_layout, "plan_top_interblock_routes",
+                        side_effect=lambda entries, *_: entries,
+                    ),
+                    patch.object(
+                        pll_layout.hv_routing, "inspect_drawn_bboxes_via_klt", return_value={}
+                    ),
+                    patch.object(
+                        pll_layout.hv_routing, "plan_top_full_hv_routes",
+                        return_value=hv_connectivity,
+                    ),
+                ):
+                    summary = pll_layout.build(plan, builder, supplies)["routing_levers"]
+                request = json.loads((out_dir / "compose.top.request.json").read_text())
+                self.assertEqual(expected, {
+                    entry["net"]: entry["layer_role"]
+                    for entry in request["connectivity"] if entry["net"] in supplies
+                })
+                self.assertEqual(summary["top_supply_layer_roles"], expected)
+                if block_hv:
+                    self.assertIsNone(summary["top_supply_layer_role"])
+                    self.assertNotIn("top_supply_lifted_nets", summary)
+                    self.assertNotIn("top_supply_base_nets", summary)
+                else:
+                    self.assertEqual(summary["top_supply_lifted_nets"], ["VDD"])
+                    self.assertEqual(summary["top_supply_base_nets"], ["GND"])
+
     """Issue #18's `top-supply-plane` lever: which supplies the top level
     lifts above the blocks is derived from the layers their promoted pins are
     drawn on, and the lift plane is above every plane a block routes on."""

@@ -1009,6 +1009,17 @@ def with_top_supply_plane(
     ]
 
 
+def top_supply_layer_roles(
+    connectivity: list[dict[str, Any]], supplies: list[str], default_role: str
+) -> dict[str, str]:
+    """Read each declared supply's backbone layer from the final top request."""
+    return {
+        entry["net"]: entry.get("layer_role", default_role)
+        for entry in connectivity
+        if entry["net"] in supplies
+    }
+
+
 # --- 2. Floorplanning (pure, PDK-free) --------------------------------------
 
 
@@ -1981,6 +1992,9 @@ def build(
     div_terminals = nesting and "divider-terminals" in builder.route_levers
     interblock = nesting and "top-interblock-routing" in builder.route_levers
     block_hv = builder.block_hv_routing
+    top_supply_plane = nesting and {"supply-plane", "top-supply-plane"}.issubset(
+        builder.route_levers
+    )
     connectivity_by_block = {
         block["name"]: block_connectivity(block, tap_ports=taps)
         for block in plan["blocks"]
@@ -2014,7 +2028,7 @@ def build(
             "tap_ports": list(TAP_PORTS) if taps else [],
             "top_connectivity": nesting,
             "top_supply_layer_role": (
-                TOP_SUPPLY_LAYER_ROLE if "top-supply-plane" in builder.route_levers else None
+                TOP_SUPPLY_LAYER_ROLE if top_supply_plane and not block_hv else None
             ),
             "divider_terminals": div_terminals,
             "top_interblock_routing": interblock,
@@ -2290,26 +2304,20 @@ def build(
     origins, size = shelf_pack(sizes, sum(s[1] for s in sizes) + 1.0, BLOCK_SPACING_UM)
     connectivity = []
     pins = []
-    lifted: list[str] = []
     if nesting:
         top_blocks = [
             {"id": report["cell_name"], "generator_report": report}
             for report in block_reports
         ]
         connectivity = top_connectivity(plan["top_wiring"], promoted, cell_names)
-        if "supply-plane" in builder.route_levers:
-            if "top-supply-plane" in builder.route_levers:
-                lift_layers = ROUTABLE_PIN_LAYERS if div_terminals else BASE_PIN_LAYER
-                lifted = lifted_supply_nets(promoted, group_reports, supplies, lift_layers)
-                connectivity = with_top_supply_plane(
-                    connectivity,
-                    supplies,
-                    lifted,
-                    TOP_SUPPLY_LAYER_ROLE,
-                    ROUTING_LAYER_ROLE,
-                )
-            else:
-                connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
+        if top_supply_plane:
+            lift_layers = ROUTABLE_PIN_LAYERS if div_terminals else BASE_PIN_LAYER
+            lifted = lifted_supply_nets(promoted, group_reports, supplies, lift_layers)
+            connectivity = with_top_supply_plane(
+                connectivity, supplies, lifted, TOP_SUPPLY_LAYER_ROLE, ROUTING_LAYER_ROLE
+            )
+        elif "supply-plane" in builder.route_levers:
+            connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
         if block_hv:
             drawn_bboxes = hv_routing.inspect_drawn_bboxes_via_klt(
                 builder.klt, builder.out_dir, block_reports, origins
@@ -2364,14 +2372,16 @@ def build(
         )
         if aliases:
             summary["expected_label_aliases"] = aliases
-    if "routing_levers" in summary and "top-supply-plane" in builder.route_levers:
-        top_supplies = [entry["net"] for entry in connectivity if entry["net"] in supplies]
-        summary["routing_levers"]["top_supply_lifted_nets"] = [
-            net for net in top_supplies if net in lifted
-        ]
-        summary["routing_levers"]["top_supply_base_nets"] = [
-            net for net in top_supplies if net not in lifted
-        ]
+        levers = summary["routing_levers"]
+        supply_roles = top_supply_layer_roles(connectivity, supplies, ROUTING_LAYER_ROLE)
+        levers["top_supply_layer_roles"] = supply_roles
+        if levers["top_supply_layer_role"]:
+            levers["top_supply_lifted_nets"] = [
+                net for net, role in supply_roles.items() if role == TOP_SUPPLY_LAYER_ROLE
+            ]
+            levers["top_supply_base_nets"] = [
+                net for net, role in supply_roles.items() if role == ROUTING_LAYER_ROLE
+            ]
     summary["top"] = {
         "cell_name": top["cell_name"],
         "gds_path": top["gds_path"],
