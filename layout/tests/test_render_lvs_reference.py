@@ -203,11 +203,13 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
         "top_supply_base_nets": ["GND"],
     }
 
-    def _render(self, levers: dict) -> str:
+    def _render(self, levers: dict, request: dict | None = None) -> str:
         run_dir = tempfile.TemporaryDirectory()
         self.addCleanup(run_dir.cleanup)
         spot_dir = Path(run_dir.name) / "route-spot-check"
         spot_dir.mkdir()
+        if request is not None:
+            (spot_dir / "compose.top.request.json").write_text(json.dumps(request))
         (spot_dir / "compose.top.response.json").write_text(
             json.dumps({"nets": [{"net": "VDD", "status": "routed", "legs": [
                 {"routed": True, "reason": None}]}]})
@@ -233,6 +235,20 @@ class TopSupplyPlaneProseTests(unittest.TestCase):
 
     def test_off_it_says_nothing(self):
         self.assertNotIn("top-supply-plane", self._render({"top_connectivity": True}))
+
+    def test_block_hv_supply_layers_fall_back_to_the_top_compose_request(self):
+        levers = {"top_connectivity": True, "block_hv_routing": True}
+        request = {
+            "routing": {"layer_role": "metal5"},
+            "connectivity": [
+                {"net": "VDD", "layer_role": "metal6"},
+                {"net": "GND"},
+                {"net": "CLK", "layer_role": "metal4"},
+            ],
+        }
+        text = self._render(levers, request)
+        self.assertIn("supply backbones use `VDD` on `metal6`, `GND` on `metal5`.", text)
+        self.assertNotIn("supply backbones use", self._render(levers))
 
     def test_one_supply_node_is_claimed_only_when_the_lever_is_on_and_none_fragmented(self):
         on = {"top_supply_layer_role": "metal5"}
@@ -376,7 +392,7 @@ class ChipPinProseTests(unittest.TestCase):
                     else:
                         self.assertNotIn("`CLK`", text)
 
-    def test_clean_whole_pll_lvs_match_renders_match_prose_and_warnings(self):
+    def _clean_match_report(self, **lvs_evidence) -> str:
         with tempfile.TemporaryDirectory() as temp_dir:
             run_dir = Path(temp_dir)
             spot_dir = run_dir / "route-spot-check"
@@ -433,6 +449,7 @@ class ChipPinProseTests(unittest.TestCase):
                     "category_error_counts": {},
                     "body_verification": {"status": "verified", "inspected_count": 573},
                     "power_connectivity": {"status": "unchecked"},
+                    **lvs_evidence,
                 },
                 "merged_nodes": [],
                 "declared_alias_nodes": ["CLK|CLKOUT", "GND|VGND", "VDD|VPB|VPWR"],
@@ -446,20 +463,50 @@ class ChipPinProseTests(unittest.TestCase):
             render._render_routing_spotcheck(
                 lines.append, spot, build, drc, {"net_count": 638}, {"blocks": []}, run_dir
             )
-            text = "\n".join(lines)
-            self.assertIn("**Status: `match`**, 0 errors", text)
-            self.assertIn("310/310 reference nets matched", text)
-            self.assertIn("579/579 reference devices matched", text)
-            self.assertIn("group ownership check passed for 3 nodes", text)
-            self.assertIn("between inputs of the same standard cell", text)
-            self.assertIn("members of a MOS array can pass this check", text)
-            self.assertIn("`route-spot-check/pll_top.gds`", text)
-            self.assertIn("`block-hv-routing` lever on", text)
-            self.assertIn("`VDD` on `metal6`, `GND` on `metal5`", text)
-            self.assertIn("Each supply reads back as one node across every block", text)
-            self.assertNotIn("The router declined the rest", text)
-            self.assertNotIn("does not localize the remaining LVS mismatches", text)
-            self.assertNotIn("reports a large, honestly-recorded mismatch", text)
+            return "\n".join(lines)
+
+    def test_clean_whole_pll_lvs_match_renders_match_prose_and_warnings(self):
+        text = self._clean_match_report()
+        self.assertIn("**Status: `match`**, 0 errors", text)
+        self.assertIn("310/310 reference nets matched", text)
+        self.assertIn("579/579 reference devices matched", text)
+        self.assertIn("group ownership check passed for 3 nodes", text)
+        self.assertIn("between inputs of the same standard cell", text)
+        self.assertIn("members of a MOS array can pass this check", text)
+        self.assertIn("`route-spot-check/pll_top.gds`", text)
+        self.assertIn("`block-hv-routing` lever on", text)
+        self.assertIn("`VDD` on `metal6`, `GND` on `metal5`", text)
+        self.assertIn("Each supply reads back as one node across every block", text)
+        self.assertNotIn("The router declined the rest", text)
+        self.assertNotIn("does not localize the remaining LVS mismatches", text)
+        self.assertNotIn("reports a large, honestly-recorded mismatch", text)
+        self.assertNotIn("LVS comparison detail", text)
+
+    def test_clean_match_discloses_recorded_pin_counts_and_compare_options(self):
+        for layout, reference, strict, flavour in ((104, 10, False, False), (0, 0, True, False)):
+            with self.subTest(layout=layout, reference=reference, strict=strict, flavour=flavour):
+                text = self._clean_match_report(
+                    pin_set_difference={
+                        "layout_only_pins_count": layout,
+                        "reference_only_pins_count": reference,
+                    },
+                    options={"strict_top_level_pin_count": strict, "compare_mos_flavour": flavour},
+                )
+                self.assertIn(f"| Layout-only pin names | {layout} |", text)
+                self.assertIn(f"| Reference-only pin names | {reference} |", text)
+                self.assertIn(f"| `strict_top_level_pin_count` | {json.dumps(strict)} |", text)
+                self.assertIn(f"| `compare_mos_flavour` | {json.dumps(flavour)} |", text)
+                self.assertIn("| Warning category (0 errors) | Count |", text)
+
+    def test_clean_match_omits_only_the_missing_comparison_details(self):
+        text = self._clean_match_report(
+            pin_set_difference={"reference_only_pins_count": 0},
+            options={"compare_mos_flavour": True},
+        )
+        self.assertIn("| Reference-only pin names | 0 |", text)
+        self.assertIn("| `compare_mos_flavour` | true |", text)
+        self.assertNotIn("Layout-only pin names", text)
+        self.assertNotIn("strict_top_level_pin_count", text)
 
 
 if __name__ == "__main__":

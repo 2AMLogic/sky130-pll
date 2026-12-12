@@ -9,6 +9,11 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-12
+
+- **PR #814**: feat(layout): complete whole-PLL HV routing and record clean LVS match
+- **Issue #18** (closed): Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
+
 ### 2026-12-11
 
 - **PR #812**: feat(layout): promote divider terminals and route inter-block nets
@@ -541,14 +546,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #285**: design: wdb watchdog nominal, split-temp runner and incomplete-grid evidence (#276)
 - **PR #284**: design: watchdog primitive, controls and partial timing handoff (#276)
-
-### 2026-10-12
-
-- **PR #281**: sim: full PVT grids for LOCK phase-window delay chains (measured miss)
-- **Issue #275** (closed): design: measure acquisition and release delay-chain PVT envelopes
-- **PR #280**: design: phase-window delay-chain candidates and PVT evidence (#275)
-- **PR #279**: sim: add fixed-stimulus batch runner for LOCK timing primitives
-- **Issue #274** (closed): sim: add fixed-stimulus batch runner for LOCK timing primitives
-- **PR #277**: sim: define LOCK timing measurement schema and reducer
-- **Issue #273** (closed): sim: define LOCK timing measurement schema and reducer
 
