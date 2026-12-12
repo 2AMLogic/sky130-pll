@@ -2,6 +2,16 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-12
+
+- **PR #281**: sim: full PVT grids for LOCK phase-window delay chains (measured miss)
+- **Issue #275** (closed): design: measure acquisition and release delay-chain PVT envelopes
+- **PR #280**: design: phase-window delay-chain candidates and PVT evidence (#275)
+- **PR #279**: sim: add fixed-stimulus batch runner for LOCK timing primitives
+- **Issue #274** (closed): sim: add fixed-stimulus batch runner for LOCK timing primitives
+- **PR #277**: sim: define LOCK timing measurement schema and reducer
+- **Issue #273** (closed): sim: define LOCK timing measurement schema and reducer
+
 ### 2026-10-11
 
 - **PR #270**: docs(sim/pfd-cp): full-grid campaign still blocked on batch route (Part of #250)
