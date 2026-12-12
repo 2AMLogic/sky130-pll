@@ -9,8 +9,19 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-11
+
+- **PR #812**: feat(layout): promote divider terminals and route inter-block nets
+- **PR #811**: docs(layout): record PLL layout evidence at klt 615fc69a
+- **PR #810**: fix(layout): route the clock buffer ground from the loop filter
+- **PR #809**: docs(layout): consolidate klt pin guidance
+- **Issue #434** (closed): Collapse the layout klt pin narrative: 156 comment lines for 2 pins, with stale copies in layout/README.md and setup-venv.sh
+
 ### 2026-12-10
 
+- **PR #808**: refactor(sim): drop unused mim_cap_ff helper from variant_generator
+- **Issue #554** (closed): Remove the unused mim_cap_ff helper with the incorrect C1 example
+- **Issue #636** (closed): sim(jitter-floor): measure the null-control floor at the 20 ps grid so the current pll-lock-mc record can be restated
 - **PR #806**: feat: route the top level's lifted supply above the blocks; the routed spot-check is short-free (#18)
 - **PR #804**: fix(layout): PLL flow no longer moves the held reports/LATEST
 - **Issue #803** (closed): layout: the PLL flow re-writes reports/LATEST on every run, re-breaking the deliberate hold (#459)
@@ -540,9 +551,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **Issue #274** (closed): sim: add fixed-stimulus batch runner for LOCK timing primitives
 - **PR #277**: sim: define LOCK timing measurement schema and reducer
 - **Issue #273** (closed): sim: define LOCK timing measurement schema and reducer
-
-### 2026-10-11
-
-- **PR #270**: docs(sim/pfd-cp): full-grid campaign still blocked on batch route (Part of #250)
-- **PR #268**: sim: pfd-cp campaign testbench/manifest and nominal resolution record (Part of #250)
 
