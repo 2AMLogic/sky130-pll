@@ -327,6 +327,7 @@ _SIM_FIELD_RE = {
 _SIM_OVERALL_RE = re.compile(
     r"\*\*Overall:\s*(PASS|FAIL)\*\*(?:\s*\(([^)]*)\))?"
 )
+_VERDICT_HEADING_RE = re.compile(r"^##\s*Overall verdict:\s*(PASS|FAIL)\s*$", re.MULTILINE)
 
 
 def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
@@ -344,7 +345,8 @@ def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     claim = field_value("claim")
 
     overall = _SIM_OVERALL_RE.search(text)
-    verdict = overall.group(1) if overall else "UNKNOWN"
+    verdict_match = overall or _VERDICT_HEADING_RE.search(text)
+    verdict = verdict_match.group(1) if verdict_match else "UNKNOWN"
     detail = (overall.group(2) or "").strip() if overall else ""
 
     supersedes = _parse_supersedes(field_value("supersedes"))
@@ -367,7 +369,6 @@ def parse_sim_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
     )
 
 
-_LAYOUT_VERDICT_RE = re.compile(r"^##\s*Overall verdict:\s*(PASS|FAIL)\s*$", re.MULTILINE)
 _LAYOUT_CHECKLIST_ITEM_RE = re.compile(r"^-\s*\[( |x)\]", re.MULTILINE)
 
 
@@ -391,7 +392,7 @@ def parse_layout_record(path: Path, *, repo_root: Path) -> EvidenceRecord:
             claim_lines.append(line.strip())
     claim = " ".join(claim_lines)
 
-    verdict_match = _LAYOUT_VERDICT_RE.search(text)
+    verdict_match = _VERDICT_HEADING_RE.search(text)
     verdict = verdict_match.group(1) if verdict_match else "UNKNOWN"
 
     detail = ""

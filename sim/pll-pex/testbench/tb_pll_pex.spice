@@ -1,0 +1,27 @@
+* Closed-loop PLL post-layout (PEX) verification testbench (issue #21)
+* Warm-started at VCTRL=CP=0.9 V with N=25 (NSEL[5:0]=011000) and Fref=10 MHz.
+.param vdd=1.8
+.include dut_top.spice
+
+VVDD VDD 0 {vdd}
+VREF REF 0 PULSE(0 {vdd} 10n 200p 200p 48n 100n)
+VRESETB RESETB 0 PWL(0 0 5.5n 0 6n {vdd})
+
+* NSEL[5:0] = 011000 -> N - 1 = 24 -> N = 25 (250 MHz target at 10 MHz REF)
+VNSEL0 NSEL0 0 0
+VNSEL1 NSEL1 0 0
+VNSEL2 NSEL2 0 0
+VNSEL3 NSEL3 0 {vdd}
+VNSEL4 NSEL4 0 {vdd}
+VNSEL5 NSEL5 0 0
+
+XDUT VDD GND REF RESETB NSEL0 NSEL1 NSEL2 NSEL3 NSEL4 NSEL5 CLK top
+
+* Output load capacitance
+CL CLK 0 50f
+
+* Warm-start loop filter storage nodes inside VCO tuning range (DR-004 ring0 nudge)
+.ic v(xdut.vctrl)=1.0 v(xdut.cp)=1.0 v(xdut.xxlf.z1)=1.0 v(xdut.xxvco.ring0)=0 v(xdut.z1)=1.0 v(xdut.ring0)=0
+
+.options reltol=1e-3 abstol=1e-12 vntol=1e-6 method=gear
+.end

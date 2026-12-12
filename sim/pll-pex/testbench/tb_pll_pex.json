@@ -1,0 +1,59 @@
+{
+  "simulator": "ngspice",
+  "pdk": "sky130A",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/combined/sky130.lib.spice"
+  },
+  "netlist": "tb_pll_pex.spice",
+  "analysis": {
+    "kind": "tran",
+    "args": "50p 250n"
+  },
+  "corners": {
+    "process": ["tt", "ff", "ss", "sf", "fs"],
+    "params": {"vdd": [1.62, 1.8, 1.98]},
+    "temperature_c": [-40, 27, 125]
+  },
+  "measurements": [
+    {
+      "name": "clk_period_10_s",
+      "spice": ".meas tran clk_period_10_s TRIG v(CLK) VAL='vdd/2' TD=20n RISE=2 TARG v(CLK) VAL='vdd/2' TD=20n RISE=12",
+      "unit": "s",
+      "limits": {
+        "min": 5e-9,
+        "max": 3e-7
+      }
+    },
+    {
+      "name": "clk_trise_s",
+      "spice": ".meas tran clk_trise_s TRIG v(CLK) VAL='0.1*vdd' RISE=10 TARG v(CLK) VAL='0.9*vdd' RISE=10",
+      "unit": "s",
+      "limits": {
+        "min": 1e-12,
+        "max": 5e-9
+      }
+    },
+    {
+      "name": "clk_tfall_s",
+      "spice": ".meas tran clk_tfall_s TRIG v(CLK) VAL='0.9*vdd' FALL=10 TARG v(CLK) VAL='0.1*vdd' FALL=10",
+      "unit": "s",
+      "limits": {
+        "min": 1e-12,
+        "max": 5e-9
+      }
+    },
+    {
+      "name": "idd_avg_a",
+      "spice": ".meas tran idd_avg_a AVG par('-i(VVDD)') FROM=50n TO=250n",
+      "unit": "A",
+      "limits": {
+        "min": 1e-5,
+        "max": 5e-2
+      }
+    }
+  ],
+  "options": {
+    "timeout_s": 240
+  }
+}

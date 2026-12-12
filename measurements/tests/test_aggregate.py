@@ -286,6 +286,13 @@ class ParseSimRecordTests(_RepoTreeTestCase):
         self.assertEqual(rec.verdict, "FAIL")
         self.assertEqual(rec.detail, "26/27 points passed")
 
+    def test_pex_overall_verdict_heading(self):
+        for verdict in ("PASS", "FAIL"):
+            with self.subTest(verdict=verdict):
+                rec = self.parse_sim(f"## Overall verdict: {verdict}\n", slug="pll-pex")
+                self.assertEqual(rec.verdict, verdict)
+                self.assertEqual(rec.detail, "")
+
     def test_spec_row_citation_is_parsed_when_present(self):
         rec = self.parse_sim(SIM_RECORD_WITH_SPEC_ROW_FIXTURE)
         self.assertEqual(rec.spec_rows, [1, 2])
@@ -404,6 +411,10 @@ class ParseSimRecordTests(_RepoTreeTestCase):
             "bare": (a, (a,)),
             "backticked": (f"`{a}`", (a,)),
             "backticked with prose": (_SIM_SUPERSEDES_PROSE.split(": ", 1)[1], (a,)),
+            "eight-digit PEX id with prose": (
+                "`20261212-110400-ea81c56b` (interpretation correction)",
+                ("20261212-110400-ea81c56b",),
+            ),
             "bare list": (f"{a}, {b}", (a, b)),
             "backticked list": (f"`{a}`, `{b}`", (a, b)),
             "first record, parenthesised": ("(none -- first record for this claim)", ()),
@@ -416,16 +427,13 @@ class ParseSimRecordTests(_RepoTreeTestCase):
                 self.assertEqual(aggregate._parse_supersedes(value), expected)
 
     def test_a_supersedes_value_the_guard_refuses_supersedes_nothing(self):
-        """Issue #766: a value outside the syntax is refused, not searched for
-        an id. The reader this replaces recovered an id from each of the
-        first four -- from the fourth a *different* id, `...-abcdef`, that
-        names no record -- and would have marked that record superseded."""
+        """Malformed values leave every record current (issue #766)."""
         a = "20260101-000000-abcdef0"
         refused = (
             f"{a}, n/a",
             f"{a} (note), 20260101-000001-abcdef0",
             f"see {a}",
-            f"{a}1",
+            f"{a}12",
             "the previous run",
             "",
         )
