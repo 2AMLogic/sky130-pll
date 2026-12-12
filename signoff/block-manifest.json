@@ -20,7 +20,7 @@
     },
     "8.analog": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:6510dab7cea5bb81baa8a58c71b936fe06ab42653be7e80bd1adfd86e05176d0"
+      "content_hash": "sha256:078993ffbdc37e410ce8eb5037b7209c341ea6b1667033deec77a57aec9ce715"
     },
     "9.analog": {
       "file": "signoff/evidence/attest-item9-analog.json",

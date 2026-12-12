@@ -351,12 +351,10 @@ its per-cell table exactly), modulus 5
 (`sim/divider-fmax/records/20261118-194915-d81bccb.md`), modulus 25
 (`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), modulus 63
 (`sim/divider-fmax/records/20261208-001114-45e830a.md`) and modulus 64
-(`sim/divider-fmax/records/20261207-175245-9510d00.md`), but the report still
-records `No evidence` for row 12 (power) and row 18 (area). That alone decides
-it: the checklist requires Fmax, area and power across the corner set, and two
-of the three still have no evidence at all.
-So `8.digital` stays `unmet` / `no_evidence`. Citing the same envelope for
-it would produce a green row that the checklist text contradicts.
+(`sim/divider-fmax/records/20261207-175245-9510d00.md`). The divider still
+needs area and power results across the corner set. Row 12 cites a whole-PLL
+supply-current measurement, and row 18 (area) has `No evidence`.
+Item `8.digital` stays `unmet` / `no_evidence`.
 
 **What `status: "pass"` asserts, and what it does not.** It asserts only that
 the report is the artifact item 8 names. It does **not** assert that any spec
@@ -370,11 +368,14 @@ report as pinned:
   every closed-loop record; the 45-point `sim/clk-output` loaded-pin record,
   `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
-- **No-evidence rows.** Rows 0, 1, 10, 11, 12, 16, 17, 18, 19 and 20. Row 15
-  (output levels and drive) left this list with a `sim/clk-output` loaded-pin
-  record, a PASS against DRAFT bounds — since 2026-12-07 the same 45-point
-  record, at every point of the grid. Rows 2 and 5 list the buffered VCO
-  tuning sweep `sim/vco-buffered` beside the unbuffered `sim/vco` records.
+- **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
+- Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
+  loaded-pin record, a PASS against DRAFT bounds. The 45-corner PEX record adds
+  schematic-to-extracted comparisons for CLK period (row 2), whole-PLL average
+  supply current (row 12) and transitions into 50 fF (row 15). Both sets of
+  measurements met the testbench limits at all 45 corners. Rows 2 and 5 also
+  list the buffered VCO tuning sweep `sim/vco-buffered` alongside the unbuffered
+  `sim/vco` records. [PEX evidence](../sim/pll-pex/records/20261212-110400-ea81c56b.md)
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
