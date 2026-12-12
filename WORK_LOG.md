@@ -11,6 +11,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-12
 
+- **PR #818**: feat(sim): add post-layout PEX testbench and 45-corner PVT evidence for pll_top
+- **PR #821**: docs(signoff): update item 11 rationale for routed whole-PLL ERC
+- **PR #819**: feat(erc): verify whole-PLL supply connectivity on routed layout
+- **PR #817**: fix: report top supply layers and clean LVS comparison details
+- **Issue #820** (closed): Update the T1 signoff README for the routed whole-PLL ERC record
+- **Issue #156** (closed): T1 item 11: verify whole-PLL supply connectivity on the routed layout
+- **Issue #815** (closed): layout record renderer: derive supply layers on every path and disclose the LVS pin-set difference on a clean match
 - **PR #814**: feat(layout): complete whole-PLL HV routing and record clean LVS match
 - **Issue #18** (closed): Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
 

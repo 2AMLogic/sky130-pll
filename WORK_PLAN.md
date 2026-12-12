@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-12T10:29:34Z (snapshot; compare against live labels)_
+_Generated: 2026-12-12T23:00:37Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,7 +18,6 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#156**: T1 item 11's supply read covers only the divider row: the three analog blocks carry no supply labels or rails
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
 - **#379**: T1 item 2 (layout): cite the PLL layout stream for both partitions with an artifact-anchored envelope *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
@@ -42,7 +41,6 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex
 - **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
 
 ## PRs Awaiting Review
@@ -91,9 +89,9 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 7 |
+| Important | 6 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 9 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
