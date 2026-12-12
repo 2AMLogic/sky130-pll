@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-11T23:44:49Z (snapshot; compare against live labels)_
+_Generated: 2026-12-12T10:29:34Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -18,8 +18,9 @@ _None._
 
 `loom:important`; taken before unlabelled work.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
+- **#156**: T1 item 11's supply read covers only the divider row: the three analog blocks carry no supply labels or rails
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
+- **#379**: T1 item 2 (layout): cite the PLL layout stream for both partitions with an artifact-anchored envelope *(held)*
 - **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(held)*
@@ -41,7 +42,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4)
+- **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex
 - **#794**: Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
 
 ## PRs Awaiting Review
@@ -60,8 +61,7 @@ _None._
 
 Issues carrying `loom:curated`.
 
-- **#18**: Get the PLL netlist-vs-layout LVS-clean via klt (T1 item 4) *(curated)*
-- **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex *(curated)* *(held)*
+- **#21**: Run post-layout (PEX) verification for the PLL netlist (T1 item 7) — blocked on klayout-tools klt pex *(curated)*
 - **#98**: Closed-loop cold-start lock convergence still broadly fails across PVT after #95's loop-filter re-size *(curated)* *(held)*
 - **#159**: sim: no VCO supply-pushing or transient rail-ripple campaign exists, so spec row 13 cannot be derived *(curated)* *(held)*
 - **#166**: sim: measure transient VDD/VCTRL ripple-in-lock of the assembled loop (DR-006 row 13 Budget 1, part 2) *(curated)* *(held)*
@@ -91,13 +91,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 6 |
+| Important | 7 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 2 |
-| Held, no other bucket | 11 |
+| Held, no other bucket | 9 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 15 |
+| Curated | 14 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
