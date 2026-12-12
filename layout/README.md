@@ -5,16 +5,11 @@ Two flows live here, both headless and repeatable, both driven by
 
 | Directory | What it is | Issue |
 | --- | --- | --- |
-| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice`. **Newest record** [`20261211-185726-5968b20e`](pll/reports/20261211-185726-5968b20e/record.md) ([erratum](pll/reports/20261211-185726-5968b20e/errata.md)) promotes all 11 divider terminals and routes all 6 inter-block nets (12/12 legs) at `klt` pin `615fc69a` on the existing floorplan. The spot-check reports 0 DRC violations, 0 unexplained multi-label nodes and 11 name-level alias candidates. The output `CLK` chip pin still needs promotion (10/11). Whole-PLL LVS matched 4/310 nets and 21/579 devices and reported 1,856 mismatches. See [`pll/README.md`](pll/README.md) for the signoff pointer. | #16 |
+| [`pll/`](pll/) | **The PLL layout.** A device-level layout of the closed-loop PLL schematic, drawn from `design/top/netlist/top.spice`. **Newest record** [`20261211-235758-ff0aeb16`](pll/reports/20261211-235758-ff0aeb16/record.md) completes block-internal HV routing across all 5 blocks (113/113 block nets), all 6 inter-block nets (12/12 legs, 0 warnings), and all 11/11 chip pins (including output `CLK`) at `klt` pin `615fc69a` on the existing floorplan. Both the shipped unrouted stream and the routed build (`route-spot-check/pll_top.gds`) report 0 DRC violations. Whole-PLL `klt lvs` on the routed build reports **`status: match`**, 0 errors (6 warnings-only entries), 310/310 reference nets matched, 579/579 reference devices matched, `body_verification: verified`, 0 unexplained multi-label nodes, and 53/53 multi-label nodes passing the check of layout group, device class, and terminal type. The [record erratum](pll/reports/20261211-235758-ff0aeb16/errata.md) describes the check’s limits. See [`pll/README.md`](pll/README.md) for the signoff pointer. | #16 |
 | [`pll/erc-reports/`](pll/erc-reports/) | **`klt erc` supply-spec evidence** against that same layout — the structural power-delivery read T1 item 11 is graded from, driven by [`pll/erc-supply-spec.json`](pll/erc-supply-spec.json) | #147 |
 | `trivial-cell/` | The DRC/LVS flow's own gating proof on a trivial known-good cell, plus its negative controls | #2 |
 
-The PLL layout is a **device-level floorplan**: every device the schematic
-declares is physically drawn at its own W/L, and the extracted device set is
-checked back against the schematic. It is **DRC-clean** (issue #17, since
-2026-09-05) but still **not routed and not LVS-clean** (`klt lvs` is run on the routed spot-check and records a mismatch). `pll/README.md`'s
-"What it is not" section states the remaining gaps in full; LVS-clean closure
-is #18.
+The PLL layout ships an unrouted **device-level floorplan** (`--no-route`, byte-identical across runs) alongside a fully routed build (`route-spot-check/pll_top.gds`, stored in the artifact store per DR-012) on the exact same floorplan. Both streams are **DRC-clean** (0 violations, issue #17), and the routed build is **whole-PLL LVS-clean** (`status: match`, 0 errors, 310/310 nets, 579/579 devices, `body_verification: verified`, issue #18). `pll/README.md` records the full verification details and the `#459` `reports/LATEST` hold.
 
 The trivial-cell proof below is unchanged and still the flow's own regression
 gate: it is what establishes that a DRC/LVS "pass" from this directory can

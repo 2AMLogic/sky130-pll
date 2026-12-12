@@ -222,6 +222,208 @@ def merged_nodes(spot_dir: Path, *, missing_ok: bool = True) -> list[str]:
     ]
 
 
+def _fold_spice_lines(text: str) -> list[str]:
+    folded: list[str] = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("*"):
+            continue
+        if line.startswith("+") and folded:
+            folded[-1] = f"{folded[-1]} {line[1:].strip()}"
+        else:
+            folded.append(line)
+    return folded
+
+
+def _parse_subckt_pin_terminals(
+    reference_spice_text: str,
+) -> tuple[dict[str, list[str]], dict[str, dict[str, set[tuple[str, str]]]], dict[str, str]]:
+    subckt_ports: dict[str, list[str]] = {}
+    pin_terms: dict[str, dict[str, set[tuple[str, str]]]] = {}
+    res_bulk_nets: dict[str, str] = {}
+    current_name: str | None = None
+    current_ports: set[str] = set()
+    for line in _fold_spice_lines(reference_spice_text):
+        low = line.lower()
+        if low.startswith(".subckt "):
+            toks = line.split()
+            current_name = toks[1]
+            ports = toks[2:]
+            subckt_ports[current_name] = ports
+            current_ports = set(ports)
+            pin_terms[current_name] = {p: set() for p in ports}
+            continue
+        if low.startswith(".ends"):
+            current_name = None
+            current_ports = set()
+            continue
+        if current_name is None or line.startswith("."):
+            continue
+        toks = line.split()
+        non_kv = [t for t in toks if "=" not in t]
+        if len(non_kv) < 4:
+            continue
+        model = non_kv[-1].lower()
+        nets = non_kv[1:-1]
+        if "nfet" in model or "pfet" in model:
+            cls = "nfet" if "nfet" in model else "pfet"
+            if len(nets) >= 4:
+                for term_name, net in zip(("sd", "g", "sd", "b"), nets[:4]):
+                    if net in current_ports:
+                        pin_terms[current_name][net].add((cls, term_name))
+        elif "res_xhigh_po" in model and len(nets) >= 3:
+            res_bulk_nets[non_kv[0]] = nets[2]
+    return subckt_ports, pin_terms, res_bulk_nets
+
+
+def _normalize_extracted_terminal(dev_class: str, term: str) -> str:
+    if dev_class in ("nfet", "pfet"):
+        return "sd" if term in ("d", "s") else term
+    if "res" in dev_class:
+        return "ab" if term in ("a", "b") else term
+    if "cap" in dev_class:
+        return "ab" if term in ("a", "b") else term
+    return term
+
+
+def _extracted_group_id(device: dict[str, Any]) -> str:
+    path = device.get("instance_path") or []
+    if len(path) >= 2:
+        cell = str(path[1].get("cell") or "")
+        return cell.split("__", 1)[0]
+    if len(path) == 1:
+        return str(path[0].get("cell") or "").split("__", 1)[0]
+    return ""
+
+
+def audit_multi_label_connectivity(
+    spot_dir: Path,
+    plan: dict[str, Any],
+    reference_spice_text: str,
+) -> dict[str, Any]:
+    """Check each multi-label net's allowed (layout group, device class, terminal type).
+
+    A standard-cell instance or a MOS array is one group. Its devices share
+    allowances, so this check cannot distinguish every connection within it.
+    """
+    extract_path = spot_dir / "extract.json"
+    extract = _load(extract_path) if extract_path.is_file() else {}
+    devices = extract.get("devices") or []
+    subckt_ports, subckt_pin_terms, res_bulk_nets = _parse_subckt_pin_terminals(
+        reference_spice_text
+    )
+
+    block_port_to_top: dict[tuple[str, str], str] = {}
+    top_labels: dict[str, set[str]] = {}
+    for row in plan.get("top_wiring") or []:
+        block_port_to_top[(row["block"], row["port"])] = row["net"]
+        top_labels.setdefault(row["net"], set()).update({row["net"], row["port"]})
+
+    def canonical_net(block_name: str, local_net: str) -> str:
+        return block_port_to_top.get((block_name, local_net), f"{block_name}.{local_net}")
+
+    allowed: dict[str, set[tuple[str, str, str]]] = {}
+    label_sets: dict[str, set[str]] = {}
+    for top_net, lbls in top_labels.items():
+        label_sets.setdefault(top_net, set()).update(lbls)
+
+    for block in plan.get("blocks") or []:
+        bname = block["name"]
+        for group in block.get("groups") or []:
+            gid = group["id"]
+            kind = group["kind"]
+            if kind == "mos_array":
+                flavor = group["params"]["flavor"]
+                for member in group.get("members") or []:
+                    for port, lnet in (member.get("ports") or {}).items():
+                        cnet = canonical_net(bname, lnet)
+                        term = "g" if port.endswith("_G") else "sd"
+                        allowed.setdefault(cnet, set()).add((gid, flavor, term))
+                        label_sets.setdefault(cnet, set()).add(lnet)
+                    bulk = member.get("bulk")
+                    if bulk:
+                        cnet = canonical_net(bname, bulk)
+                        allowed.setdefault(cnet, set()).add((gid, flavor, "b"))
+                        label_sets.setdefault(cnet, set()).add(bulk)
+            elif kind == "res_array":
+                for member in group.get("members") or []:
+                    for lnet in (member.get("ports") or {}).values():
+                        cnet = canonical_net(bname, lnet)
+                        allowed.setdefault(cnet, set()).add((gid, "res_xhigh_po", "ab"))
+                        label_sets.setdefault(cnet, set()).add(lnet)
+                    bulk_net = res_bulk_nets.get(member.get("device", ""), "GND")
+                    cnet = canonical_net(bname, bulk_net)
+                    allowed.setdefault(cnet, set()).add((gid, "res_xhigh_po", "w"))
+                    label_sets.setdefault(cnet, set()).add(bulk_net)
+            elif kind == "mim_cap":
+                for member in group.get("members") or []:
+                    for lnet in (member.get("ports") or {}).values():
+                        cnet = canonical_net(bname, lnet)
+                        allowed.setdefault(cnet, set()).add(
+                            (gid, "sky130_fd_pr__model__cap_mim", "ab")
+                        )
+                        label_sets.setdefault(cnet, set()).add(lnet)
+            elif kind == "stdcell":
+                cell = group["params"]["cell"]
+                ports = subckt_ports.get(cell) or []
+                pin_map = subckt_pin_terms.get(cell) or {}
+                for member in group.get("members") or []:
+                    for port, lnet in zip(ports, member.get("nets") or []):
+                        cnet = canonical_net(bname, lnet)
+                        label_sets.setdefault(cnet, set()).update({lnet, port})
+                        for cls, term in pin_map.get(port, ()):
+                            allowed.setdefault(cnet, set()).add((gid, cls, term))
+
+    multi_nodes: set[str] = set()
+    for dev in devices:
+        for net_name in (dev.get("nets") or {}).values():
+            if "|" in net_name:
+                multi_nodes.add(net_name)
+
+    findings: list[dict[str, Any]] = []
+    node_to_canonical: dict[str, str] = {}
+    for node in sorted(multi_nodes):
+        lbls = set(node.split("|"))
+        matches = [cnet for cnet, s in label_sets.items() if lbls.issubset(s)]
+        if len(matches) != 1:
+            findings.append(
+                {
+                    "node": node,
+                    "reason": "no unique schematic net owns these labels",
+                    "candidates": sorted(matches),
+                }
+            )
+            continue
+        node_to_canonical[node] = matches[0]
+
+    for dev in devices:
+        dev_class = dev.get("class", "")
+        gid = _extracted_group_id(dev)
+        for term, net_name in (dev.get("nets") or {}).items():
+            cnet = node_to_canonical.get(net_name)
+            if cnet is None:
+                continue
+            norm_term = _normalize_extracted_terminal(dev_class, term)
+            if (gid, dev_class, norm_term) not in allowed.get(cnet, ()):
+                findings.append(
+                    {
+                        "node": net_name,
+                        "canonical_net": cnet,
+                        "group": gid,
+                        "class": dev_class,
+                        "terminal": term,
+                        "device": dev.get("name"),
+                        "reason": "unexpected device terminal on multi-label node",
+                    }
+                )
+
+    return {
+        "passed": not findings,
+        "audited_nodes": len(multi_nodes),
+        "findings": findings,
+    }
+
+
 def tally_row(
     run_dir: Path,
     record_id: str,

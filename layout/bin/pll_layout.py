@@ -43,10 +43,14 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+_BIN_DIR = Path(__file__).resolve().parent
+for _p in (REPO_ROOT, _BIN_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-from sim.harness import klt_submit  # noqa: E402
+import hv_routing
+
+from sim.harness import klt_submit
 
 # --- Device model recognition ----------------------------------------------
 #
@@ -245,6 +249,7 @@ ROUTE_LEVER_NAMES = (
     "buffer-ground-south",
     "divider-terminals",
     "top-interblock-routing",
+    "block-hv-routing",
 )
 
 
@@ -1004,6 +1009,17 @@ def with_top_supply_plane(
     ]
 
 
+def top_supply_layer_roles(
+    connectivity: list[dict[str, Any]], supplies: list[str], default_role: str
+) -> dict[str, str]:
+    """Read each declared supply's backbone layer from the final top request."""
+    return {
+        entry["net"]: entry.get("layer_role", default_role)
+        for entry in connectivity
+        if entry["net"] in supplies
+    }
+
+
 # --- 2. Floorplanning (pure, PDK-free) --------------------------------------
 
 
@@ -1054,6 +1070,9 @@ class Builder:
         #: touches request fields the unrouted build never emits
         #: (`connectivity[]`/`routing`).
         self.route_levers = route_levers
+        self.block_hv_routing = route and {
+            "top-connectivity", "divider-terminals", "top-interblock-routing", "block-hv-routing"
+        }.issubset(route_levers)
         self.cells_cache: dict[str, dict[str, Any]] = {}
 
     def _run(self, args: list[str], *, ok_returncodes: tuple[int, ...] = (0,)) -> str:
@@ -1150,18 +1169,42 @@ class Builder:
         w_um = group["params"]["w_um"]
         l_um = group["params"]["l_um"]
         margin = CAP_BOTTOM_MARGIN_UM
-        request = {
-            "shapes": [
-                {
-                    "layer": list(CAP_LAYERS["met3"]),
-                    "rect_um": [0.0, 0.0, w_um + 2 * margin, l_um + 2 * margin],
-                },
-                {
-                    "layer": list(CAP_LAYERS["capm"]),
-                    "rect_um": [margin, margin, margin + w_um, margin + l_um],
-                },
-            ]
-        }
+        shapes: list[dict[str, Any]] = [
+            {
+                "layer": list(CAP_LAYERS["met3"]),
+                "rect_um": [0.0, 0.0, w_um + 2 * margin, l_um + 2 * margin],
+            },
+            {
+                "layer": list(CAP_LAYERS["capm"]),
+                "rect_um": [margin, margin, margin + w_um, margin + l_um],
+            },
+        ]
+        if self.block_hv_routing:
+            cx = round(margin + w_um / 2.0, 3)
+            cy_via = round(margin + 0.55, 3)
+            shapes.extend(
+                [
+                    {
+                        "layer": [70, 44],
+                        "rect_um": [
+                            round(cx - 0.10, 3),
+                            round(cy_via - 0.10, 3),
+                            round(cx + 0.10, 3),
+                            round(cy_via + 0.10, 3),
+                        ],
+                    },
+                    {
+                        "layer": [71, 20],
+                        "rect_um": [
+                            round(cx - 0.35, 3),
+                            round(cy_via - 0.35, 3),
+                            round(cx + 0.35, 3),
+                            round(cy_via + 0.35, 3),
+                        ],
+                    },
+                ]
+            )
+        request = {"shapes": shapes}
         params_path = self._write_json(f"draw.{cell}.params.json", request)
         report = json.loads(
             self._run(
@@ -1178,19 +1221,28 @@ class Builder:
                 ]
             )
         )
-        # `klt draw` reports no ports (it has no device model); synthesize the
-        # two plate terminals at their own drawn centres so the composition
-        # request can still name them.
         report["generator"] = "draw"
-        report["ports"] = [
+        top_port = (
             {
+                "name": "TOP",
+                "layer": {"layer": 71, "datatype": 20},
+                "x_um": round(margin + w_um / 2.0, 3),
+                "y_um": round(margin + 0.55, 3),
+                "width_um": 0.70,
+                "direction_deg": 270,
+            }
+            if self.block_hv_routing
+            else {
                 "name": "TOP",
                 "layer": {"layer": CAP_LAYERS["capm"][0], "datatype": CAP_LAYERS["capm"][1]},
                 "x_um": margin + w_um / 2.0,
                 "y_um": margin + l_um / 2.0,
                 "width_um": w_um,
                 "direction_deg": 90,
-            },
+            }
+        )
+        report["ports"] = [
+            top_port,
             {
                 "name": "BOT",
                 "layer": {"layer": CAP_LAYERS["met3"][0], "datatype": CAP_LAYERS["met3"][1]},
@@ -1527,8 +1579,11 @@ def expected_label_aliases(
     promoted: dict[str, list[dict[str, Any]]],
     stdcell_blocks: set[str],
     labelled_top_nets: set[str] | None = None,
+    *,
+    stdcell_internal_ports: dict[str, set[str]] | None = None,
 ) -> list[list[str]]:
     groups: dict[str, set[str]] = {}
+    stdcell_port_to_top: dict[str, str] = {}
     for row in wiring:
         block = row["block"]
         port = row["port"]
@@ -1547,6 +1602,13 @@ def expected_label_aliases(
         labels.add(port)
         if is_stdcell:
             labels.add(match["port"])
+            stdcell_port_to_top[port] = net
+    if stdcell_internal_ports:
+        for internal_net, ports in stdcell_internal_ports.items():
+            key = stdcell_port_to_top.get(internal_net, f"__internal__{internal_net}")
+            labels = groups.setdefault(key, set())
+            labels.add(internal_net)
+            labels.update(ports)
     return sorted(
         sorted(labels) for labels in groups.values() if len(labels) >= 2
     )
@@ -1862,19 +1924,23 @@ def top_chip_pins(
     wiring: list[dict[str, str]],
     promoted: dict[str, list[dict[str, str]]],
     cell_names: dict[str, str],
+    *,
+    allow_renamed: bool = False,
 ) -> list[dict[str, str]]:
     """`pins[]` promoting the chip's own terminals to `pll_top` pins.
 
-    A chip terminal is promoted through the first block that exposes it
-    under the same name. One whose name differs from every block terminal it
-    reaches is skipped rather than relabelled: `pins[]` writes its net name
-    as a label, and a second name on a net the block already labelled under
-    its own terminal's name reads back as a merged (shorted) node.
+    By default a chip terminal is promoted through the first block that
+    exposes it under the same name. When `allow_renamed=True`, a terminal
+    whose block port carries a different name (such as chip `CLK` wired to
+    `clk_buf.CLKOUT`) is also promoted, and its alias pair is declared in
+    `expected_label_aliases`.
     """
     pins: list[dict[str, str]] = []
     for net in chip_pins:
         for row in wiring:
-            if row["net"] != net or row["port"] != net:
+            if row["net"] != net:
+                continue
+            if not allow_renamed and row["port"] != net:
                 continue
             if not any(pin["net"] == row["port"] for pin in promoted.get(row["block"]) or []):
                 continue
@@ -1925,6 +1991,10 @@ def build(
     nesting = builder.route and "top-connectivity" in builder.route_levers
     div_terminals = nesting and "divider-terminals" in builder.route_levers
     interblock = nesting and "top-interblock-routing" in builder.route_levers
+    block_hv = builder.block_hv_routing
+    top_supply_plane = nesting and {"supply-plane", "top-supply-plane"}.issubset(
+        builder.route_levers
+    )
     connectivity_by_block = {
         block["name"]: block_connectivity(block, tap_ports=taps)
         for block in plan["blocks"]
@@ -1958,10 +2028,11 @@ def build(
             "tap_ports": list(TAP_PORTS) if taps else [],
             "top_connectivity": nesting,
             "top_supply_layer_role": (
-                TOP_SUPPLY_LAYER_ROLE if "top-supply-plane" in builder.route_levers else None
+                TOP_SUPPLY_LAYER_ROLE if top_supply_plane and not block_hv else None
             ),
             "divider_terminals": div_terminals,
             "top_interblock_routing": interblock,
+            "block_hv_routing": block_hv,
         }
 
     top_net_block_count: dict[str, set[str]] = {}
@@ -1973,8 +2044,10 @@ def build(
             interblock_ports_by_block.setdefault(row["block"], set()).add(row["port"])
 
     stdcell_blocks: set[str] = set()
+    stdcell_internal_ports: dict[str, set[str]] = {}
     library_spice_text: str | None = None
     group_reports: dict[str, dict[str, Any]] = {}
+    bridge_sides = {"pfd_cp": "W", "vco_ring5": "E", "clk_buf": "E"}
     for block in plan["blocks"]:
         reports: dict[str, dict[str, Any]] = {}
         for group in block["groups"]:
@@ -1991,11 +2064,6 @@ def build(
         stdcell_only = all(g["kind"] == "stdcell" for g in block["groups"])
         if stdcell_only:
             stdcell_blocks.add(block["name"])
-            # One abutted standard-cell row on the site grid. One row, not a
-            # stacked array, because `gen-compose`'s explicit placement has no
-            # orientation control -- and unmirrored stacked rows would abut a
-            # VPWR rail against a VGND rail (a supply short), which is not a
-            # trade a layout may silently make.
             origins: dict[str, dict[str, float]] = {}
             x = 0.0
             for group in block["groups"]:
@@ -2018,7 +2086,57 @@ def build(
             )
 
         connectivity = connectivity_by_block[block["name"]]
-        if stdcell_only and div_terminals:
+        tap_cell_used: str | None = None
+        if stdcell_only and block_hv:
+            if library_spice_text is None:
+                library_spice_text = builder.stdcell_library_spice().read_text()
+            inst_cands, cell_rails, tap_info = hv_routing.inspect_divider_stdcells_via_klt(
+                builder.klt,
+                builder.pdk,
+                builder.stdcell_library_gds(),
+                builder.stdcell_library_spice(),
+                block,
+                origins,
+            )
+            blocks_field, origins_div, connectivity, pins = hv_routing.plan_divider_hv_routes(
+                block,
+                reports,
+                origins,
+                size[0],
+                library_spice_text,
+                inst_cands,
+                cell_rails,
+                tap_info,
+            )
+            report = builder.compose(
+                f"compose.{block['name']}.request.json",
+                blocks_field,
+                origins_div,
+                block["cell_name"],
+                connectivity,
+                pins=pins,
+                minimal_ladder=True,
+            )
+            group_reports[hv_routing.DIVIDER_TAP_ID] = {"ports": tap_info["ports"]}
+            resp_by_name = {p["name"]: p for p in report.get("ports") or []}
+            for pin in pins:
+                rp = resp_by_name.get(pin["net"])
+                if rp and rp.get("layer"):
+                    existing = group_reports.get(pin["block"]) or {}
+                    group_reports[pin["block"]] = {
+                        **existing,
+                        "ports": [
+                            *existing.get("ports", []),
+                            {"name": pin["port"], "layer": rp["layer"]},
+                        ],
+                    }
+            for net_i, ports_i in hv_routing.divider_internal_port_map(
+                block, library_spice_text
+            ).items():
+                stdcell_internal_ports.setdefault(net_i, set()).update(ports_i)
+            tap_cell_used = tap_info["cell_name"]
+            promoted[block["name"]] = pins
+        elif stdcell_only and div_terminals:
             if library_spice_text is None:
                 library_spice_text = builder.stdcell_library_spice().read_text()
             blocks_field, pins = divider_terminal_blocks_and_pins(
@@ -2075,6 +2193,37 @@ def build(
                         ],
                     }
             promoted[block["name"]] = pins
+        elif block_hv:
+            blocks_field = [
+                {"id": group["id"], "generator_report": reports[group["id"]]}
+                for group in block["groups"]
+            ]
+            extent = placed_extent(reports, origins)
+            if any(g["kind"] == "mim_cap" for g in block["groups"]):
+                connectivity, pins = hv_routing.plan_loop_filter_routes(
+                    block, reports, origins, extent
+                )
+            else:
+                connectivity, escapes = hv_routing.plan_analog_hv_routes(
+                    block,
+                    reports,
+                    origins,
+                    extent,
+                    bridge_side=bridge_sides.get(block["name"], "E"),
+                )
+                pins = hv_routing.choose_clear_promoted_pins(
+                    block, reports, origins, extent, escapes
+                )
+            promoted[block["name"]] = pins
+            report = builder.compose(
+                f"compose.{block['name']}.request.json",
+                blocks_field,
+                origins,
+                block["cell_name"],
+                connectivity,
+                pins=pins,
+                minimal_ladder=True,
+            )
         else:
             blocks_field = [
                 {"id": group["id"], "generator_report": reports[group["id"]]}
@@ -2119,42 +2268,31 @@ def build(
                 connectivity,
                 pins=pins,
             )
-        summary["blocks"].append(
-            {
-                "name": block["name"],
-                "cell_name": block["cell_name"],
-                "group_count": len(block["groups"]),
-                "device_count": block["device_count"],
-                "declared_nets": len(connectivity),
-                "routed_nets": sum(1 for n in report.get("nets", []) if n.get("routed")),
-                # Without a `routing` block the request carries no
-                # `connectivity[]` at all, so every declared net is unrouted by
-                # construction rather than by the router's own report.
-                "unrouted_nets": (
-                    len(report.get("unrouted_nets", []))
-                    if builder.route
-                    else len(connectivity)
-                ),
-                "routing_notes": report.get("drc_hints", {}).get("notes", []),
-                "bbox_um": report["bbox_um"],
-                "size_um": [round(size[0], 3), round(size[1], 3)],
-                # Issue #18: which of the block's own terminals the composed
-                # cell exposes to the level above, and which it does not.
-                "promoted_ports": [pin["net"] for pin in pins],
-                "unpromoted_ports": [
-                    port for port in block["ports"] if port not in {pin["net"] for pin in pins}
-                ],
-            }
-        )
+        block_entry: dict[str, Any] = {
+            "name": block["name"],
+            "cell_name": block["cell_name"],
+            "group_count": len(block["groups"]),
+            "device_count": block["device_count"],
+            "declared_nets": len(connectivity),
+            "routed_nets": sum(1 for n in report.get("nets", []) if n.get("routed")),
+            "unrouted_nets": (
+                len(report.get("unrouted_nets", []))
+                if builder.route
+                else len(connectivity)
+            ),
+            "routing_notes": report.get("drc_hints", {}).get("notes", []),
+            "bbox_um": report["bbox_um"],
+            "size_um": [round(size[0], 3), round(size[1], 3)],
+            "promoted_ports": [pin["net"] for pin in pins],
+            "unpromoted_ports": [
+                port for port in block["ports"] if port not in {pin["net"] for pin in pins}
+            ],
+        }
+        if tap_cell_used is not None:
+            block_entry["tap_cell"] = tap_cell_used
+        summary["blocks"].append(block_entry)
         block_reports.append(report)
 
-    # Top level: place the composed block cells. With the top-connectivity
-    # lever on, each block is its own `gen-compose` response -- which this
-    # pin's `gen-compose` reports as a valid block input (klayout-tools
-    # #1189), carrying the ports its `pins[]` promoted -- and the request
-    # declares the schematic's inter-block wiring from `plan["top_wiring"]`.
-    # Without it, the response is reduced to geometry and bare placement as
-    # before: a hand-forged report with no ports and no connectivity.
     sizes = [
         (
             report["cell_name"],
@@ -2164,34 +2302,39 @@ def build(
         for report in block_reports
     ]
     origins, size = shelf_pack(sizes, sum(s[1] for s in sizes) + 1.0, BLOCK_SPACING_UM)
-    connectivity: list[dict[str, Any]] = []
-    pins: list[dict[str, str]] = []
-    lifted: list[str] = []
+    connectivity = []
+    pins = []
     if nesting:
         top_blocks = [
             {"id": report["cell_name"], "generator_report": report}
             for report in block_reports
         ]
         connectivity = top_connectivity(plan["top_wiring"], promoted, cell_names)
-        if "supply-plane" in builder.route_levers:
-            if "top-supply-plane" in builder.route_levers:
-                lift_layers = ROUTABLE_PIN_LAYERS if div_terminals else BASE_PIN_LAYER
-                lifted = lifted_supply_nets(promoted, group_reports, supplies, lift_layers)
-                connectivity = with_top_supply_plane(
-                    connectivity,
-                    supplies,
-                    lifted,
-                    TOP_SUPPLY_LAYER_ROLE,
-                    ROUTING_LAYER_ROLE,
-                )
-            else:
-                connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
-        if interblock:
+        if top_supply_plane:
+            lift_layers = ROUTABLE_PIN_LAYERS if div_terminals else BASE_PIN_LAYER
+            lifted = lifted_supply_nets(promoted, group_reports, supplies, lift_layers)
+            connectivity = with_top_supply_plane(
+                connectivity, supplies, lifted, TOP_SUPPLY_LAYER_ROLE, ROUTING_LAYER_ROLE
+            )
+        elif "supply-plane" in builder.route_levers:
+            connectivity = with_supply_plane(connectivity, supplies, SUPPLY_LAYER_ROLE)
+        if block_hv:
+            drawn_bboxes = hv_routing.inspect_drawn_bboxes_via_klt(
+                builder.klt, builder.out_dir, block_reports, origins
+            )
+            connectivity = hv_routing.plan_top_full_hv_routes(
+                connectivity, block_reports, origins, drawn_bboxes
+            )
+        elif interblock:
             connectivity = plan_top_interblock_routes(
                 connectivity, block_reports, origins
             )
         pins = top_chip_pins(
-            chip_pins or [], plan["top_wiring"], promoted, cell_names
+            chip_pins or [],
+            plan["top_wiring"],
+            promoted,
+            cell_names,
+            allow_renamed=block_hv,
         )
     else:
         top_blocks = [
@@ -2214,25 +2357,31 @@ def build(
         plan["top_cell_name"],
         connectivity,
         pins=pins,
-        minimal_ladder=div_terminals,
+        minimal_ladder=div_terminals or block_hv,
     )
     if nesting:
         labelled_top_nets = {entry["net"] for entry in connectivity} | {
             pin["net"] for pin in pins
         }
         aliases = expected_label_aliases(
-            plan["top_wiring"], promoted, stdcell_blocks, labelled_top_nets
+            plan["top_wiring"],
+            promoted,
+            stdcell_blocks,
+            labelled_top_nets,
+            stdcell_internal_ports=stdcell_internal_ports or None,
         )
         if aliases:
             summary["expected_label_aliases"] = aliases
-    if "routing_levers" in summary and "top-supply-plane" in builder.route_levers:
-        top_supplies = [entry["net"] for entry in connectivity if entry["net"] in supplies]
-        summary["routing_levers"]["top_supply_lifted_nets"] = [
-            net for net in top_supplies if net in lifted
-        ]
-        summary["routing_levers"]["top_supply_base_nets"] = [
-            net for net in top_supplies if net not in lifted
-        ]
+        levers = summary["routing_levers"]
+        supply_roles = top_supply_layer_roles(connectivity, supplies, ROUTING_LAYER_ROLE)
+        levers["top_supply_layer_roles"] = supply_roles
+        if levers["top_supply_layer_role"]:
+            levers["top_supply_lifted_nets"] = [
+                net for net, role in supply_roles.items() if role == TOP_SUPPLY_LAYER_ROLE
+            ]
+            levers["top_supply_base_nets"] = [
+                net for net, role in supply_roles.items() if role == ROUTING_LAYER_ROLE
+            ]
     summary["top"] = {
         "cell_name": top["cell_name"],
         "gds_path": top["gds_path"],
@@ -2282,7 +2431,7 @@ def main(argv: list[str] | None = None) -> int:
             "comma-separated subset of cross-block-plane, interior-channel, "
             "supply-plane, fanout-plane (issue #548), tap-ring, "
             "top-connectivity, top-supply-plane, buffer-ground-south, "
-            "divider-terminals, top-interblock-routing (issue #18), or 'all' "
+            "divider-terminals, top-interblock-routing, block-hv-routing (issue #18), or 'all' "
             "(default) or 'none'. The "
             "unrouted (--no-route) build is unaffected by this flag "
             "whichever way it is spelled"

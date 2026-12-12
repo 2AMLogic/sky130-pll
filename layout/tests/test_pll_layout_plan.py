@@ -364,6 +364,22 @@ class LvsReferenceTextTests(unittest.TestCase):
 
 
 class RouteLeverTests(unittest.TestCase):
+    def test_mim_top_contact_tracks_effective_block_hv_routing(self):
+        hv = {"top-connectivity", "divider-terminals", "top-interblock-routing", "block-hv-routing"}
+        cases = [(True, hv, True), (False, hv, False)]
+        cases.extend((True, hv - {lever}, False) for lever in hv)
+        cap = {"id": "C1", "params": {"w_um": 5.0, "l_um": 5.0}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for route, levers, active in cases:
+                with self.subTest(route=route, levers=levers):
+                    builder = pll_layout.Builder("klt", "sky130A", Path(tmp), route, frozenset(levers))
+                    with patch.object(builder, "_run", return_value="{}"):
+                        report = builder.draw_mim_cap(cap)
+                    shapes = json.loads((Path(tmp) / "draw.C1.params.json").read_text())["shapes"]
+                    self.assertEqual([70, 44] in [s["layer"] for s in shapes], active)
+                    top = next(p for p in report["ports"] if p["name"] == "TOP")
+                    self.assertEqual(top["layer"]["layer"] == 71, active)
+
     """Issue #548's lever-selection pure half: what the routed build asks
     for is derived (supplies from the schematic's own iopin markers, the
     fanout set from the plan's pin counts), never typed in, and the
@@ -498,6 +514,56 @@ class RouteLeverTests(unittest.TestCase):
 
 
 class TopSupplyPlaneTests(unittest.TestCase):
+    def test_build_summary_uses_final_top_supply_layer_roles(self):
+        plan = {"blocks": [], "top_wiring": [], "top_cell_name": "pll_top"}
+        supplies = ["VDD", "GND"]
+        levers = pll_layout.parse_route_levers("all")
+        hv_roles = {"VDD": "metal6", "GND": "metal5"}
+        hv_connectivity = [
+            {"net": net, "layer_role": role} for net, role in hv_roles.items()
+        ] + [{"net": "CLK"}]
+        for block_hv, expected in (
+            (True, hv_roles),
+            (False, {"VDD": "metal5", "GND": "metal2"}),
+        ):
+            with self.subTest(block_hv=block_hv), tempfile.TemporaryDirectory() as temp_dir:
+                out_dir = Path(temp_dir)
+                active_levers = levers if block_hv else levers - {"block-hv-routing"}
+                builder = pll_layout.Builder("klt", "sky130A", out_dir, True, active_levers)
+                connectivity = [{"net": net} for net in (*supplies, "CLK")]
+                response = {"cell_name": "pll_top", "gds_path": "pll_top.gds", "bbox_um": {}}
+
+                with (
+                    patch.object(builder, "_run", return_value=json.dumps(response)),
+                    patch.object(pll_layout, "top_connectivity", return_value=connectivity),
+                    patch.object(pll_layout, "lifted_supply_nets", return_value=["VDD"]),
+                    patch.object(
+                        pll_layout, "plan_top_interblock_routes",
+                        side_effect=lambda entries, *_: entries,
+                    ),
+                    patch.object(
+                        pll_layout.hv_routing, "inspect_drawn_bboxes_via_klt", return_value={}
+                    ),
+                    patch.object(
+                        pll_layout.hv_routing, "plan_top_full_hv_routes",
+                        return_value=hv_connectivity,
+                    ),
+                ):
+                    summary = pll_layout.build(plan, builder, supplies)["routing_levers"]
+                request = json.loads((out_dir / "compose.top.request.json").read_text())
+                self.assertEqual(expected, {
+                    entry["net"]: entry["layer_role"]
+                    for entry in request["connectivity"] if entry["net"] in supplies
+                })
+                self.assertEqual(summary["top_supply_layer_roles"], expected)
+                if block_hv:
+                    self.assertIsNone(summary["top_supply_layer_role"])
+                    self.assertNotIn("top_supply_lifted_nets", summary)
+                    self.assertNotIn("top_supply_base_nets", summary)
+                else:
+                    self.assertEqual(summary["top_supply_lifted_nets"], ["VDD"])
+                    self.assertEqual(summary["top_supply_base_nets"], ["GND"])
+
     """Issue #18's `top-supply-plane` lever: which supplies the top level
     lifts above the blocks is derived from the layers their promoted pins are
     drawn on, and the lift plane is above every plane a block routes on."""
@@ -1002,6 +1068,56 @@ class InterblockRoutingAndDividerTerminalTests(unittest.TestCase):
         out = pll_layout.with_resistor_clearance_detour(block, conn, reports, origins)
         self.assertEqual(len(out[0]["legs"]), 1)
         self.assertEqual(out[0]["legs"][0]["waypoints_um"], [[5.77, 3.0], [19.59, 3.0]])
+
+    def test_block_hv_routing_lever_and_renamed_clk_chip_pin_promotion(self):
+        self.assertIn("block-hv-routing", pll_layout.ROUTE_LEVER_NAMES)
+        text = NETLIST.read_text()
+        plan = pll_layout.build_plan(text)
+        chip_pins = pll_layout.top_level_pins(text, plan["top_subckt"])
+        promoted = {
+            blk["name"]: [{"net": port, "block": "g", "port": port} for port in blk["ports"]]
+            for blk in plan["blocks"]
+        }
+        cell_names = {blk["name"]: blk["cell_name"] for blk in plan["blocks"]}
+        without_rename = pll_layout.top_chip_pins(chip_pins, plan["top_wiring"], promoted, cell_names)
+        self.assertNotIn("CLK", [p["net"] for p in without_rename])
+        with_rename = pll_layout.top_chip_pins(
+            chip_pins, plan["top_wiring"], promoted, cell_names, allow_renamed=True
+        )
+        self.assertEqual([p["net"] for p in with_rename], chip_pins)
+        self.assertEqual(len(with_rename), 11)
+        clk_pin = next(p for p in with_rename if p["net"] == "CLK")
+        self.assertEqual(clk_pin, {"net": "CLK", "block": "pll_clk_buf", "port": "CLKOUT"})
+
+    def test_expected_label_aliases_covers_divider_internal_vpb_and_clk_output(self):
+        wiring = [
+            {"block": "clk_buf", "port": "CLKOUT", "net": "CLK"},
+            {"block": "divider_intN", "port": "VDD", "net": "VDD"},
+            {"block": "divider_intN", "port": "GND", "net": "GND"},
+        ]
+        promoted = {
+            "clk_buf": [{"net": "CLKOUT", "block": "g", "port": "U0_D"}],
+            "divider_intN": [
+                {"net": "VDD", "block": "tap", "port": "VPWR"},
+                {"net": "GND", "block": "tap", "port": "VGND"},
+            ],
+        }
+        stdcell_nets = {
+            "DDEC1": {"A0", "X"},
+            "VDD": {"VPWR", "VPB"},
+            "GND": {"VGND"},
+        }
+        aliases = pll_layout.expected_label_aliases(
+            wiring,
+            promoted,
+            {"divider_intN"},
+            {"CLK", "VDD", "GND"},
+            stdcell_internal_ports=stdcell_nets,
+        )
+        self.assertIn(["CLK", "CLKOUT"], aliases)
+        self.assertIn(["A0", "DDEC1", "X"], aliases)
+        self.assertIn(["VDD", "VPB", "VPWR"], aliases)
+        self.assertIn(["GND", "VGND"], aliases)
 
 
 if __name__ == "__main__":
