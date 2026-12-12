@@ -14,24 +14,29 @@ The layout stream itself is `reports/<record-id>/pll_top.gds` in a pre-#371
 record; in a newer one it is the manifest entry of that name
 (`klt artifact get manifests/artifacts/layout-pll-<record-id>.manifest.json#layout/pll/reports/<record-id>/pll_top.gds -o pll_top.gds`).
 
-**Newest record** [`20261211-185726-5968b20e`](reports/20261211-185726-5968b20e/record.md)
-(read with its [erratum](reports/20261211-185726-5968b20e/errata.md))
+**Newest record** [`20261211-235758-ff0aeb16`](reports/20261211-235758-ff0aeb16/record.md)
 uses the default flow at `klayout-tools` pin `615fc69a` and supersedes
-`20261211-165931-da9142e5`. With `divider-terminals` and
-`top-interblock-routing`, all 5 blocks expose every terminal (27/27,
-including all 11 divider terminals via `ports_from_labels`) and the top
-level routes all 6 inter-block nets (`VDD`, `GND`, `FBCLK`, `CP`, `VCTRL`,
-`VCOCLK`) in full (12/12 legs, 0 warnings). The output `CLK` remains
-unpromoted (10 of 11 chip pins). Extraction reads each supply as one node
-across every block and reports 0 unexplained multi-label nodes and 11
-name-level alias candidates. Device-terminal connectivity still needs an
-audit. Both the shipped stream (byte-identical to `20261211-165931-da9142e5`)
-and the routed spot-check have 0 DRC violations. The record's **PASS** covers the shipped
-layout and the reference and device checks. Whole-PLL LVS remains a miss
-for issue #18 with 1,856 mismatches (4 of 310 nets and 21 of 579 devices
-matched). Signoff uses the record pinned by `reports/LATEST` while issue
-#459 tracks moving the pointer to a record whose raw evidence lives in the
-fleet artifact store (DR-012,
+`20261211-185726-5968b20e`. With `block-hv-routing` (on top of
+`divider-terminals` and `top-interblock-routing`), all 5 blocks route 100%
+internally on the existing floorplan (113/113 block nets: `pfd_cp` 35/35,
+`loop_filter` 4/4, `vco_ring5` 21/21, `divider_intN` 48/48 with 1 physical
+`sky130_fd_sc_hd__tapvpwrvgnd_1` tap cell, `clk_buf` 5/5), all 6 inter-block
+nets route in full (12/12 legs, 0 warnings), and all 11/11 chip pins are
+promoted (including output `CLK` via `clk_buf.CLKOUT`). Extraction reads each
+supply as one node across every block that uses that supply, reports 0
+unexplained multi-label nodes, and passes the device-terminal connectivity
+audit on all 53/53 multi-label nodes (0 unexpected device terminals). Both
+the shipped unrouted stream (all 38 GDS files, `plan.json`, and `drc.json`
+byte-identical to `20261211-185726-5968b20e`) and the routed build
+(`route-spot-check/pll_top.gds`, retained in the artifact store) report 0 DRC
+violations. Whole-PLL `klt lvs` on the routed build reports **`status: match`**,
+0 errors (6 warnings-only entries: 2 `device.geometry_not_compared`, 2
+`device.placeholder_value`, 1 `topology` for 0-device `pnp`, 1
+`topology.flattened`), 310/310 reference nets matched, 579/579 reference
+devices matched, and `body_verification: verified` (573/573 MOS devices).
+Signoff uses the record pinned by `reports/LATEST` while issue #459 tracks
+moving the pointer to a record whose raw evidence lives in the fleet artifact
+store (DR-012,
 [klayout-tools#5591](https://github.com/2AMLogic/klayout-tools/issues/5591)).
 
 The flow fails closed: without `$KLT_ARTIFACT_BROKER`, a `klt` with
@@ -924,6 +929,75 @@ PLL_ROUTE_LEVERS=cross-block-plane,interior-channel,supply-plane,fanout-plane,ta
   layout/bin/run-pll-layout-flow.sh
 layout/bin/run-pll-layout-flow.sh
 ```
+
+#### Whole-PLL HV channel routing and LVS match (issue #18, 2026-12-11)
+
+The `block-hv-routing` lever (`layout/bin/hv_routing.py`, enabled in the
+default routed build) completes block-internal routing across all five blocks,
+all six inter-block routes, and all 11/11 chip pins on the existing floorplan,
+achieving a clean whole-PLL `klt lvs` `match` with 0 DRC violations and 0
+device-terminal connectivity audit findings. See the
+[record](reports/20261211-235758-ff0aeb16/record.md) (manifest
+`manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json`, 179
+objects including `route-spot-check/pll_top.gds`). The shipped unrouted stream
+(`--no-route`) is untouched: all 38 shipped GDS files, `plan.json`, and
+`drc.json` have identical SHA-256 digests to `20261211-185726-5968b20e`.
+
+| Whole PLL at pin `615fc69a`, same floorplan | Prior (`20261211-185726-5968b20e`) | Adopted (`20261211-235758-ff0aeb16`) |
+| --- | ---: | ---: |
+| Block nets routed in full (all 5 blocks) | 13 / 65 (divider undeclared) | **113 / 113** (`pfd_cp` 35/35, `loop_filter` 4/4, `vco_ring5` 21/21, `divider_intN` 48/48, `clk_buf` 5/5) |
+| Inter-block nets / legs drawn | 6 / 6 (12 / 12 legs) | **6 / 6** (**12 / 12 legs**, 0 warnings) |
+| Total legs drawn (blocks + top) | 226 / 493 | **339 / 339** (0 declined) |
+| Chip pins promoted to `pll_top` | 10 / 11 (missing `CLK`) | **11 / 11** (`VDD`, `GND`, `REF`, `RESETB`, `NSEL0..5`, `CLK`) |
+| Routed-build DRC violations | 0 | **0** (`status: clean`) |
+| Unexplained multi-label nodes | 0 (11 name-level candidates) | **0** (**53 / 53** pass device-terminal connectivity audit) |
+| `net.supply_fragmented` | 0 | **0** (every block that uses each supply) |
+| `body_verification.status` | `verified` (573 MOS) | **`verified`** (573 / 573 MOS) |
+| Whole-PLL `klt lvs` matched nets / devices | 4 / 310, 21 / 579 | **310 / 310**, **579 / 579** |
+| Whole-PLL `klt lvs` status / errors | `mismatch`, 1,850 errors | **`match`, 0 errors** (6 warnings-only entries) |
+
+What `block-hv-routing` does on the existing floorplan:
+
+- **Analog blocks (`pfd_cp`, `vco_ring5`, `clk_buf`):** uses `gen-compose`'s
+  plane-bearing waypoints (`#2930`) with `routing.minimal_ladder: true` and 1
+  `TAP_S` guard-ring tie per `mos_array`. Single-row devices climb straight on
+  `metal3` (`met2`) (S/D south, G north); two-row arrays split Row 0 south and
+  Row 1 north with `G` escaping east on `metal2` into the inter-column channel.
+  Horizontal trunks run on `metal4` (`met3`) in north/south block channels, and
+  S-to-N bridges stay on `pfd_cp`'s west edge and `vco_ring5`/`clk_buf`'s east
+  edges so adjacent blocks never overlap.
+- **Loop filter (`loop_filter`):** in the routed build only, `draw_mim_cap`
+  adds a DRC-clean `via3` `(70/44)` + `met4` `(71/20)` top-plate contact inside
+  `capm` (preserving the exact capacitor bbox), allowing all 4 nets (`GND`,
+  `Z1`, `CP`, `VCTRL`) to route cleanly with disjoint west-channel tracks and
+  `CP` promoted on the west-most resistor pin (`XR1.R0_B`).
+- **Divider (`divider_intN`):** computes neighbor-cleared legal landing points
+  up to `metal3` for all 137 signal pins across the 42 abutted standard cells
+  (reusing pre-existing `mcon`+`met1` pin contacts on `dfrtp_2.RESET_B` and
+  `xor2_2.B`, filed generically upstream as
+  [klayout-tools#9854](https://github.com/2AMLogic/klayout-tools/issues/9854)),
+  assigns global conflict-free north/south vertical `metal3` rays and `metal4`
+  horizontal tracks with west-side bridges, clusters same-net pins within
+  `0.90 um` on `metal3`, and abuts 1 physical `sky130_fd_sc_hd__tapvpwrvgnd_1`
+  well/substrate tap cell (0 transistors) at the east end of the row to tie
+  `VPB` -> `VDD` and `vsubs` -> `GND`.
+- **Top level (`pll_top`):** routes `VDD`, `CP`, and `VCTRL` on `metal6`
+  (`1.6 um`) and `GND`, `FBCLK`, and `VCOCLK` on `metal5` (with
+  `loop_filter.GND` stepping onto `metal3` outside `capm`), and promotes all
+  11/11 chip pins including `CLK` -> `clk_buf.CLKOUT`.
+- **Device-terminal connectivity audit:** `route_lever_tally.audit_multi_label_connectivity`
+  checks every extracted device terminal (`instance_path`, `class`, normalized
+  terminal) on all 53 multi-label nodes against `plan.json` and `reference.spice`
+  (passing 53/53 with 0 findings; verified with a wrong-instance negative control
+  in `layout/tests/test_route_lever_tally.py`).
+- **Warnings-only LVS disclosure:** `klt lvs` reports `status: match` and
+  `error_count: 0`, with 6 warnings-only entries: `device.geometry_not_compared`
+  (2: `res_xhigh_po`, `sky130_fd_pr__model__cap_mim`), `device.placeholder_value`
+  (2: `R` and `C` excluded under `reference.form: subckt-call`), `topology`
+  (1: 0-device `pnp` class), and `topology.flattened` (1: 18 circuits flattened).
+  `power_connectivity.status` is `unchecked` because `reference.form` is
+  `subckt-call` (where `VDD` and `GND` are verified directly in the topology
+  compare).
 
 #### Divider terminal promotion and full inter-block routing (issue #18, 2026-12-11)
 
