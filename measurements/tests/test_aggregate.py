@@ -286,6 +286,13 @@ class ParseSimRecordTests(_RepoTreeTestCase):
         self.assertEqual(rec.verdict, "FAIL")
         self.assertEqual(rec.detail, "26/27 points passed")
 
+    def test_pex_overall_verdict_heading(self):
+        for verdict in ("PASS", "FAIL"):
+            with self.subTest(verdict=verdict):
+                rec = self.parse_sim(f"## Overall verdict: {verdict}\n", slug="pll-pex")
+                self.assertEqual(rec.verdict, verdict)
+                self.assertEqual(rec.detail, "")
+
     def test_spec_row_citation_is_parsed_when_present(self):
         rec = self.parse_sim(SIM_RECORD_WITH_SPEC_ROW_FIXTURE)
         self.assertEqual(rec.spec_rows, [1, 2])

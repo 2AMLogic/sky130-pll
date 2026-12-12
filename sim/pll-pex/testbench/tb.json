@@ -1,0 +1,6 @@
+{
+  "experiment": "pll-pex",
+  "description": "Compare the schematic and extracted PLL across 45 PVT corners using klt pex with tb_pll_pex.json.",
+  "spec_rows": [2, 12, 15],
+  "spec_rows_note": "The ten-cycle CLK interval gives the observed frequency at one warm-start operating point per corner (row 2). Average supply current times the corner's DC supply voltage gives average power over 50–250 ns (row 12). Rise and fall measurements confirm CLK crosses 10% and 90% of VDD into 50 fF (row 15). These measurements characterize the effect of extraction at this load and startup condition."
+}
