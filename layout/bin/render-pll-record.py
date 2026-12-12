@@ -47,6 +47,7 @@ how much routing remains, not silently omitted.
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import re
 import sys
@@ -919,6 +920,7 @@ def _render_routing_spotcheck(
                 f"reference devices matched ({devices.get('layout', 0)} in "
                 "the layout)."
             )
+            _render_lvs_match_details(a, lvs)
         else:
             a(
                 f"**Status: `{lvs.get('status')}`, "
@@ -1008,6 +1010,27 @@ def _render_routing_spotcheck(
             )
             a("")
         _render_top_level(a, spot, out_dir)
+
+
+def _render_lvs_match_details(a: Any, lvs: dict[str, Any]) -> None:
+    """Report the recorded pin-set differences and options for a clean match."""
+    pins = lvs.get("pin_set_difference") or {}
+    options = lvs.get("options") or {}
+    details = [
+        ("Layout-only pin names", pins.get("layout_only_pins_count")),
+        ("Reference-only pin names", pins.get("reference_only_pins_count")),
+        ("`strict_top_level_pin_count`", options.get("strict_top_level_pin_count")),
+        ("`compare_mos_flavour`", options.get("compare_mos_flavour")),
+    ]
+    rows = [
+        f"| {label} | {json.dumps(value)} |" for label, value in details if value is not None
+    ]
+    if rows:
+        a("")
+        a("| LVS comparison detail | Recorded value |")
+        a("| --- | --- |")
+        for row in rows:
+            a(row)
 
 
 def _render_lvs_reference_cells(a: Any, spot: dict[str, Any], plan: dict[str, Any]) -> None:
@@ -1112,10 +1135,30 @@ def _supply_fragmentation_sentence(
     )
 
 
-def _top_supply_planes(levers_block: dict[str, Any]) -> str:
+def _recorded_top_supply_roles(
+    levers_block: dict[str, Any], out_dir: Path, supply_nets: list[str]
+) -> dict[str, str]:
+    """Read the build summary, falling back to the final request for older records."""
+    roles = levers_block.get("top_supply_layer_roles")
+    if roles is not None:
+        return roles
+    request_path = out_dir / "route-spot-check" / "compose.top.request.json"
+    if not request_path.is_file():
+        return {}
+    request = _load(request_path)
+    return top_supply_layer_roles(
+        request.get("connectivity") or [],
+        supply_nets,
+        (request.get("routing") or {}).get("layer_role", ROUTING_LAYER_ROLE),
+    )
+
+
+def _top_supply_planes(levers_block: dict[str, Any], out_dir: Path) -> str:
     """Describe the top-level routing planes selected by the levers."""
     if levers_block.get("block_hv_routing"):
-        roles = levers_block.get("top_supply_layer_roles") or {}
+        roles = _recorded_top_supply_roles(
+            levers_block, out_dir, levers_block.get("supply_nets") or ["VDD", "GND"]
+        )
         supplies = ", ".join(f"`{net}` on `{role}`" for net, role in roles.items())
         return (
             "With the `block-hv-routing` lever on, every block routes internally on "
@@ -1208,7 +1251,7 @@ def _render_top_level(a: Any, spot: dict[str, Any], out_dir: Path) -> None:
             "remain undeclared."
         )
         a("")
-    planes = _top_supply_planes(levers_block)
+    planes = _top_supply_planes(levers_block, out_dir)
     if planes:
         a(planes)
         a("")
@@ -1295,16 +1338,7 @@ def _render_routing_levers(
     supply_status = final.get("supply_status") or {}
     supplies = sorted({net for statuses in supply_status.values() for net in statuses})
     supply_nets = levers_block.get("supply_nets") or supplies or ["VDD", "GND"]
-    top_supply_roles = levers_block.get("top_supply_layer_roles")
-    if top_supply_roles is None:
-        # Historical build summaries did not record the effective per-net layer.
-        request_path = out_dir / "route-spot-check" / "compose.top.request.json"
-        request = _load(request_path) if request_path.is_file() else {}
-        top_supply_roles = top_supply_layer_roles(
-            request.get("connectivity") or [],
-            supply_nets,
-            (request.get("routing") or {}).get("layer_role", ROUTING_LAYER_ROLE),
-        )
+    top_supply_roles = _recorded_top_supply_roles(levers_block, out_dir, supply_nets)
     a("## Routing-lever measurement (issue #548)")
     a("")
     a(
