@@ -41,42 +41,44 @@ powers* — graded from a `klt erc` supply-spec run. IR drop and
 electromigration (`klt power`) are the *analysis* question and stay
 deliberately outside it.
 
-**What is on record** (issue #147):
+**What is on record** (issue #147, updated for the routed layout in issue #156):
 
 - [`layout/pll/erc-supply-spec.json`](../layout/pll/erc-supply-spec.json) —
-  the supply spec, with every layer/datatype resolved from the sky130A PDK's
-  own `sky130A.lyp` **and** cross-checked against klayout-tools' curated
-  sky130 deck layer table, and an inline justification for each `stackup`
-  entry and each `label_layer`.
-- [`layout/pll/erc-reports/`](../layout/pll/erc-reports/) — the committed
-  `klt erc --format json` report, content-hash-pinned to both the layout and
-  the spec it was run against.
+  the supply spec for the routed `li1`..`met5` stackup (`VDD`, `GND`, and
+  `ties[0]` = `nwell_tie`), with every layer/datatype resolved from the
+  sky130A PDK's `sky130A.lyp` **and** cross-checked against klayout-tools'
+  curated sky130 deck layer table.
+- [`layout/pll/erc-reports/20261212-125500-372b29aa/`](../layout/pll/erc-reports/20261212-125500-372b29aa/record.md)
+  (named by `layout/pll/erc-reports/LATEST`) — the committed `klt erc --deck
+  sky130 --format json` report against #814's retained routed stream
+  (`layout/pll/reports/20261211-235758-ff0aeb16/route-spot-check/pll_top.gds`,
+  `sha256:c89a3ce3...ed6210`), content-hash-pinned to both layout and spec.
 
-**What that run establishes**: `VPWR` → exactly one electrical island,
-`VGND` → exactly one, zero `erc.unconnected_net`, zero `erc.supply_short`.
-Two of item 11's three rules.
+**What that run establishes**:
 
-**What is still missing, and why item 11 is NOT met:**
+1. **Whole-PLL single-island supplies**: `VDD` → one electrical island, `GND`
+   → one electrical island, zero `erc.unconnected_net`, zero
+   `erc.supply_short`. Per-block cross-checks confirm every block that uses a
+   rail (`pll_pfd_cp`, `pll_vco_ring5`, `pll_clk_buf`, `pll_divider_intN`
+   including all 44 `VPWR` and 44 `VGND` labels, and `pll_loop_filter` on
+   `GND`) lands on that single top-level island.
+2. **N-well ties evaluated by `klt erc`**: `klayout-tools#2169` is resolved in
+   the pinned build (`0.10.1.dev1521+g615fc69ac98d`), so `nwell_tie` evaluates
+   `erc.missing_tie` cleanly (`missing_tie_checked: true`, 0 findings,
+   `skipped: []`, `inapplicable: []`).
+3. **P-substrate ties & LVS corroboration**: sky130 has a native p-substrate
+   with no drawn `pwell` layer. Independent tap-geometry inspection confirms
+   all 28 `tap.drawing` shapes (14 N+ on `VDD`, 14 P+ on `GND`, 211 `licon1`
+   contacts) are contacted to their rails, and the routed LVS record
+   (`layout/pll/reports/20261211-235758-ff0aeb16/record.md`, closed #18 via
+   #814) establishes `status: match` (310/310 nets, 579/579 devices, 0
+   errors), `net.supply_fragmented: 0`, and `body_verification.status:
+   "verified"`.
 
-1. **`erc.missing_tie` is NOT COMPUTED.** The spec declares no `ties[]`,
-   because declaring one collapses a real standard-cell layout into a single
-   island and reports a false `erc.supply_short` (klayout-tools#2169;
-   reproduced in `gf180-drone-fc`'s FRICTION F-034). Per `klt erc`'s own
-   contract, omitting `ties[]` means the rule never runs — the zero count in
-   the committed report is an **absence of evidence, not evidence of
-   absence**. Nothing stands in for it here: `tap.drawing` (65/44) has zero
-   shapes in the layout, there is no `power.tapcell_master` (no
-   `klt place-and-route` run exists), and the only `klt lvs` result is a
-   `mismatch`.
-2. **The Analog column also requires item 4's LVS report to have carried the
-   supply nets in its `net_correspondence`.** That is issue #18, and this
-   repo's only LVS result is a `mismatch`.
-3. **The declared supplies cover one of four blocks.** `VPWR`/`VGND` are the
-   `sky130_fd_sc_hd` standard cells' own power-pin names and come entirely
-   from the divider's abutted cell row — a 142.6 × 2.72 µm strip of a
-   569.93 × 232.76 µm block. The three custom-drawn analog blocks carry no
-   supply labels and no supply rails at all, because the layout is unrouted.
-   Filed as **#156**.
+**What remains before `signoff/tier-report.json` reflects item 11:**
+`signoff/block-manifest.json` has not yet been updated to cite the routed LVS
+and ERC records (the layout `LATEST` pointer is tracked in #459, and signoff
+manifest updates are tracked separately).
 
 A fourth gap — reproducibility rather than evidence — is **closed** (issue
 #157, 2026-09-23). The first committed report was produced with a `klt` newer
