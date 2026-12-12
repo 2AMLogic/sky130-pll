@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LAYOUT_BIN = REPO_ROOT / "layout" / "bin"
@@ -56,6 +59,25 @@ def _mos_report(cell: str, rows: int, cols: int, w_um: float = 1.0, l_um: float 
 
 
 class AnalogHvRoutingTests(unittest.TestCase):
+    def test_ringless_array_routes_only_the_generated_ports(self):
+        report = _mos_report("pair", rows=1, cols=2)
+        report["ports"] = [p for p in report["ports"] if not p["name"].startswith("TAP_")]
+        group = {
+            "id": "pair",
+            "kind": "mos_array",
+            "members": [
+                {"bulk": "GND", "ports": {"U0_S": "GND", "U0_D": "P", "U0_G": "IN"}},
+                {"bulk": "GND", "ports": {"U1_S": "GND", "U1_D": "N", "U1_G": "IN"}},
+            ],
+        }
+        reports = {"pair": report}
+        origins = {"pair": {"x": 0, "y": 0}}
+        conn, escapes = hv_routing.plan_analog_hv_routes(
+            {"groups": [group]}, reports, origins, pll_layout.placed_extent(reports, origins)
+        )
+        self.assertEqual(set(escapes), {("pair", p["name"]) for p in report["ports"]})
+        self.assertEqual({row["net"] for row in conn}, {"GND", "IN"})
+
     def test_single_and_two_row_mos_arrays_generate_spanning_hv_legs(self):
         block = {
             "name": "vco_ring5",
@@ -116,6 +138,22 @@ class AnalogHvRoutingTests(unittest.TestCase):
             block, reports, origins, extent, escapes
         )
         self.assertEqual([p["net"] for p in promoted], ["VDD", "GND", "VCTRL", "CLK"])
+
+
+class KltInterpreterTests(unittest.TestCase):
+    def test_bare_klt_and_symlink_use_the_installed_interpreter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "venv" / "bin"
+            bin_dir.mkdir(parents=True)
+            tool = bin_dir / "klt"
+            tool.touch(mode=0o755)
+            python = bin_dir / "python"
+            python.symlink_to(sys.executable)
+            (root / "klt").symlink_to(tool)
+            for directory in (bin_dir, root):
+                with self.subTest(directory=directory), patch.dict(os.environ, PATH=str(directory)):
+                    self.assertEqual(hv_routing._klt_python("klt"), str(python))
 
 
 class LoopFilterHvRoutingTests(unittest.TestCase):

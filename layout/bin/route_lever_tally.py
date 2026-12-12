@@ -301,7 +301,11 @@ def audit_multi_label_connectivity(
     plan: dict[str, Any],
     reference_spice_text: str,
 ) -> dict[str, Any]:
-    """Audit extracted multi-label nodes against schematic device-terminal ownership."""
+    """Check each multi-label net's allowed (layout group, device class, terminal type).
+
+    A standard-cell instance or a MOS array is one group. Its devices share
+    allowances, so this check cannot distinguish every connection within it.
+    """
     extract_path = spot_dir / "extract.json"
     extract = _load(extract_path) if extract_path.is_file() else {}
     devices = extract.get("devices") or []

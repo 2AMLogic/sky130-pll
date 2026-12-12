@@ -24,8 +24,9 @@ internally on the existing floorplan (113/113 block nets: `pfd_cp` 35/35,
 nets route in full (12/12 legs, 0 warnings), and all 11/11 chip pins are
 promoted (including output `CLK` via `clk_buf.CLKOUT`). Extraction reads each
 supply as one node across every block that uses that supply, reports 0
-unexplained multi-label nodes, and passes the device-terminal connectivity
-audit on all 53/53 multi-label nodes (0 unexpected device terminals). Both
+unexplained multi-label nodes, and passes the group ownership check on all
+53 multi-label nodes. The [record erratum](reports/20261211-235758-ff0aeb16/errata.md)
+describes the check's resolution within each cell or array. Both
 the shipped unrouted stream (all 38 GDS files, `plan.json`, and `drc.json`
 byte-identical to `20261211-185726-5968b20e`) and the routed build
 (`route-spot-check/pll_top.gds`, retained in the artifact store) report 0 DRC
@@ -936,7 +937,7 @@ The `block-hv-routing` lever (`layout/bin/hv_routing.py`, enabled in the
 default routed build) completes block-internal routing across all five blocks,
 all six inter-block routes, and all 11/11 chip pins on the existing floorplan,
 achieving a clean whole-PLL `klt lvs` `match` with 0 DRC violations and 0
-device-terminal connectivity audit findings. See the
+group ownership findings. See the
 [record](reports/20261211-235758-ff0aeb16/record.md) (manifest
 `manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json`, 179
 objects including `route-spot-check/pll_top.gds`). The shipped unrouted stream
@@ -950,7 +951,7 @@ objects including `route-spot-check/pll_top.gds`). The shipped unrouted stream
 | Total legs drawn (blocks + top) | 226 / 493 | **339 / 339** (0 declined) |
 | Chip pins promoted to `pll_top` | 10 / 11 (missing `CLK`) | **11 / 11** (`VDD`, `GND`, `REF`, `RESETB`, `NSEL0..5`, `CLK`) |
 | Routed-build DRC violations | 0 | **0** (`status: clean`) |
-| Unexplained multi-label nodes | 0 (11 name-level candidates) | **0** (**53 / 53** pass device-terminal connectivity audit) |
+| Unexplained multi-label nodes | 0 (11 name-level candidates) | **0** (**53 / 53** pass the group ownership check) |
 | `net.supply_fragmented` | 0 | **0** (every block that uses each supply) |
 | `body_verification.status` | `verified` (573 MOS) | **`verified`** (573 / 573 MOS) |
 | Whole-PLL `klt lvs` matched nets / devices | 4 / 310, 21 / 579 | **310 / 310**, **579 / 579** |
@@ -959,14 +960,15 @@ objects including `route-spot-check/pll_top.gds`). The shipped unrouted stream
 What `block-hv-routing` does on the existing floorplan:
 
 - **Analog blocks (`pfd_cp`, `vco_ring5`, `clk_buf`):** uses `gen-compose`'s
-  plane-bearing waypoints (`#2930`) with `routing.minimal_ladder: true` and 1
-  `TAP_S` guard-ring tie per `mos_array`. Single-row devices climb straight on
+  plane-bearing waypoints (`#2930`) with `routing.minimal_ladder: true`.
+  When `tap-ring` is enabled, each MOS array also routes its `TAP_S` tie.
+  Single-row devices climb straight on
   `metal3` (`met2`) (S/D south, G north); two-row arrays split Row 0 south and
   Row 1 north with `G` escaping east on `metal2` into the inter-column channel.
   Horizontal trunks run on `metal4` (`met3`) in north/south block channels, and
   S-to-N bridges stay on `pfd_cp`'s west edge and `vco_ring5`/`clk_buf`'s east
   edges so adjacent blocks never overlap.
-- **Loop filter (`loop_filter`):** in the routed build only, `draw_mim_cap`
+- **Loop filter (`loop_filter`):** when block HV routing is active, `draw_mim_cap`
   adds a DRC-clean `via3` `(70/44)` + `met4` `(71/20)` top-plate contact inside
   `capm` (preserving the exact capacitor bbox), allowing all 4 nets (`GND`,
   `Z1`, `CP`, `VCTRL`) to route cleanly with disjoint west-channel tracks and
@@ -985,11 +987,12 @@ What `block-hv-routing` does on the existing floorplan:
   (`1.6 um`) and `GND`, `FBCLK`, and `VCOCLK` on `metal5` (with
   `loop_filter.GND` stepping onto `metal3` outside `capm`), and promotes all
   11/11 chip pins including `CLK` -> `clk_buf.CLKOUT`.
-- **Device-terminal connectivity audit:** `route_lever_tally.audit_multi_label_connectivity`
-  checks every extracted device terminal (`instance_path`, `class`, normalized
-  terminal) on all 53 multi-label nodes against `plan.json` and `reference.spice`
-  (passing 53/53 with 0 findings; verified with a wrong-instance negative control
-  in `layout/tests/test_route_lever_tally.py`).
+- **Multi-label group ownership.** For each multi-label node, the check finds
+  the schematic net that owns its labels. It checks each attached terminal's
+  layout group, device class, and terminal type against that net. All 53 nodes
+  passed. A gate moved to a different input of the same mux can still pass
+  when both inputs allow NFET gates. MOS array members also share allowances.
+  The whole-PLL LVS result supplies the independent topology comparison.
 - **Warnings-only LVS disclosure:** `klt lvs` reports `status: match` and
   `error_count: 0`, with 6 warnings-only entries: `device.geometry_not_compared`
   (2: `res_xhigh_po`, `sky130_fd_pr__model__cap_mim`), `device.placeholder_value`

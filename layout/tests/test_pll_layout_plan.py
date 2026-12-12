@@ -364,6 +364,22 @@ class LvsReferenceTextTests(unittest.TestCase):
 
 
 class RouteLeverTests(unittest.TestCase):
+    def test_mim_top_contact_tracks_effective_block_hv_routing(self):
+        hv = {"top-connectivity", "divider-terminals", "top-interblock-routing", "block-hv-routing"}
+        cases = [(True, hv, True), (False, hv, False)]
+        cases.extend((True, hv - {lever}, False) for lever in hv)
+        cap = {"id": "C1", "params": {"w_um": 5.0, "l_um": 5.0}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for route, levers, active in cases:
+                with self.subTest(route=route, levers=levers):
+                    builder = pll_layout.Builder("klt", "sky130A", Path(tmp), route, frozenset(levers))
+                    with patch.object(builder, "_run", return_value="{}"):
+                        report = builder.draw_mim_cap(cap)
+                    shapes = json.loads((Path(tmp) / "draw.C1.params.json").read_text())["shapes"]
+                    self.assertEqual([70, 44] in [s["layer"] for s in shapes], active)
+                    top = next(p for p in report["ports"] if p["name"] == "TOP")
+                    self.assertEqual(top["layer"]["layer"] == 71, active)
+
     """Issue #548's lever-selection pure half: what the routed build asks
     for is derived (supplies from the schematic's own iopin markers, the
     fanout set from the plan's pin counts), never typed in, and the

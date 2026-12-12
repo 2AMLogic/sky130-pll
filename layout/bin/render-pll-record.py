@@ -807,24 +807,26 @@ def _render_routing_spotcheck(
         findings_list = audit.get("findings") or []
         if audit.get("passed"):
             a(
-                f"Multi-label device-terminal connectivity audit: PASS "
-                f"({audited_count}/{audited_count} extracted multi-label nodes "
-                "audited against schematic device-instance and terminal ownership; "
-                "0 unexpected device terminals)."
+                f"Multi-label group ownership check passed for {audited_count} nodes. "
+                "On each net, the schematic allows the observed device class and "
+                "terminal type in its layout group."
             )
         else:
             a(
-                f"Multi-label device-terminal connectivity audit: FAIL "
-                f"({len(findings_list)} unexpected device-terminal finding(s) across "
-                f"{audited_count} audited multi-label nodes)."
+                f"Multi-label group ownership check failed with {len(findings_list)} "
+                f"findings across {audited_count} nodes."
             )
+        a(
+            "Moving a terminal between inputs of the same standard cell or between "
+            "members of a MOS array can pass this check. Whole-PLL LVS compares "
+            "the circuit topology."
+        )
         a("")
     else:
         a(
             "A connection to a same-named pin on the wrong instance can pass "
-            "this check. Establishing connectivity requires a device-terminal "
-            "connectivity audit. The shipped stream is unrouted, and the routed "
-            "spot-check still leaves many block-internal nets undrawn."
+            "the label check. This record has no group ownership result. "
+            "The whole-PLL LVS comparison checks circuit topology."
         )
         a("")
     a(
@@ -1537,11 +1539,11 @@ def main() -> int:
         if audit is not None:
             checks.append(
                 (
-                    "Multi-label device-terminal connectivity audit",
+                    "Multi-label group ownership check",
                     bool(audit.get("passed")),
                     (
                         f"{audit.get('audited_nodes', 0)} multi-label nodes audited, "
-                        f"{len(audit.get('findings') or [])} unexpected device-terminal findings"
+                        f"{len(audit.get('findings') or [])} group ownership findings"
                     ),
                 )
             )

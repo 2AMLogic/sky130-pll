@@ -16,6 +16,7 @@ for path in (REPO_ROOT, LAYOUT_BIN):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
+from pll_layout import build_plan
 from route_lever_tally import (
     audit_multi_label_connectivity,
     declared_alias_nodes,
@@ -171,8 +172,31 @@ class MergedNodesTests(unittest.TestCase):
         self.assertIn("0 unexplained multi-label nodes", text)
         self.assertIn("name-level alias candidates", text)
         self.assertIn("`A|NSEL0`", text)
-        self.assertIn("device-terminal connectivity audit", text)
+        self.assertIn("no group ownership result", text)
         self.assertNotIn("No drawn short", text)
+
+    def test_same_mux_gate_on_other_data_input_is_within_group_ownership(self):
+        plan = build_plan((REPO_ROOT / "design/top/netlist/top.spice").read_text())
+        # The mux data pins each permit NFET gates. Its two XOR drivers
+        # contribute the X label to the distinct DDEC1 and L1 nets.
+        ref = (
+            ".subckt sky130_fd_sc_hd__mux2_2 A0 A1 S VGND VNB VPB VPWR X\n"
+            "X0 n0 A0 VGND VNB sky130_fd_pr__nfet_01v8\n"
+            "X1 n1 A1 VGND VNB sky130_fd_pr__nfet_01v8\n.ends\n"
+            ".subckt sky130_fd_sc_hd__xor2_2 A B VGND VNB VPB VPWR X\n.ends\n"
+        )
+        gate = {
+            "name": "$75",
+            "class": "nfet",
+            "instance_path": [{"cell": "pll_divider_intN"}, {"cell": "divider_intN_XLDMUX1__mux2_2"}],
+            "nets": {"g": "A0|DDEC1|X"},
+        }
+        for node in ("A0|DDEC1|X", "A1|L1|X"):
+            with self.subTest(node=node):
+                gate["nets"]["g"] = node
+                (self.spot_dir / "extract.json").write_text(json.dumps({"devices": [gate]}))
+                audit = audit_multi_label_connectivity(self.spot_dir, plan, ref)
+                self.assertEqual(audit, {"passed": True, "audited_nodes": 1, "findings": []})
 
     def test_device_terminal_audit_catches_wrong_instance_and_wrong_terminal_shorts(self):
         plan = {

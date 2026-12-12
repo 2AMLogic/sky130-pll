@@ -1059,6 +1059,9 @@ class Builder:
         #: touches request fields the unrouted build never emits
         #: (`connectivity[]`/`routing`).
         self.route_levers = route_levers
+        self.block_hv_routing = route and {
+            "top-connectivity", "divider-terminals", "top-interblock-routing", "block-hv-routing"
+        }.issubset(route_levers)
         self.cells_cache: dict[str, dict[str, Any]] = {}
 
     def _run(self, args: list[str], *, ok_returncodes: tuple[int, ...] = (0,)) -> str:
@@ -1155,7 +1158,6 @@ class Builder:
         w_um = group["params"]["w_um"]
         l_um = group["params"]["l_um"]
         margin = CAP_BOTTOM_MARGIN_UM
-        routed_top_contact = self.route and "block-hv-routing" in self.route_levers
         shapes: list[dict[str, Any]] = [
             {
                 "layer": list(CAP_LAYERS["met3"]),
@@ -1166,7 +1168,7 @@ class Builder:
                 "rect_um": [margin, margin, margin + w_um, margin + l_um],
             },
         ]
-        if routed_top_contact:
+        if self.block_hv_routing:
             cx = round(margin + w_um / 2.0, 3)
             cy_via = round(margin + 0.55, 3)
             shapes.extend(
@@ -1218,7 +1220,7 @@ class Builder:
                 "width_um": 0.70,
                 "direction_deg": 270,
             }
-            if routed_top_contact
+            if self.block_hv_routing
             else {
                 "name": "TOP",
                 "layer": {"layer": CAP_LAYERS["capm"][0], "datatype": CAP_LAYERS["capm"][1]},
@@ -1978,7 +1980,7 @@ def build(
     nesting = builder.route and "top-connectivity" in builder.route_levers
     div_terminals = nesting and "divider-terminals" in builder.route_levers
     interblock = nesting and "top-interblock-routing" in builder.route_levers
-    block_hv = interblock and div_terminals and "block-hv-routing" in builder.route_levers
+    block_hv = builder.block_hv_routing
     connectivity_by_block = {
         block["name"]: block_connectivity(block, tap_ports=taps)
         for block in plan["blocks"]

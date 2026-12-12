@@ -8,6 +8,7 @@ import itertools
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -105,6 +106,8 @@ def plan_analog_hv_routes(
     group_kind = {g["id"]: g["kind"] for g in block["groups"]}
     for group in block["groups"]:
         if group["kind"] != "mos_array":
+            continue
+        if not any(p["name"] == "TAP_S" for p in reports[group["id"]]["ports"]):
             continue
         bulks = {member["bulk"] for member in group["members"]}
         if len(bulks) != 1:
@@ -820,12 +823,13 @@ def plan_top_full_hv_routes(
 
 
 def _klt_python(klt_bin: str) -> str:
-    sibling = Path(klt_bin).parent / "python"
-    if sibling.is_file():
-        return str(sibling)
-    sibling3 = Path(klt_bin).parent / "python3"
-    if sibling3.is_file():
-        return str(sibling3)
+    executable = shutil.which(klt_bin)
+    if executable:
+        bin_dir = Path(executable).resolve().parent
+        for name in ("python", "python3"):
+            interpreter = shutil.which(str(bin_dir / name))
+            if interpreter:
+                return interpreter
     return sys.executable
 
 
