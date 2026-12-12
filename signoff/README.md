@@ -432,46 +432,87 @@ turning those into green rows would still mean citing evidence that does not
 support them. A row that goes green for the wrong reason is worse than a red
 one.
 
-**4. A real, clean `klt` envelope exists — and still does not answer the whole
-item.** Item **11** (power delivery, structural) is the one row where a
-citable envelope already sits in this repo: `layout/pll/erc-supply-spec.json`
-and the `klt erc --format json` report under `layout/pll/erc-reports/LATEST`,
-which reports `status: "clean"`, `erc_finding_count: 0`, pinned by content hash
-to the same `pll_top.gds` item 3 cites. It establishes **two of item 11's three
-rules** — one electrical island per declared supply, and no supply short. The
-third, `erc.missing_tie`, is **not computed**: the spec declares no `ties[]`,
-because declaring one collapses a standard-cell layout into a single island and
-reports a false supply short
-([klayout-tools#2169](https://github.com/2AMLogic/klayout-tools/issues/2169)),
-and `klt erc`'s own contract is that an omitted `ties[]` means the rule never
-runs — so the zero in that report is an absence of evidence, not evidence of
-absence. The declared supplies also cover one block of four: `VPWR`/`VGND` are
-the `sky130_fd_sc_hd` cells' own power pins and come entirely from the
-divider's abutted cell row, while the three custom-drawn analog blocks carry no
-supply labels and no rails at all because the layout is unrouted (issue #156,
-open). Citing that envelope would render item 11 green on two thirds of a
-claim — the same trade §3 declines, so it is declined here too. The full read
-is `docs/t1-gap.md` § "Item 11 in detail"; #147, which asked for the spec and
-the report, is closed because they now exist.
+**4. A real, clean `klt` envelope exists — now for the routed PLL, still
+uncited in the manifest pending T1 signoff integration.** Item **11** (power
+delivery, structural) remains uncited in `signoff/block-manifest.json`, so both
+item 11 rows (`11.analog` and `11.digital`) stay graded `unmet` with `reason:
+"no_evidence"` in `signoff/tier-report.json`. Two dated `klt erc --format json`
+records sit under `layout/pll/erc-reports/`, covering two different streams and
+check scopes:
 
-When #156 closes and the tie rule can actually run, item 11 is the next row to
-cite — and citing it is not a one-line manifest edit. Guard 2 below matches
-`layout/<dir>/reports/<record-id>/…` literally; a citation under the sibling
-`layout/pll/erc-reports/…` tree does not match that pattern and would be
-silently skipped, leaving the new citation with no superseded-record check at
-all. Extending the pattern is part of the work of citing item 11, not a
-follow-up to it.
+- **Superseded unrouted record
+  ([`20261020-165500-ba142d6`](../layout/pll/erc-reports/20261020-165500-ba142d6/record.md)).**
+  Pinned to the unrouted `pll_top.gds` item 3 currently cites, that run
+  reported `erc_status: "clean"` (`status: "clean_partial"`,
+  `erc_finding_count: 0`), establishing two of item 11's three ERC rules — one
+  electrical island per declared supply and zero supply shorts — over
+  `VPWR`/`VGND` from the divider's abutted `sky130_fd_sc_hd` standard-cell row
+  alone, while the unrouted analog blocks carried no supply labels or rails.
+  The third rule, `erc.missing_tie`, was **not computed** (`no_ties_declared`):
+  the spec omitted `ties[]` because declaring one collapsed a standard-cell
+  layout into a single island and reported a false supply short
+  ([klayout-tools#2169](https://github.com/2AMLogic/klayout-tools/issues/2169)),
+  and `klt erc`'s own contract is that an omitted `ties[]` means the rule never
+  runs — so the zero in that report was an absence of evidence, not evidence of
+  absence. Citing that superseded envelope would have rendered item 11 green on
+  two thirds of a claim over one partition — the same trade §3 declines — so
+  the manifest declined to cite it.
+- **Current routed record
+  ([`20261212-125500-372b29aa`](../layout/pll/erc-reports/20261212-125500-372b29aa/record.md),
+  selected by `layout/pll/erc-reports/LATEST`).** Produced under issue #156 (PR
+  #819) with the updated `layout/pll/erc-supply-spec.json` (`--deck sky130`)
+  against the routed PLL stream (`route-spot-check/pll_top.gds`, retained in
+  the artifact store under
+  [layout record `20261211-235758-ff0aeb16`](../layout/pll/reports/20261211-235758-ff0aeb16/record.md),
+  issue #18 / PR #814), this run supersedes `20261020-165500-ba142d6`. It
+  reports `erc_status: "clean"` and `erc_finding_count: 0` across the full
+  `li1`..`met5` stackup: one connected electrical island each for `VDD` and
+  `GND` (zero `erc.unconnected_net`, with per-block cross-checks confirming
+  every block that uses a rail — including all 44 `VPWR` and 44 `VGND` divider
+  labels tied to promoted `VDD`/`GND` ports — lands on those top-level
+  islands), zero `erc.supply_short` (including `erc.supply_short.substrate`),
+  and zero findings from the enabled `nwell_tie` rule
+  (`erc_coverage.missing_tie_checked: true`, `skipped: []`, `inapplicable: []`,
+  after confirming `klayout-tools#2169` is resolved in the pinned layout `klt`
+  build). Its overall `status: "clean_partial"` reflects sky130's built-in
+  antenna table covering `poly`..`met2` only (no built-in `met3`..`met5`
+  antenna limits; all 161 gate nets report `antenna_verdict: "pass_partial"`).
+  Because sky130 uses a native p-substrate with no drawn `pwell` layer, no
+  drawn `well_layer` exists for a marker-driven `ties[]` entry; the record
+  documents p-substrate ties via independent tap-geometry inspection on the
+  same routed stream (all 28 `tap.drawing` shapes — 14 N+ on `VDD` and 14 P+ on
+  `GND` — contacted through 211 `licon1` contacts) and the routed LVS evidence
+  in
+  [layout record `20261211-235758-ff0aeb16`](../layout/pll/reports/20261211-235758-ff0aeb16/record.md)
+  (`status: "match"`, 310/310 nets, 579/579 devices, 0 errors,
+  `net.supply_fragmented: 0`, and `body_verification.status: "verified"`).
+
+The full read is `docs/t1-gap.md` § "Item 11 in detail"; #147 stood up the
+initial spec and report, and #156 closed with the routed whole-PLL run. Formal
+citation of item 11 in `signoff/block-manifest.json` belongs to the T1 gap work
+tracked in #380, and citing it is not a one-line manifest edit. Guard 2 below
+matches `layout/<dir>/reports/<record-id>/…` literally; a citation under the
+sibling `layout/pll/erc-reports/…` tree does not match that pattern and would
+be silently skipped, leaving the new citation with no superseded-record check
+at all. Extending the pattern — alongside the co-cited routed LVS report that
+`klt signoff` requires for item 11 and the layout `LATEST` pointer alignment
+(#459) — is part of the work of citing item 11, not a follow-up to it.
 
 **4b. A real `klt` envelope exists, but it declares no negative control — so
 citing it is still refused, now by guard 3's narrowed form, while the grader
 itself says "undersized".** Item **6** (statistical claims carry Monte Carlo
-evidence) is the second instance of §4's trade, arriving from the opposite
-direction: item 11's envelope is *clean* and answers two thirds of its claim,
-while item 6's envelope is an honest report of a **failing, unsized** campaign
-that the pre-0.7.0 grader graded as passing. It is also the one
-instance of the trade this repo stopped taking on trust: §3's and §4's
-declines are prose, enforced only by whoever reads them, while this one is a
-check (issue #182 — see "Three guards this repo adds" below, guard 3).
+evidence) is the second instance of the partial-evidence trade §4 originally
+declined, arriving from the opposite direction: item 11's superseded
+divider-only envelope
+([`20261020-165500-ba142d6`](../layout/pll/erc-reports/20261020-165500-ba142d6/record.md))
+was *clean* on two thirds of its ERC rules with `erc.missing_tie` uncomputed
+(before [`20261212-125500-372b29aa`](../layout/pll/erc-reports/20261212-125500-372b29aa/record.md)
+covered the routed PLL and enabled `nwell_tie`), while item 6's envelope is an
+honest report of a **failing, unsized** campaign that the pre-0.7.0 grader
+graded as passing. It is also the one instance of that trade this repo stopped
+taking on trust: §3's and §4's declines are prose, enforced only by whoever
+reads them, while this one is a check (issue #182 — see "Three guards this repo
+adds" below, guard 3).
 
 The campaign and the report both exist. `sim/pll-lock-mc/records/20260924-222341-a9375a5.md`
 is row 9's Monte Carlo population (5 seeded local-mismatch + process draws at
