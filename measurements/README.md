@@ -170,8 +170,9 @@ already defines it, rather than inventing a third convention:
   A value that parser refuses -- a token that is not a record id, or a record
   id after prose -- supersedes nothing here: the aggregator only reads a
   committed record. Each id is then matched within the superseding record's
-  own `sim/<slug>/records/` only. Record ids are `<date>-<time>-<commit7>`
-  minted per campaign at one-second resolution, so two experiments can carry
+  own `sim/<slug>/records/` only. Record IDs use a date, time and abbreviated
+  commit (seven hex digits for the harness and eight for the original PLL
+  PEX record). IDs are minted per campaign, so two experiments can carry
   the same id, and only the experiment makes it unique.
 - **`layout/` records**: a record is superseded if it is not the one named
   by its block's `reports/LATEST` pointer file (`layout/README.md`'s
