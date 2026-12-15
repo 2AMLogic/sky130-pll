@@ -1,13 +1,17 @@
-# DR-017: phase-window band miss — no tap count of the measured delay chains fits; proposed response
+# DR-017: measured phase-window band miss and selection of a PVT-tracking window
 
-- **Status**: proposed. This record ratifies nothing: DR-007 stays `proposed`,
-  spec row 16 stays DRAFT, and every band value below is unchanged. See
-  "Status notes" for what ratifies it.
+- **Status**: ratified. Operator ruling on issue #823 (2026-12-15, attended
+  `/fleet:decide` round `20261214-r42`, question `r42-b02`, option `a`): ratify
+  DR-017 and pursue a PVT-tracking phase window; both DR-007 bands stay. The
+  ratifying action is the approval and merge of this record's dedicated
+  ratification PR through the ratification workflow (see "Status notes").
+  The ruling ratifies this record only: DR-007 stays `proposed`, spec row 16
+  stays DRAFT, and every band value below is unchanged.
 - **Date**: 2026-11-15
 - **Author**: Builder agent (issue #438)
 - **Ratifies against / input to**: responds to the measured phase-window miss
-  of #275 (`sim/lockdet-timing/phase/README.md`); input to #260 (standalone
-  LOCK circuit), #261 and #231
+  of #275 (`sim/lockdet-timing/phase/README.md`); ratified by the operator
+  ruling on #823; input to #260 (standalone LOCK circuit), #261 and #231
 - **Supersedes**: none
 
 ## Context
@@ -23,22 +27,29 @@ ss/−40 °C/1.62 V), and the spread is dominated by process and supply (about
 2.4×), not temperature.
 
 Because the phase products miss their bands, `handoff_ready` is false and the
-lock-detector line (#260, #261, #231; spec row 16, still DRAFT) is blocked:
-`design/lock-detector/DESIGN.md` (Verdict) records that #260 stays blocked
-"pending a separately argued superseding decision record". This record is
-that argument. It tabulates the committed measurements, shows the miss is
-structural rather than a wrong tap count, weighs the response options, and
-recommends one — without running anything (no new simulation; every figure
-below is lifted from committed records, cited by record id).
+lock-detector line (#260, #261, #231; spec row 16, still DRAFT) is blocked.
+When this record was proposed, `design/lock-detector/DESIGN.md` (Verdict)
+recorded #260 as blocked "pending a separately argued superseding decision
+record". The two tested chain lengths per cell establish the misses for the
+built candidates. To estimate what a change in tap count could achieve, this
+record extrapolates their measured delays under proportional scaling. The
+operator selected the tracking-window response on #823 (2026-12-15).
 
 ### Measured envelope (all four 45/45 records)
 
-From the `### Full PVT grid` table of `sim/lockdet-timing/phase/README.md`.
-Per-stage values are the committed chain totals divided by the stage counts of
-the same README's Candidates table (`s50`: 7 acquisition / 18 release stages
-of `sky130_fd_sc_hd__clkdlybuf4s50_1`; `s25`: 14 / 39 stages of
-`sky130_fd_sc_hd__clkdlybuf4s25_1`); the cells in each chain are identical, so
-the division is the committed average stage delay, tap load included.
+The four #275 phase records listed below used open_pdks `c6d73a35`. All
+phase measurements and estimates derived from them in this record refer to
+that pin. The generator now uses `f6eeac7` (`sim/pdk.json`). The phase
+campaign README documents that the inlined cell decks match across the two
+pins. A window measurement also depends on the corner models.
+
+The table rounds to 0.001 ns. Per-stage values are chain delays divided by
+the built stage counts in `sim/lockdet-timing/phase/README.md`: 7 acquisition
+and 18 release stages of `sky130_fd_sc_hd__clkdlybuf4s50_1` (`s50`), or
+14 and 39 stages of `sky130_fd_sc_hd__clkdlybuf4s25_1` (`s25`). Interior
+stages drive another cell input, while the final stage drives a 10 fF load.
+For example, at ff/−40 °C/1.98 V, the two `s50` rising chains average
+269.276 ps/stage over 7 stages and 263.614 ps/stage over 18 stages.
 
 | record | candidate · polarity | `W_acq` measured (ns) | `W_rel` measured (ns) | per-stage acq (ns) | per-stage rel (ns) |
 |---|---|---|---|---|---|
@@ -49,133 +60,121 @@ the division is the committed average stage delay, tap load included.
 
 Both Table 2 invariants pass in all four records (the reducer's cross-window
 checks): max(`W_acq`) < min(`W_rel`) strict, and max(`W_rel`) < 12 ns strict.
-The misses are band misses only. The overall per-stage spread across PVT is
-2.46× for the `s25` cell (0.118–0.290 ns) and 2.95× for the `s50` cell
-(0.222–0.655 ns).
+All four built candidate/polarity combinations miss the release band. Both
+rising-edge candidates also miss the acquisition band.
 
 ### Band-fit arithmetic
 
-A chain of k identical stages realizes `W = k · d`, where `d` is the
-per-stage delay spanning `[d_min, d_max]` over the grid. The band `[L, U]`
-contains the whole envelope iff `k ≥ L/d_min` and `k ≤ U/d_max`; an integer k
-exists iff `d_max/d_min ≤ U/L`, i.e. the band's own ratio must be at least
-the per-stage PVT spread ratio.
+For each chain and edge, let `d_min` and `d_max` be the minimum and maximum
+measured delay divided by the built stage count. The proportional model
+estimates the width at a different count `k` as `W(k) = k · d` at each PVT
+point. It assumes the same average stage delay at the new length. The
+measurements above leave the end-load contribution at untested lengths open.
 
-The release band's ratio is 10.0/4.5 = **2.222**. The measured release
-per-stage spread ratio is 2.44 (`s50` rising), 2.30 (`s50` falling), 2.33
-(`s25` rising) and 2.26 (`s25` falling) — **larger than 2.222 in every
-polarity**. The integer windows are empty:
+For a band `[L, U]`, the model allows real counts from `L/d_min` through
+`U/d_max` when `d_max/d_min ≤ U/L`. A positive integer count fits exactly
+when **`ceil(L/d_min) ≤ floor(U/d_max)`**. The table uses unrounded record
+values, with the acquisition and release averages taken from their respective
+chains.
 
-| candidate · polarity | release: k must satisfy | result | acquisition: k must satisfy | result |
-|---|---|---|---|---|
-| `s50` rising | k ≥ 18 and k ≤ 15 | no k | k = 6 | k = 6 would fit |
-| `s50` falling | k ≥ 21 and k ≤ 19 | no k | k = 7 | k = 7 fits (the built chain) |
-| `s25` rising | k ≥ 37 and k ≤ 35 | no k | k = 13 | k = 13 would fit |
-| `s25` falling | k ≥ 39 and k ≤ 37 | no k | k = 13 or 14 | k = 13–14 would fit |
+| candidate · polarity | acquisition counts in model | minimum release count | maximum release count | measured release ratio |
+|---|---|---:|---:|---:|
+| `s50` rising | 6 | 18 | 15 | 2.44 |
+| `s50` falling | 7 (built) | 21 | 19 | 2.30 |
+| `s25` rising | 13 | 37 | 35 | 2.33 |
+| `s25` falling | 13 or 14 (14 built) | 39 | 37 | 2.26 |
 
-**No stage count of the existing `clkdlybuf4s50_1` / `clkdlybuf4s25_1` chains
-fits both bands across the whole grid.** The release band alone is
-unreachable at any tap count, in either polarity: scaling the tap count
-scales the whole envelope, so it cannot narrow a spread ratio that already
-exceeds the band ratio. The acquisition band (ratio 4.0/1.5 = 2.667) is wide
-enough and could be re-centered by a shorter chain — which is exactly why the
-release band, not the acquisition band, is the structural blocker. This is a
-fully measured miss: the crossing extremes all sit at ff and ss corners of
-the same 45-point grid.
+All four release ratios exceed the band's ratio of 10.0/4.5 ≈ 2.222.
+Under proportional scaling, every release interval is empty, so the model
+predicts that changing the tap count alone would miss at least one band.
+A physical verdict for another length would require its own measurements
+or a bound on how its average stage delay changes with length.
 
 ## Decision
 
-**Proposed, not ratified:** the response to the phase-window miss is to
-abandon absolute delay chains as the window realization and direct the
-follow-up design (#260/#231) at a **PVT-tracking window**: a structure whose
-window width is set by a ratio or difference of matched standard-cell delays,
-so process and supply variation cancels first-order instead of appearing as a
-2.3–2.4× envelope spread. The DR-007 contract (Tables 1 and 2, the bands, the
-invariants) is unchanged by this record; the realization inside it changes.
-No tap is selected from #275's candidates, and none can be — the arithmetic
-above closes that door on committed evidence. Until a tracking structure (or
-an alternative below) passes its own 45-point grid, #260/#261 stay blocked
-and row 16 stays DRAFT. A cheaper variant of the same requirement — swapping
-in a different fixed delay primitive — is acceptable only if a cell is first
-shown to spread less than 2.222× over this exact grid, which committed
-evidence today does not provide for any measured cell.
+The operator selected **a PVT-tracking window** on #823 (2026-12-15, option
+`a`, alternative B below). Both built candidates missed the release band,
+and the proportional estimate gives no release tap count for either cell.
+The ruling retains both DR-007 Table 2 bands and directs the follow-up
+design toward a standard-cell structure that can hold the window widths in
+nanoseconds across PVT. Whether tracking can achieve that is a hypothesis
+for characterization. The absolute time reference or compensation mechanism
+and its residual spread are open design questions.
+
+Standalone implementation in #260 requires a passing 45-point physical
+characterization record for the selected PVT-tracking window structure, with
+complete coverage in both edge polarities, rising-edge windows within both
+DR-007 bands, and strict passes for both invariants under the existing
+reducer (see "Confirming measurement"). Until that record passes, #260 and
+#261 stay blocked and spec row 16 stays DRAFT.
 
 ## Alternatives considered
 
 ### A. A different fixed delay primitive (swap the cell, keep the chain)
 
-Replace `clkdlybuf4s50_1`/`clkdlybuf4s25_1` with another standard cell whose
-per-stage PVT spread ratio is below 2.222 over the same grid.
+A different fixed-delay cell would need a release spread ratio at most
+10.0/4.5 under the proportional model and an integer count in each band.
+The proposed chain lengths would still need physical characterization.
 
-- **Cost**: no committed evidence shows such a cell. Measured spreads over
-  this grid: `clkdlybuf4s50_1` 2.95×, `clkdlybuf4s25_1` 2.46×, and the
-  `buf_1` watchdog ring 2.30× (tick 161.4–371.2 ns, 45/45 record
-  `lt-20261105-202135-163927`) — every standard-cell delay measured in this
-  repository so far spreads ≥ 2.26×. `dlygate4sd3_1` is additionally **not
-  simulable at ss** with this PDK pin (BSIM4 model abort; the watchdog
-  predecessor was rejected for it, `design/lock-detector/DESIGN.md` §
-  "Rejected predecessor"). Finding a candidate means characterizing further
-  cells with the full campaign before any LOCK design starts, and it may find
-  nothing: the library may simply not contain a cell this flat.
-- **Invariant re-check**: unchanged bands mean the invariants are unchanged —
+- **Characterization cost.** The measured release ratios of 2.26–2.44 in the
+  four phase records all exceed 10.0/4.5. The `buf_1` watchdog ring also
+  showed a 2.30× tick spread in its own 45-point record
+  (`lt-20261105-202135-163927`, pin `f6eeac7`). The earlier watchdog trial
+  with `dlygate4sd3_1` encountered a BSIM4 model abort at ss (see "Rejected
+  predecessor" in `design/lock-detector/DESIGN.md`). A search for a different
+  cell would require a new campaign. The fixed-delay swap was option `b` on
+  #823. The operator selected option `a`, the tracking window.
+- **Invariant re-check.** The DR-007 bands imply both invariants.
   `W_acq,max ≤ 4.0 < 4.5 ≤ W_rel,min` and `W_rel,max ≤ 10.0 < 12 ns` hold by
-  construction for any primitive that meets both bands. The invariants
-  themselves never bound this swap (they already pass in all four records);
-  the release *band* is what no cell demonstrably fits.
+  construction for any primitive that meets both bands.
 
-### B. A PVT-tracking window realization (recommended)
+### B. A PVT-tracking window (selected on #823, option `a`)
 
-Set the window width from a ratio or difference of matched delays rather than
-one absolute chain delay, so the dominant process/supply variation cancels;
-stay all standard-cell (DR-007's architecture constraint).
+DR-007 requires a standard-cell realization. If two matched paths have
+delays `s·a` and `s·b` at a corner, their difference `s·(a−b)` retains the
+same fractional drift as the common factor `s`. Their ratio `a/b` cancels
+that factor but has no time units. The follow-up design must identify what
+sets the absolute width in nanoseconds and characterize the residual
+variation for that mechanism. The four fixed-chain records provide no bound
+on that variation.
 
-- **Cost**: a new realization — new schematics, generator and decks, more
-  cells than a plain chain, and design work this record explicitly does not
-  do. It must also validate, in the assembled circuit (#260), the assumptions
-  the phase campaign declared but never validated: chain delay = window
-  half-width, and flop setup/hold and clock-to-Q offsets cancelling between
-  the compared arms, at the declared 10 fF / 100 ps load and slew.
-- **Invariant re-check**: bands unchanged, so both invariants still apply to
-  the realized windows: `W_acq,max < W_rel,min` strict and `W_rel,max < 12 ns`
-  strict. Tracking helps rather than hurts — the two windows co-vary with PVT
-  instead of spanning independently, so if they are sized correctly at
-  nominal (e.g. 2.5 and 6.0 ns, DR-007 Table 1) their envelopes shrink toward
-  the nominal values and both invariants gain margin. The record nevertheless
-  requires the same 45-point evidence of the realized windows before #260
-  unblocks (see "Consequences").
+- **Implementation and validation.** A new structure needs schematics, decks
+  and characterization. In #260 the assembled circuit must also validate the
+  mapping from the primitive's delay to the window half-width, including
+  setup/hold and clock-to-Q offsets, actual tap loads and slew. The phase
+  campaign used a 10 fF load and 100 ps input slew.
+- **Invariant re-check.** The reducer compares the *largest* acquisition
+  width with the *smallest* release width across the entire grid. These
+  widths can occur at different corners even when both widths move together
+  at each corner. The tracking campaign must measure both envelopes to
+  establish `W_acq,max < W_rel,min` and `W_rel,max < 12 ns`.
 
 ### C. Superseding band values (re-center or widen Table 2)
 
 Rewrite the bands to cover a measured envelope, e.g. `W_rel` [4.7, 11.1] ns
 for `s25` rising.
 
-- **Cost**: the bands protect derived contract needs, not preferences.
-  `W_rel,max < 12 ns` is the hard ceiling 0.3 × `T_ref,min` (25 MHz, 30 %
-  duty; DR-007 §2) that keeps a jittering `FBCLK` edge inside the pairing
-  interval `I_k` — and the measured envelopes reach 11.573 ns, under 4 %
-  from it. Accepting `s50` falling's floor (4.001 ns) would drop `W_rel,min`
-  to ≈4.0 and collide with the `W_acq` ceiling head-on (invariant becomes
-  4.0 < 4.0 — false) unless `W_acq`'s band were narrowed in the same stroke.
-  Worse, the contract's purpose — hysteresis sized to the loop's actual
-  locked jitter and static offset — is unmeasured (#231 owns that
-  measurement), so there is no evidence the wider window is safe *for its
-  purpose*; the edit would launder a measured miss into the spec without a
-  use-case argument. It would also require a superseding DR ratified by an
-  operator. **Not recommended now**; revisit only with #231's measured
-  jitter/offset in hand and margins argued on their own merits.
-- **Invariant re-check**: numerically satisfiable per polarity, with the
-  margins collapsing. Least-bad case `s25` rising: bands [1.7, 4.1] and
-  [4.7, 11.1] keep `W_acq,max < W_rel,min` by 0.6 ns and `W_rel,max < 12 ns`
-  by 0.9 ns. `s50` rising: [1.8, 4.6] and [4.75, 11.6] keep them by ≈0.1 ns
-  and ≈0.4 ns. `s50` falling cannot be accepted at all without also moving
-  the `W_acq` band (invariant collision above). The invariants survive only
-  by evaporating the margins they exist to provide.
+- **Cost.** The hard ceiling `W_rel,max < 12 ns` is 0.3 × `T_ref,min`
+  (25 MHz, 30 % duty, DR-007 §2). It keeps a jittering `FBCLK` edge inside
+  the pairing interval `I_k`. The measured `s50` rising release maximum
+  reaches 11.573 ns. Choosing a new limit requires independent evidence
+  about locked jitter and static offset from #231 and a superseding,
+  operator-ratified DR. On #823 the operator deferred band revision
+  (option `c`).
+- **Invariant re-check.** Illustrative bands [1.7, 4.1] and [4.7, 11.1] ns
+  contain the `s25` rising measurements and guarantee 0.6 ns of separation
+  and 0.9 ns below the pairing limit. For `s50` rising, [1.8, 4.6] and
+  [4.74, 11.6] ns include the measured release minimum of 4.745048 ns and
+  leave 0.14 ns and 0.4 ns, respectively. For `s50` falling, a release floor
+  at the measured minimum (4.001074 ns) is about 1.074 ps above the 4.0 ns
+  acquisition ceiling. Rounding the proposed floor down to 4.0 ns would let
+  the bands touch and lose the guarantee of strict separation. Both original
+  DR-007 bands apply under the selected option.
 
-### Confirming measurement (named, not run)
+### Confirming measurement required for #260
 
-For the recommended alternative B: a 45-point phase-window campaign on the
-tracking structure, executed exactly as #275's was — generate the
-structure's chains, run the complete tt/ff/ss/fs/sf × −40/27/125 °C ×
+Characterize the selected tracking structure over the same grid as #275.
+Generate decks for the proposed realization, run the complete tt/ff/ss/fs/sf × −40/27/125 °C ×
 1.62/1.8/1.98 V grid in both edge polarities through the batch backend, and
 reduce with `sim/harness/locktiming.py`'s **unchanged** bands and invariants.
 The confirmation passes iff the record is `physical`, `complete: true` (45/45
@@ -183,37 +182,43 @@ The confirmation passes iff the record is `physical`, `complete: true` (45/45
 rising point (the DR-007 selection basis; falling recorded alongside) and
 both invariants strict-pass. A nominal single-corner smoke precedes the grid,
 as in #275. Assembled-circuit validation of the flop-offset assumption then
-belongs to #260 and is a separate gate. This record does not run any of it.
+belongs to #260 and is a separate gate. This record does not run any of it,
+and neither does its ratification: the operator's ruling keeps this passing
+45-point record as the condition for standalone implementation in #260.
 
 ## Consequences
 
-- **Unblocks the route, not the line**: on ratification, #260's phase-window
-  blocker lifts conditional on the evidence gate above; #261 and #231 get a
-  direction to design against. Until then, `design/lock-detector/DESIGN.md`'s
-  verdict stands and row 16 stays DRAFT.
-- **#275's products are not selected, and cannot be**: the s50/s25 chains
-  remain committed evidence of the structural miss; no candidate, tap count
-  or polarity is carried forward as the window realization. The measurement
-  cost is sunk but not wasted — it is what makes this argument a measured
-  one.
+- **Unblocks the route, not the line**: with this record ratified, #260's
+  phase-window blocker is lifted as to the route — #261 and #231 get a
+  direction to design against, the PVT-tracking window — and stays closed as
+  to standalone implementation, conditional on the evidence gate above. Until
+  a 45/45 phase record for the tracking structure passes,
+  `design/lock-detector/DESIGN.md`'s verdict stands and row 16 stays DRAFT.
+- **Disposition of the fixed chains.** The #275 records document misses at
+  the built lengths. The proportional model predicts a release miss at
+  other counts of each cell. The operator chose a new tracking structure
+  for characterization.
 - **DR-007 is untouched**: Tables 1 and 2, the band constants and the
   executable reference stay as they are; `ContractValues`
   (`design/lock-detector/tests/test_lockdet_ref.py`) keeps pinning them. A
   tracking realization lives inside the existing contract; only alternative
   C would require a superseding DR and an operator-ratified band edit.
-- **Costs accepted**: the recommended route delays the LOCK circuit by one
-  design-and-measure cycle (new structure, new 45-point campaign) and adds
-  realization complexity (more cells, matched structures) against the
-  alternative of shipping a detector whose release window is unreachable
-  over PVT — which is no option at all.
+- **Characterization cost.** The selected route requires a new realization
+  and a full 45-point campaign before standalone LOCK implementation.
 
 ## Status notes
 
-This record stays `proposed` until a **separate operator-only issue**
-ratifies it; agents do not self-ratify. Ratifying this record is the action
-`design/lock-detector/DESIGN.md` (Verdict) names as #260's unblock condition.
-Until ratification *and* a 45/45 phase record for the recommended structure
-exist, #260 and #261 remain blocked and spec row 16 remains DRAFT. Nothing
-here changes DR-007's status, any band, threshold or spec row, and no
-simulation was run for it; the confirming measurement above is named, not
-performed.
+This record was `proposed` from 2026-11-15 (#438, PR #490) until its
+ratification by the operator ruling on #823 (2026-12-15, attended
+`/fleet:decide` round `20261214-r42`, question `r42-b02`, option `a` — "Ratify
+DR-017 and pursue a PVT-tracking phase window; both DR-007 bands stay.
+Standalone implementation in #260 still waits for passing 45-point PVT
+evidence."). Agents do not self-ratify, so the ruling is carried by a
+**dedicated ratification PR** — the one that lands this status change — and
+the approval and merge of that PR through the ratification workflow is the
+ratifying action. Standalone implementation in #260 and #261 remains blocked
+and spec row 16 remains DRAFT until a complete 45-point physical record for
+the selected PVT-tracking structure passes the "Confirming measurement" gate.
+Nothing here changes DR-007's status, any band, threshold or spec row, and no
+simulation was run for this record or for its ratification; the confirming
+measurement above is named, not performed.
