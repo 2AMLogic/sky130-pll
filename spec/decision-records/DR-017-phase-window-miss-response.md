@@ -101,13 +101,12 @@ spread. The DR-007 contract (Tables 1 and 2, the bands, the invariants) is
 unchanged by this record — the ruling keeps both DR-007 bands; only the
 realization inside it changes. No tap is selected from #275's candidates, and
 none can be — the arithmetic above closes that door on committed evidence.
-Ratification selects the route, not a circuit: until a tracking structure (or
-an alternative below) passes its own 45-point grid, standalone implementation
-in #260 and #261 stay blocked and row 16 stays DRAFT. A cheaper variant of the
-same requirement — swapping in a different fixed delay primitive — is
-acceptable only if a cell is first shown to spread less than 2.222× over this
-exact grid, which committed evidence today does not provide for any measured
-cell.
+Standalone implementation in #260 requires a passing 45-point physical
+characterization record for the selected PVT-tracking window structure, with
+complete coverage in both edge polarities, rising-edge windows within both
+DR-007 bands, and strict passes for both invariants under the existing
+reducer (see "Confirming measurement"). Until that record passes, #260 and
+#261 stay blocked and spec row 16 stays DRAFT.
 
 ## Alternatives considered
 
@@ -125,9 +124,9 @@ per-stage PVT spread ratio is below 2.222 over the same grid.
   predecessor was rejected for it, `design/lock-detector/DESIGN.md` §
   "Rejected predecessor"). Finding a candidate means characterizing further
   cells with the full campaign before any LOCK design starts, and it may find
-  nothing: the library may simply not contain a cell this flat. **Not
-  selected**: the operator ruling on #823 (its option `b`) chose the
-  PVT-tracking window instead.
+  nothing: the library may simply not contain a cell this flat. The
+  fixed-delay swap was option `b` in the operator decision on #823. The
+  operator selected option `a`, the PVT-tracking window (alternative B below).
 - **Invariant re-check**: unchanged bands mean the invariants are unchanged —
   `W_acq,max ≤ 4.0 < 4.5 ≤ W_rel,min` and `W_rel,max ≤ 10.0 < 12 ns` hold by
   construction for any primitive that meets both bands. The invariants
@@ -235,11 +234,9 @@ Standalone implementation in #260 still waits for passing 45-point PVT
 evidence."). Agents do not self-ratify, so the ruling is carried by a
 **dedicated ratification PR** — the one that lands this status change — and
 the approval and merge of that PR through the ratification workflow is the
-ratifying action: merging it ratifies this record. That is the action
-`design/lock-detector/DESIGN.md` (Verdict) named as #260's unblock condition.
-Ratification alone unblocks nothing: until a 45/45 phase record for the
-tracking structure exists (the gate in "Confirming measurement"), standalone
-implementation in #260 and #261 remain blocked and spec row 16 remains DRAFT.
+ratifying action. Standalone implementation in #260 and #261 remains blocked
+and spec row 16 remains DRAFT until a complete 45-point physical record for
+the selected PVT-tracking structure passes the "Confirming measurement" gate.
 Nothing here changes DR-007's status, any band, threshold or spec row, and no
 simulation was run for this record or for its ratification; the confirming
 measurement above is named, not performed.

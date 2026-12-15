@@ -157,7 +157,7 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-017-phase-window-miss-response.md",
         "passed": true,
-        "content_hash": "sha256:cb689769baae6015423326a14d1e92ec0d401bb0a7635c2ed4757a9133b6e6f9"
+        "content_hash": "sha256:411af8b86017fcb335d41d4f296aa091b204093c7732213663f0193404c22a37"
       },
       {
         "check": "present",
