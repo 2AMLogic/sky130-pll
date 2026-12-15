@@ -10,8 +10,8 @@ clock-loss transitions belong to #260/#261; nothing here establishes them.
 **The handoff is NOT ready, and #260 remains blocked, on a measured miss.**
 This is a miss, not missing evidence, and not a spec relaxation:
 
-1. Phase windows (#275, complete 45/45 physical records): no candidate meets the
-   DR-007 Table 2 `W_acq` / `W_rel` bands (see `sim/lockdet-timing/phase/README.md`).
+1. Neither built phase-window candidate meets the DR-007 Table 2 `W_acq` and
+   `W_rel` bands on the full 45-point grid (#275, `sim/lockdet-timing/phase/README.md`).
 2. Watchdog (this issue): the **complete 45-point `wdb` grid now exists** (all of
    tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V, 45/45 rows `OK`, combined
    record `lt-20261105-202135-163927`, evidence class `physical`, batch backend
@@ -19,16 +19,17 @@ This is a miss, not missing evidence, and not a spec relaxation:
    (ss, -40 C, 1.62 V), inside the 125-500 ns band at every point. Raw ring period
    2.52-5.80 ns; startup latency 2.55-5.82 ns. The watchdog **PASSES**.
 
-Because the phase products miss their bands, `handoff_ready` is false and #260
-stays blocked. The argued response is
-`spec/decision-records/DR-017-phase-window-miss-response.md`, **ratified** by
-the operator ruling on #823 (2026-12-15, option `a`): no tap of the measured
-chains fits both bands, so the selected route is a PVT-tracking window
-realization, and both DR-007 Table 2 bands stay (1.5-4.0 ns and 4.5-10.0 ns,
-with `W_acq,max < W_rel,min` and `W_rel,max < 12 ns`). DR-007 stays proposed,
-row 16 DRAFT. Ratification selects the route, not a circuit: standalone
-implementation in #260 stays blocked until the tracking structure has a
-passing 45-point physical record under the unchanged reducer — 45/45 `OK` in
+The #275 campaign measured two chain lengths per cell on open_pdks
+`c6d73a35`. Under proportional scaling of those delays, no integer tap
+count fits the release band for either cell or polarity. Other lengths
+have yet to be characterized.
+
+The operator selected a PVT-tracking window on #823 (2026-12-15, option
+`a`) in [DR-017](../../spec/decision-records/DR-017-phase-window-miss-response.md).
+The design still needs to establish the window width in nanoseconds and
+measure its residual spread across PVT. DR-007 stays proposed and row 16
+stays DRAFT. Standalone implementation in #260 requires a passing physical
+record for the tracking structure under the existing reducer — 45/45 `OK` in
 both edge polarities over tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V,
 rising-edge `W_acq` within 1.5-4.0 ns and `W_rel` within 4.5-10.0 ns, and
 strict passes for `W_acq,max < W_rel,min` and `W_rel,max < 12 ns`.
