@@ -1,13 +1,17 @@
-# DR-017: phase-window band miss — no tap count of the measured delay chains fits; proposed response
+# DR-017: phase-window band miss — no tap count of the measured delay chains fits; ratified response
 
-- **Status**: proposed. This record ratifies nothing: DR-007 stays `proposed`,
-  spec row 16 stays DRAFT, and every band value below is unchanged. See
-  "Status notes" for what ratifies it.
+- **Status**: ratified. Operator ruling on issue #823 (2026-12-15, attended
+  `/fleet:decide` round `20261214-r42`, question `r42-b02`, option `a`): ratify
+  DR-017 and pursue a PVT-tracking phase window; both DR-007 bands stay. The
+  ratifying action is the approval and merge of this record's dedicated
+  ratification PR through the ratification workflow (see "Status notes").
+  The ruling ratifies this record only: DR-007 stays `proposed`, spec row 16
+  stays DRAFT, and every band value below is unchanged.
 - **Date**: 2026-11-15
 - **Author**: Builder agent (issue #438)
 - **Ratifies against / input to**: responds to the measured phase-window miss
-  of #275 (`sim/lockdet-timing/phase/README.md`); input to #260 (standalone
-  LOCK circuit), #261 and #231
+  of #275 (`sim/lockdet-timing/phase/README.md`); ratified by the operator
+  ruling on #823; input to #260 (standalone LOCK circuit), #261 and #231
 - **Supersedes**: none
 
 ## Context
@@ -23,13 +27,15 @@ ss/−40 °C/1.62 V), and the spread is dominated by process and supply (about
 2.4×), not temperature.
 
 Because the phase products miss their bands, `handoff_ready` is false and the
-lock-detector line (#260, #261, #231; spec row 16, still DRAFT) is blocked:
-`design/lock-detector/DESIGN.md` (Verdict) records that #260 stays blocked
-"pending a separately argued superseding decision record". This record is
-that argument. It tabulates the committed measurements, shows the miss is
-structural rather than a wrong tap count, weighs the response options, and
-recommends one — without running anything (no new simulation; every figure
-below is lifted from committed records, cited by record id).
+lock-detector line (#260, #261, #231; spec row 16, still DRAFT) is blocked.
+When this record was proposed, `design/lock-detector/DESIGN.md` (Verdict)
+recorded #260 as blocked "pending a separately argued superseding decision
+record". This record is that argument. It tabulates the committed
+measurements, shows the miss is structural rather than a wrong tap count,
+weighs the response options, and recommends one — without running anything
+(no new simulation; every figure below is lifted from committed records,
+cited by record id). The operator's ruling on #823 (2026-12-15) adopted that
+recommendation.
 
 ### Measured envelope (all four 45/45 records)
 
@@ -85,20 +91,23 @@ the same 45-point grid.
 
 ## Decision
 
-**Proposed, not ratified:** the response to the phase-window miss is to
-abandon absolute delay chains as the window realization and direct the
-follow-up design (#260/#231) at a **PVT-tracking window**: a structure whose
-window width is set by a ratio or difference of matched standard-cell delays,
-so process and supply variation cancels first-order instead of appearing as a
-2.3–2.4× envelope spread. The DR-007 contract (Tables 1 and 2, the bands, the
-invariants) is unchanged by this record; the realization inside it changes.
-No tap is selected from #275's candidates, and none can be — the arithmetic
-above closes that door on committed evidence. Until a tracking structure (or
-an alternative below) passes its own 45-point grid, #260/#261 stay blocked
-and row 16 stays DRAFT. A cheaper variant of the same requirement — swapping
-in a different fixed delay primitive — is acceptable only if a cell is first
-shown to spread less than 2.222× over this exact grid, which committed
-evidence today does not provide for any measured cell.
+**Ratified** (operator ruling on #823, 2026-12-15, option `a`; alternative B
+below): the response to the phase-window miss is to abandon absolute delay
+chains as the window realization and direct the follow-up design (#260/#231)
+at a **PVT-tracking window**: a structure whose window width is set by a ratio
+or difference of matched standard-cell delays, so process and supply
+variation cancels first-order instead of appearing as a 2.3–2.4× envelope
+spread. The DR-007 contract (Tables 1 and 2, the bands, the invariants) is
+unchanged by this record — the ruling keeps both DR-007 bands; only the
+realization inside it changes. No tap is selected from #275's candidates, and
+none can be — the arithmetic above closes that door on committed evidence.
+Ratification selects the route, not a circuit: until a tracking structure (or
+an alternative below) passes its own 45-point grid, standalone implementation
+in #260 and #261 stay blocked and row 16 stays DRAFT. A cheaper variant of the
+same requirement — swapping in a different fixed delay primitive — is
+acceptable only if a cell is first shown to spread less than 2.222× over this
+exact grid, which committed evidence today does not provide for any measured
+cell.
 
 ## Alternatives considered
 
@@ -116,14 +125,17 @@ per-stage PVT spread ratio is below 2.222 over the same grid.
   predecessor was rejected for it, `design/lock-detector/DESIGN.md` §
   "Rejected predecessor"). Finding a candidate means characterizing further
   cells with the full campaign before any LOCK design starts, and it may find
-  nothing: the library may simply not contain a cell this flat.
+  nothing: the library may simply not contain a cell this flat. **Not
+  selected**: the operator ruling on #823 (its option `b`) chose the
+  PVT-tracking window instead.
 - **Invariant re-check**: unchanged bands mean the invariants are unchanged —
   `W_acq,max ≤ 4.0 < 4.5 ≤ W_rel,min` and `W_rel,max ≤ 10.0 < 12 ns` hold by
   construction for any primitive that meets both bands. The invariants
   themselves never bound this swap (they already pass in all four records);
   the release *band* is what no cell demonstrably fits.
 
-### B. A PVT-tracking window realization (recommended)
+### B. A PVT-tracking window realization (recommended; **selected** by the
+operator ruling on #823, option `a`)
 
 Set the window width from a ratio or difference of matched delays rather than
 one absolute chain delay, so the dominant process/supply variation cancels;
@@ -142,7 +154,7 @@ stay all standard-cell (DR-007's architecture constraint).
   nominal (e.g. 2.5 and 6.0 ns, DR-007 Table 1) their envelopes shrink toward
   the nominal values and both invariants gain margin. The record nevertheless
   requires the same 45-point evidence of the realized windows before #260
-  unblocks (see "Consequences").
+  unblocks for standalone implementation (see "Consequences").
 
 ### C. Superseding band values (re-center or widen Table 2)
 
@@ -162,7 +174,9 @@ for `s25` rising.
   purpose*; the edit would launder a measured miss into the spec without a
   use-case argument. It would also require a superseding DR ratified by an
   operator. **Not recommended now**; revisit only with #231's measured
-  jitter/offset in hand and margins argued on their own merits.
+  jitter/offset in hand and margins argued on their own merits. **Not
+  selected**: the operator ruling on #823 keeps both DR-007 bands and defers
+  any band revision (its option `c`).
 - **Invariant re-check**: numerically satisfiable per polarity, with the
   margins collapsing. Least-bad case `s25` rising: bands [1.7, 4.1] and
   [4.7, 11.1] keep `W_acq,max < W_rel,min` by 0.6 ns and `W_rel,max < 12 ns`
@@ -171,9 +185,9 @@ for `s25` rising.
   the `W_acq` band (invariant collision above). The invariants survive only
   by evaporating the margins they exist to provide.
 
-### Confirming measurement (named, not run)
+### Confirming measurement (named, not run; the evidence gate for #260)
 
-For the recommended alternative B: a 45-point phase-window campaign on the
+For the selected alternative B: a 45-point phase-window campaign on the
 tracking structure, executed exactly as #275's was — generate the
 structure's chains, run the complete tt/ff/ss/fs/sf × −40/27/125 °C ×
 1.62/1.8/1.98 V grid in both edge polarities through the batch backend, and
@@ -183,14 +197,18 @@ The confirmation passes iff the record is `physical`, `complete: true` (45/45
 rising point (the DR-007 selection basis; falling recorded alongside) and
 both invariants strict-pass. A nominal single-corner smoke precedes the grid,
 as in #275. Assembled-circuit validation of the flop-offset assumption then
-belongs to #260 and is a separate gate. This record does not run any of it.
+belongs to #260 and is a separate gate. This record does not run any of it,
+and neither does its ratification: the operator's ruling keeps this passing
+45-point record as the condition for standalone implementation in #260.
 
 ## Consequences
 
-- **Unblocks the route, not the line**: on ratification, #260's phase-window
-  blocker lifts conditional on the evidence gate above; #261 and #231 get a
-  direction to design against. Until then, `design/lock-detector/DESIGN.md`'s
-  verdict stands and row 16 stays DRAFT.
+- **Unblocks the route, not the line**: with this record ratified, #260's
+  phase-window blocker is lifted as to the route — #261 and #231 get a
+  direction to design against, the PVT-tracking window — and stays closed as
+  to standalone implementation, conditional on the evidence gate above. Until
+  a 45/45 phase record for the tracking structure passes,
+  `design/lock-detector/DESIGN.md`'s verdict stands and row 16 stays DRAFT.
 - **#275's products are not selected, and cannot be**: the s50/s25 chains
   remain committed evidence of the structural miss; no candidate, tap count
   or polarity is carried forward as the window realization. The measurement
@@ -201,7 +219,7 @@ belongs to #260 and is a separate gate. This record does not run any of it.
   (`design/lock-detector/tests/test_lockdet_ref.py`) keeps pinning them. A
   tracking realization lives inside the existing contract; only alternative
   C would require a superseding DR and an operator-ratified band edit.
-- **Costs accepted**: the recommended route delays the LOCK circuit by one
+- **Costs accepted**: the selected route delays the LOCK circuit by one
   design-and-measure cycle (new structure, new 45-point campaign) and adds
   realization complexity (more cells, matched structures) against the
   alternative of shipping a detector whose release window is unreachable
@@ -209,11 +227,19 @@ belongs to #260 and is a separate gate. This record does not run any of it.
 
 ## Status notes
 
-This record stays `proposed` until a **separate operator-only issue**
-ratifies it; agents do not self-ratify. Ratifying this record is the action
-`design/lock-detector/DESIGN.md` (Verdict) names as #260's unblock condition.
-Until ratification *and* a 45/45 phase record for the recommended structure
-exist, #260 and #261 remain blocked and spec row 16 remains DRAFT. Nothing
-here changes DR-007's status, any band, threshold or spec row, and no
-simulation was run for it; the confirming measurement above is named, not
-performed.
+This record was `proposed` from 2026-11-15 (#438, PR #490) until its
+ratification by the operator ruling on #823 (2026-12-15, attended
+`/fleet:decide` round `20261214-r42`, question `r42-b02`, option `a` — "Ratify
+DR-017 and pursue a PVT-tracking phase window; both DR-007 bands stay.
+Standalone implementation in #260 still waits for passing 45-point PVT
+evidence."). Agents do not self-ratify, so the ruling is carried by a
+**dedicated ratification PR** — the one that lands this status change — and
+the approval and merge of that PR through the ratification workflow is the
+ratifying action: merging it ratifies this record. That is the action
+`design/lock-detector/DESIGN.md` (Verdict) named as #260's unblock condition.
+Ratification alone unblocks nothing: until a 45/45 phase record for the
+tracking structure exists (the gate in "Confirming measurement"), standalone
+implementation in #260 and #261 remain blocked and spec row 16 remains DRAFT.
+Nothing here changes DR-007's status, any band, threshold or spec row, and no
+simulation was run for this record or for its ratification; the confirming
+measurement above is named, not performed.

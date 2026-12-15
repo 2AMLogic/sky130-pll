@@ -20,12 +20,19 @@ This is a miss, not missing evidence, and not a spec relaxation:
    2.52-5.80 ns; startup latency 2.55-5.82 ns. The watchdog **PASSES**.
 
 Because the phase products miss their bands, `handoff_ready` is false and #260
-stays blocked pending a separately argued superseding decision record (not
-written here). DR-007 stays proposed, row 16 DRAFT. That record is now
-drafted: `spec/decision-records/DR-017-phase-window-miss-response.md`
-(proposed, not ratified — no tap of the measured chains fits both bands; it
-recommends a PVT-tracking window realization and names its confirming
-measurement).
+stays blocked. The argued response is
+`spec/decision-records/DR-017-phase-window-miss-response.md`, **ratified** by
+the operator ruling on #823 (2026-12-15, option `a`): no tap of the measured
+chains fits both bands, so the selected route is a PVT-tracking window
+realization, and both DR-007 Table 2 bands stay (1.5-4.0 ns and 4.5-10.0 ns,
+with `W_acq,max < W_rel,min` and `W_rel,max < 12 ns`). DR-007 stays proposed,
+row 16 DRAFT. Ratification selects the route, not a circuit: standalone
+implementation in #260 stays blocked until the tracking structure has a
+passing 45-point physical record under the unchanged reducer — 45/45 `OK` in
+both edge polarities over tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V,
+rising-edge `W_acq` within 1.5-4.0 ns and `W_rel` within 4.5-10.0 ns, and
+strict passes for `W_acq,max < W_rel,min` and `W_rel,max < 12 ns`.
+Assembled-circuit offset validation belongs to #260.
 
 Mechanical grade (reducer `handoff`, `design/lock-detector/timing/grade_combined.py`;
 nearest rising phase candidate `s25-rising`, record `lt-20261012-220148-142698`,
@@ -209,4 +216,7 @@ Phase evidence: `sim/lockdet-timing/phase/README.md`.
 ## Open items
 
 * Watchdog grid complete (45/45). Remaining open item is the measured phase-window miss.
-* Re-satisfy the phase bands (separate design work) before #260 can start.
+* Re-satisfy the phase bands (separate design work) before #260 can start: the
+  ratified route is a PVT-tracking window realization (DR-017, operator ruling
+  on #823), and a passing 45-point physical record for it is the remaining
+  evidence gate.

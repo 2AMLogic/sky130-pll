@@ -157,14 +157,14 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-017-phase-window-miss-response.md",
         "passed": true,
-        "content_hash": "sha256:4908a9d1fe9768b4045b7dc3d813e2bfac46dfc026ef11e5ecec016542fee550"
+        "content_hash": "sha256:cb689769baae6015423326a14d1e92ec0d401bb0a7635c2ed4757a9133b6e6f9"
       },
       {
         "check": "present",
         "role": "hygiene",
         "path": "spec/decision-records/README.md",
         "passed": true,
-        "content_hash": "sha256:545edbe506367f374db34f9d5e4416119d92a6e60385beb8270f78a65035a413"
+        "content_hash": "sha256:f37a61c108a2a6aa9dc619ca7469cad36f6a08cb04d0f3fc212628aed972e02e"
       },
       {
         "check": "present",
