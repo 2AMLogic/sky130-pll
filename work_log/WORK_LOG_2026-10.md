@@ -2,6 +2,43 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-17
+
+- **PR #335**: docs(spec): add DR-009 recording phase-output scope and consumer clock-gap dispositions
+- **PR #330**: feat(signoff): declare partition boundary and inventory items 1, 9, 10
+- **PR #328**: refactor: share test module loader, table-row and sha256 helpers
+- **Issue #326** (closed): Consolidate the importlib path-loader copied across 13 test files
+- **PR #325**: refactor: share injected_from_pwl and parse_floor_records via analysis_common
+- **Issue #324** (closed): Share injected_from_pwl and parse_floor_records via sim/analysis_common (residual duplicates)
+- **PR #322**: refactor: share parse_floor_record via sim/analysis_common
+- **Issue #321** (closed): Consolidate triplicated parse_floor_record into sim/analysis_common.py
+- **PR #318**: refactor(sim): share SPICE-literal and floor-netlist parsing across analysis scripts
+- **Issue #316** (closed): Consolidate duplicated SPICE-literal and floor-record parsing left in sim analysis scripts
+- **PR #315**: refactor(sim): share klt batch capacity-retry submit across runners
+- **PR #313**: refactor(sim): share record-table helpers across analysis scripts
+- **Issue #314** (closed): Consolidate triplicated klt-sim capacity-retry submit loop (fmax_klt / cp_klt / locktiming_cli)
+- **Issue #312** (closed): Consolidate helpers copy-pasted across the sim/*/analysis scripts
+
+### 2026-10-16
+
+- **PR #306**: Bump Repo Skills 0.24.1 -> 0.24.3
+
+### 2026-10-15
+
+- **PR #302**: design: add provisional buffered CLK output stage and 1 pF load contract (DR-008)
+- **PR #301**: sim: shard the power campaign to fit the batch fleet job ceiling
+- **PR #292**: sim: add klt sim decks[] batch route for the pfd-cp campaign
+- **PR #289**: Bump Repo Skills 0.19.5 -> 0.24.1
+- **PR #288**: loom: unpin verdict-staleness-guard.sh (2am#4345 Q7)
+
+### 2026-10-14
+
+- **PR #286**: lockdet: resumable append-only grid runner; partial wdb grid (#276)
+
+### 2026-10-13
+
+- **PR #285**: design: wdb watchdog nominal, split-temp runner and incomplete-grid evidence (#276)
+- **PR #284**: design: watchdog primitive, controls and partial timing handoff (#276)
 ### 2026-10-12
 
 - **PR #281**: sim: full PVT grids for LOCK phase-window delay chains (measured miss)
