@@ -130,22 +130,6 @@ def reduce_block(block: str, report: dict, stages_doc: dict) -> dict:
     return out
 
 
-def corner_bad(block: str, entry: dict) -> bool:
-    """A block-corner is bad if its waveform is missing/unreadable, its idle stage
-    failed, or (non-VCO blocks) any stage failed. A VCO ladder stage too slow to
-    show the requested whole cycles is DATA (the ring is slow there), not a failure;
-    whether the roll-up still has a bracketing pair is judged separately."""
-    if entry["errors"] or not entry["stages"]:
-        return True
-    for sid, r in entry["stages"].items():
-        if r.ok:
-            continue
-        if block == "vco" and r.kind == "active":
-            continue
-        return True
-    return False
-
-
 def stage_i(data: dict, key: tuple, sid: str):
     e = data.get(key)
     if not e:
@@ -177,10 +161,15 @@ def rollup(all_data: dict, keys: list, f_out: float, spec: tuple) -> dict:
         parts_a = [vco_a, div_a, pfd_a]
         parts_s = [vco_s, div_s, pfd_s]
         if None in parts_a or None in parts_s:
-            rows[key] = {"ok": False, "reason": "; ".join(
-                n for n, v in (("vco", vco_a if vco_a is not None else vco_note),
-                               ("divider", div_a), ("pfd", pfd_a)) if v is None or isinstance(v, str)
-            ) or "missing stage"}
+            why = [
+                f"{n}: {v}" if isinstance(v, str) else f"{n}: active stage not reduced"
+                for n, v in (("vco", vco_a if vco_a is not None else vco_note),
+                             ("divider", div_a), ("pfd", pfd_a))
+                if v is None or isinstance(v, str)
+            ]
+            why += [f"{n}: idle stage not reduced" for n, s in
+                    (("vco", vco_s), ("divider", div_s), ("pfd", pfd_s)) if s is None]
+            rows[key] = {"ok": False, "reason": "; ".join(why)}
             continue
         i_tot, i_stat = sum(parts_a), sum(parts_s)
         rows[key] = {
@@ -191,6 +180,28 @@ def rollup(all_data: dict, keys: list, f_out: float, spec: tuple) -> dict:
             "blocks_a": {"vco": vco_a, "divider": div_a, "pfd": pfd_a},
         }
     return rows
+
+
+def negative_dynamic_lines(rows: dict) -> list:
+    """A note for every rolled-up corner whose DERIVED dynamic power is negative.
+
+    That happens when the summed idle-stage current exceeds the summed active-stage
+    current: the idle stage is a held-quiescent bias state, not leakage alone, so the
+    static/dynamic split does not describe such a corner. The total is the measured
+    active-stage sum and is unaffected."""
+    neg = sorted((k for k, v in rows.items() if v["ok"] and v["i_dynamic_a"] < 0),
+                 key=lambda k: (k[0], k[2], k[1]))
+    if not neg:
+        return []
+    return [
+        f"  {len(neg)} corner(s) above show a NEGATIVE derived dynamic power "
+        f"({', '.join(key_label(k) for k in neg)}): the summed idle-stage current exceeds "
+        "the summed active-stage current there (the idle stage is a held-quiescent bias "
+        "state, not leakage alone), so the static/dynamic split does not describe those "
+        "corners; the I_total and P_total columns are the measured active-stage sums and "
+        "are unaffected.",
+        "",
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -365,6 +376,21 @@ def resolve_supersedes(value: str | None, records_dir: Path) -> str | None:
     return ", ".join(ids) or None
 
 
+def netlist_digests() -> dict:
+    """{block: SHA-256 of its committed body netlist} in BLOCKS order."""
+    return {b: report_mod.sha256_file(HERE / "testbench" / f"{b}.body.spice") for b in BLOCKS}
+
+
+def combined_netlist_sha(digests: dict) -> str:
+    """One digest over the per-block netlist digests, `<block> <sha256>` per line in
+    BLOCKS order: the value on the record's provenance line, so it changes when
+    any block's netlist does. `sim/harness/records_guard` reads exactly one
+    `SHA-256` there from every committed record."""
+    return report_mod.sha256_bytes(
+        "".join(f"{b} {digests[b]}\n" for b in BLOCKS).encode()
+    )
+
+
 def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
            supersedes: str | None, subset_reason: str | None) -> str:
     keys_by_block = {b: sorted(all_data[b]) for b in BLOCKS}
@@ -376,12 +402,6 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
 
     rollups = {spec[0]: rollup(all_data, grid, F_REF_OUT_HZ, spec) for spec in ROLLUPS}
     n_total = sum(len(keys_by_block[b]) for b in BLOCKS)
-    bad_set = {(b, k) for b in BLOCKS for k in keys_by_block[b] if corner_bad(b, all_data[b][k])}
-    n_bad = len(bad_set)
-    unrolled = sum(1 for r in rollups.values() for v in r.values() if not v["ok"])
-    overall_ok = n_bad == 0 and unrolled == 0 and n_total > 0
-    verdict = "PASS" if overall_ok else "FAIL"
-
     envs = {b: (reports[b].get("environment") or {}) for b in BLOCKS}
     remote = {b: envs[b].get("remote_jobs") or ([envs[b]["remote"]] if envs[b].get("remote") else [])
               for b in BLOCKS}
@@ -412,12 +432,14 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
     L.append(f"- **Spec row(s)**: 12 -- {SPEC_ROW_NOTE}")
     if supersedes:
         L.append(f"- **Supersedes**: {supersedes}")
+    digests = netlist_digests()
     L.append("- **Netlist provenance**: schematics `sim/power/testbench/tb_power_*.sch`, netlisted by "
              "`sim/power/build.py`; frozen under "
-             f"`sim/power/netlist-snapshots/{record_id}/`:")
+             f"`sim/power/netlist-snapshots/{record_id}/`; combined SHA-256 "
+             f"`{combined_netlist_sha(digests)}` over the per-block `body.spice` SHA-256 values "
+             "listed below in order:")
     for b in BLOCKS:
-        digest = report_mod.sha256_file(HERE / "testbench" / f"{b}.body.spice")
-        L.append(f"  - `{b}.body.spice` SHA-256 `{digest}`")
+        L.append(f"  - `{b}.body.spice` SHA-256 `{digests[b]}`")
     L.append("- **Environment provenance**:")
     L.append(f"  - klt: {', '.join(klt_versions)} (`klt sim`, ngspice engine, PDK `sky130A`)")
     pdk = next((prov[b].get("pdk") for b in BLOCKS if prov[b].get("pdk")), None)
@@ -437,7 +459,9 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
     L.append(f"  - Process corners: {', '.join(procs)}")
     L.append(f"  - Temperatures (deg C): {', '.join(f'{t:g}' for t in temps)}")
     L.append(f"  - Supplies (V): {', '.join(f'{v:.2f}' for v in vdds)}")
-    L.append(f"  - Total points: {len(grid)} per block ({', '.join(f'{b}: {len(keys_by_block[b])}' for b in BLOCKS)})")
+    L.append(f"  - Total points: {len(grid)}")
+    L.append("  - Corner-set note: the total is the size of the union of the block grids. Points per block: "
+             f"{', '.join(f'{b}: {len(keys_by_block[b])}' for b in BLOCKS)}.")
     if full:
         L.append("  - The full ratified 5 x 3 x 3 = 45-point grid (rows 19/20/1) was run for every block; no subset.")
     else:
@@ -447,17 +471,31 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
         L.append(f"  - {text}")
     L.append("- **Result**:")
     L.append("")
-    L.append("  | Block | Corners reduced | Corners with a missing/failed stage |")
-    L.append("  |---|---|---|")
-    for b in BLOCKS:
-        bad = sum(1 for k in keys_by_block[b] if (b, k) in bad_set)
-        L.append(f"  | {b} | {len(keys_by_block[b])} | {bad} |")
+    L.append("  | Block | Block-corners executed | Block-corners with incomplete reductions | Unresolved stages |")
+    L.append("  |---|---|---|---|")
+    n_incomplete = n_unresolved = 0
+    for block in BLOCKS:
+        data = all_data[block]
+        stage_ids = [s["id"] for s in stages_docs[block]["stages"]]
+        incomplete = unresolved = 0
+        for key, entry in data.items():
+            missing = sum(stage_i(data, key, sid) is None for sid in stage_ids)
+            unresolved += missing
+            if missing or entry["errors"]:
+                incomplete += 1
+        L.append(f"  | {block} | {len(data)} | {incomplete} | {unresolved} |")
+        n_incomplete += incomplete
+        n_unresolved += unresolved
     L.append("")
+    unrolled = sum(1 for rows in rollups.values() for row in rows.values() if not row["ok"])
+    verdict = "PASS" if n_total and not n_incomplete and not unrolled else "FAIL"
     L.append(
-        f"  - **Overall: {verdict}** ({n_total - n_bad}/{n_total} block-corners fully reduced"
-        f"; {unrolled} of {sum(len(r) for r in rollups.values())} roll-up corners unavailable; "
-        "this is a characterization record -- the verdict means every stage was measured, "
-        "not that a power budget is met, because row 12 states no numeric budget)"
+        f"  - **Overall: {verdict}** ({n_total} block-corners executed, "
+        f"{n_total - n_incomplete} fully reduced, {n_unresolved} unresolved stages, "
+        f"{unrolled} of {sum(len(r) for r in rollups.values())} roll-up corners unavailable). "
+        "PASS requires a measurement for every stage and a roll-up at every corner. "
+        "An unresolved VCO stage still permits interpolation when measured stages bracket "
+        "100 MHz. Row 12 has no numeric budget."
     )
     L.append("")
     L.append("- **Roll-up at 100 MHz output (SUM OF OPEN-LOOP BLOCKS, not a loop measurement)**:")
@@ -466,13 +504,15 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
         "  Included: `vco_ring5` (interpolated in output frequency to 100 MHz between "
         "the bracketing VCTRL stages; no extrapolation), `divider_intN` driven at 100 MHz, "
         "`pfd_cp` at the stated reference frequency in the lock-like condition "
-        "(DIV lagging REF by 100 ps). Excluded: loop filter (passive, no supply current), "
-        "lock detector and any output buffering (none exist in the design), and every "
-        "testbench source."
+        "(DIV lagging REF by 100 ps). Excluded: the top-level output buffer `clk_buf` "
+        "(in the design, not simulated here), the lock detector (outside these power testbenches), "
+        "the loop filter (passive, no supply current) and "
+        "every testbench source."
     )
     L.append("")
     for spec in ROLLUPS:
         L += rollup_tables(f"{spec[1]} -- divider driven at 100 MHz", rollups[spec[0]])
+        L += negative_dynamic_lines(rollups[spec[0]])
         L.append("")
     L.append("- **Per-block results**:")
     L.append("")
@@ -539,7 +579,7 @@ METHOD_LINES = [
     "Static vs dynamic: 'static' is the idle-stage current (leakage plus any bias that flows "
     "with the block quiescent); 'dynamic' is DERIVED as active minus idle at the same "
     "corner, so it includes any switching-dependent bias or short-circuit current. They are "
-    "not separately simulated components. Hot-corner (125 C) leakage is the static column.",
+    "not separately simulated components. At 125 C the static column reports hot-corner idle power.",
     "100 MHz roll-up: the VCO value is interpolated linearly in output frequency between "
     "the two measured VCTRL stages that bracket 100 MHz at that corner; where 100 MHz is not "
     "bracketed the corner is reported as not rolled up. The divider is driven at 100 MHz "
@@ -551,8 +591,11 @@ METHOD_LINES = [
     "blocks. They contain no interaction between blocks (no real VCO loading on the divider, "
     "no real divider output edge into the PFD, CP held by an ideal source instead of the "
     "loop filter) and say nothing about the assembled loop, which still does not lock "
-    "(issue #98). The VCO's own CLK buffer is inside `vco_ring5` and is counted; any "
-    "external output buffer or pad driver is not in the design and is not counted.",
+    "(issue #98). The VCO's own CLK buffer is inside `vco_ring5` and is counted. The "
+    "top-level output buffer `clk_buf` (`design/clk-buf`, `XBUF` in `design/top`) draws "
+    "supply current in the assembled design. These power testbenches exclude that buffer and "
+    "the lock detector. Its phase-window and watchdog "
+    "circuits have separate timing evidence in `design/lock-detector/DESIGN.md`. No pad driver is in the design.",
     "Simulator accuracy: ngspice default tolerances, `tran` step capped at the manifest's "
     "step (VCO 50 ps, divider 20/40 ps, PFD 100 ps); no `reltol` tightening. Average current "
     "is far less sensitive to integrator tolerance than edge timing (see "

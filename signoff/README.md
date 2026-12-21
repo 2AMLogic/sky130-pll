@@ -352,8 +352,11 @@ its per-cell table exactly), modulus 5
 (`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), modulus 63
 (`sim/divider-fmax/records/20261208-001114-45e830a.md`) and modulus 64
 (`sim/divider-fmax/records/20261207-175245-9510d00.md`). The divider still
-needs area and power results across the corner set. Row 12 cites a whole-PLL
-supply-current measurement, and row 18 (area) has `No evidence`.
+needs area results across the corner set; the divider power it now has
+(`sim/power`, below) is an open-loop measurement of `divider_intN` alone
+under an ideal input clock. Row 12 cites a whole-PLL supply-current
+measurement and the per-block `sim/power` record, and row 18 (area) has
+`No evidence`.
 Item `8.digital` stays `unmet` / `no_evidence`.
 
 **What `status: "pass"` asserts, and what it does not.** It asserts only that
@@ -364,9 +367,15 @@ report as pinned:
 - **FAIL rows.** Row 3 (reference input: the 1 MHz and 25 MHz closed-loop
   records), row 8 (lock time: every record), row 9 (period jitter, ratified by
   DR-006: both deterministic `sim/pll-lock` records; only the
-  `sim/pll-lock-mc` Monte Carlo record passes) and row 14 (output duty cycle:
-  every closed-loop record; the 45-point `sim/clk-output` loaded-pin record,
-  `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
+  `sim/pll-lock-mc` Monte Carlo record passes), row 12 (power: the 45-point
+  `sim/power` per-block record
+  [20261221-065515-23e807a](../sim/power/records/20261221-065515-23e807a.md),
+  which reports 180 block-corners executed and 166 fully reduced. The VCO has
+  22 unresolved ladder stages across 14 corners. At 3 of the 45 corners its
+  measured stages do not bracket 100 MHz, leaving 6 of 90 roll-ups unavailable.
+  The row's `sim/pll-pex` record is PASS) and row 14 (output duty
+  cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
+  record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
 - **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
 - Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
@@ -376,6 +385,15 @@ report as pinned:
   netlists met the startup testbench limits at all 45 corners. Rows 2 and 5 also
   list the buffered VCO tuning sweep `sim/vco-buffered` alongside the unbuffered
   `sim/vco` records. [PEX startup evidence](../sim/pll-pex/records/20261212-115357-aff3100.md)
+- The `sim/power` record (row 12) adds the open-loop supply current and power of
+  `vco_ring5`, `divider_intN` (N=4 and N=64) and `pfd_cp` (1 MHz and 25 MHz
+  reference), each at all 45 corners, rolled up as a sum of separately simulated
+  blocks at a 100 MHz output. It is not a loop measurement, it ratifies nothing
+  and it proposes no budget; row 12 stays DRAFT. The FAIL records incomplete measurement coverage.
+  At 5 of 9 fs corners for N=4 and 7 of 9 for N=64, summed idle current
+  exceeds summed active current, giving negative derived dynamic power. For
+  N=64 the two positive fs values are 35.10 µW at −40 °C and 10.74 µW at
+  27 °C, both at 1.62 V.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
@@ -412,10 +430,9 @@ attempted against it; the routed spot-check under the same record's
 `route-spot-check/` reports a large, honest mismatch, and it is a *different*
 build from the one item 3 cites, so citing it here would be citing the wrong
 artifact for the claim as well as a failing one; closure is issue #18).
-Item 8's digital-partition row is in this case too: the report it would cite
-has no power or area evidence for the divider, and its committed Fmax
-records alone do not make the row citable
-(see "Item 8" above). Item 5 additionally needs a ratified
+Item 8's digital partition has Fmax records and open-loop divider power
+measurements across the corner set. Divider area characterization is still
+missing (see "Item 8" above). Item 5 additionally needs a ratified
 spec: `spec/target-spec.md` ratifies only rows 0, 1, 9, 19 and 20, so a corner
 verdict against any other row is provisional by construction.
 

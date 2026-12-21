@@ -1,0 +1,1058 @@
+{
+  "schema_version": 4,
+  "netlist": {
+    "path": "sim/power/testbench/pfd-cp.body.spice",
+    "scope": "repo"
+  },
+  "status": "pass",
+  "corner_count": 9,
+  "passed": 9,
+  "failed": 0,
+  "errored": 0,
+  "inconclusive": 0,
+  "diagnostic_counts": {
+    "by_code": {},
+    "by_severity": {},
+    "corners_with_diagnostics": 0
+  },
+  "metrics": {
+    "sim__corner__count": 9,
+    "sim__corner__passed_count": 9,
+    "sim__corner__failed_count": 0,
+    "sim__corner__errored_count": 0,
+    "sim__corner__inconclusive_count": 0
+  },
+  "environment": {
+    "engine": "ngspice",
+    "engine_version": "47",
+    "ngspice_binary": "/usr/local/bin/ngspice",
+    "engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******",
+      "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e",
+      "probe": "ok",
+      "reason": null
+    },
+    "ngspice_init": {
+      "source": "runner",
+      "lines": null,
+      "sha256": null
+    },
+    "models_lib": {
+      "path": null,
+      "scope": "external"
+    },
+    "models_lib_sha256": "17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+    "models_lib_sha256_scope": "client",
+    "netlist_sha256": "02627188d9042280686be417334b22a2ecdef7db51bd13c4509f6b8f47ee5fcb",
+    "netlist_sha256_scope": "staged",
+    "netlist_closure": [
+      {
+        "path": "sim/power/testbench/pfd-cp.body.spice",
+        "scope": "repo",
+        "sha256": "02627188d9042280686be417334b22a2ecdef7db51bd13c4509f6b8f47ee5fcb"
+      }
+    ],
+    "netlist_closure_scope": "staged",
+    "netlist_identity": "sha256:0e78a2ea9ad4ea1233521cd82348012782e4d99e64bd7f6d5571b10a95c15ffa",
+    "remote": {
+      "provider": "aws-batch-fleet",
+      "job_id": "klt-sim-68e10fd48216",
+      "image_profile": "sim",
+      "region": "us-east-1",
+      "instance_type": "m7i.4xlarge",
+      "lifecycle": "spot",
+      "spot": true,
+      "state": "done",
+      "exit_code": "0",
+      "concurrency": "1",
+      "physical_cores": "8",
+      "elapsed_seconds": 90,
+      "client_submitted_at": "2026-12-21T05:09:52.975073Z",
+      "client_launched_at": "2026-12-21T05:10:31.618692Z",
+      "client_status_terminal_at": "2026-12-21T05:12:38.079263Z",
+      "client_collected_at": "2026-12-21T05:12:40.504257Z",
+      "capacity_wait": {
+        "requested_s": 600.0,
+        "source": "flag",
+        "waited_s": 0.0,
+        "attempts": 0
+      },
+      "runner_netlist_closure": [
+        {
+          "sha256": "02627188d9042280686be417334b22a2ecdef7db51bd13c4509f6b8f47ee5fcb"
+        }
+      ],
+      "netlist_closure_verified_by": "worker",
+      "runner_klt_version": "0.10.0",
+      "client_klt_version": "0.10.10.dev67+g7d8ee69283f6",
+      "runner_compatibility": "match",
+      "worker_environment": {
+        "capture": "ok",
+        "simulator": {
+          "requested_binary": "ngspice",
+          "binary_source": "PATH",
+          "selected_path": "/usr/local/bin/ngspice",
+          "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Mon Dec  7 11:16:27 UTC 2026\n******\n",
+          "version_probe": "ok",
+          "binary_sha256": "b53a1e335ff21d2f323fcc433dc74e6d3f28f8e1004ed3525c8511c3cf784c9e"
+        },
+        "pdk": {
+          "variant": "sky130A",
+          "root": "/opt/pdk",
+          "stamp_scheme": "sources-sha256",
+          "stamp_sha256": "4ca10280ae9f293aa1ff69f0060a52e0026929111bda881503717469b429ce67",
+          "stamp_text": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+          "models_staged": false,
+          "stamp_scope": "executed",
+          "install": null,
+          "store_layout": "flat"
+        },
+        "cpu_model": "Intel(R) Xeon(R) Platinum 8488C",
+        "omp_num_threads": null,
+        "image_manifest": null,
+        "model_inputs": null,
+        "diagnostics": [],
+        "pdk_stamp_comparison": {
+          "status": "match"
+        },
+        "ngspice_init": {
+          "source": "thread_pin",
+          "lines": [
+            "set num_threads=1"
+          ],
+          "sha256": "sha256:2ef8c1ce0b4d65b62053c99e75b2bad1d1158582c6ca6cfc19b1e255c84ecfbc"
+        },
+        "threads_per_worker": 1,
+        "engine_build_comparison": {
+          "status": "mismatch",
+          "warning": "the worker's ngspice --version banner differs from the local binary's; build options (e.g. FFT linkage) may differ, so results derived from them can differ from a local run",
+          "digest": "mismatch"
+        }
+      },
+      "runner_model_inputs": null,
+      "runner_models_lib_sha256": "17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+      "runner_corner_section_libs": null,
+      "runner_osdi_preload": null,
+      "job_ceiling": {
+        "basis": "conservative_serial_bound",
+        "unit_count": 9,
+        "job_unit_count": 9,
+        "per_unit_timeout_s": 373,
+        "overhead_s": 120.0,
+        "job_bound_s": 3477.0,
+        "max_job_seconds": 3600.0,
+        "max_job_seconds_source": "fleet_config",
+        "exceeds_ceiling": false,
+        "check": "warn",
+        "max_units_per_job": 9,
+        "recommended_hosts": 1,
+        "image_profile": "sim"
+      },
+      "models_lib_comparison": {
+        "status": "match"
+      }
+    },
+    "engine_host": "worker",
+    "client_engine_build": {
+      "version_banner": "******\n** ngspice-47 : Circuit level simulation program\n** Compiled with KLU Direct Linear Solver\n** The U. C. Berkeley CAD Group\n** Copyright 1985-1994, Regents of the University of California.\n** Copyright 2001-2026, The ngspice team.\n** Please get your ngspice manual from https://ngspice.sourceforge.io/docs.html\n** Please file your bug-reports at http://ngspice.sourceforge.net/bugrep.html\n** Creation Date: Fri Nov 13 23:19:32 UTC 2026\n******",
+      "binary_sha256": "39ca1adb826660324c3626f72bd946ec40704f0f3fc8e243c623f76e24b3eee2",
+      "probe": "ok",
+      "reason": null
+    },
+    "backend": {
+      "resolved": "batch",
+      "source": "flag",
+      "requested": "batch"
+    },
+    "timeout_preflight_warning": "options.timeout_s (373s) looks implausible for a tran analysis with ~1.4e+05 timepoints (100p step, 13952n window) -- even 50 timepoints/s (a generous floor, not a real engine-rate estimate) would need 2.79e+03s per corner. This is only a coarse, advisory pre-grid heuristic -- it does not block the sweep, and a plausible-looking budget can still turn out to be too short in practice."
+  },
+  "coverage": {
+    "corners_simulated": 9,
+    "measurements_declared": 5,
+    "measurements_with_limits": 0,
+    "unrecognized_limit_keys": [],
+    "schema_version": 1,
+    "known": true,
+    "checked": [
+      "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_idle\"]/observation",
+      "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_idle\"]/observation",
+      "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_idle\"]/observation",
+      "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_idle\"]/observation",
+      "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_idle\"]/observation",
+      "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_idle\"]/observation",
+      "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_idle\"]/observation",
+      "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_idle\"]/observation",
+      "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_1m_acq\"]/observation",
+      "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_1m_lock\"]/observation",
+      "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_25m_acq\"]/observation",
+      "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_25m_lock\"]/observation",
+      "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_idle\"]/observation"
+    ],
+    "skipped": [],
+    "inapplicable": [
+      {
+        "id": "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[0,\"fs/1.620V/-40C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[1,\"fs/1.620V/27C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[2,\"fs/1.620V/125C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[3,\"fs/1.800V/-40C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[4,\"fs/1.800V/27C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[5,\"fs/1.800V/125C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[6,\"fs/1.980V/-40C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[7,\"fs/1.980V/27C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_1m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_1m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_25m_acq\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_25m_lock\"]/limits",
+        "reason": "characterization_without_limits"
+      },
+      {
+        "id": "measurement:[8,\"fs/1.980V/125C\",\"i_xchk_idle\"]/limits",
+        "reason": "characterization_without_limits"
+      }
+    ],
+    "unknown": [],
+    "nothing_checked": false,
+    "nothing_checked_reasons": []
+  },
+  "provenance": {
+    "klt_version": "0.10.10.dev67+g7d8ee69283f6",
+    "klt_git_commit": "7d8ee69283f630f5e1f4ebe158942046cc345804",
+    "klt_reinstall_spec": "klayout-tools @ git+https://github.com/2AMLogic/klayout-tools@7d8ee69283f630f5e1f4ebe158942046cc345804",
+    "klayout_version": "0.30.14",
+    "pdk": {
+      "name": "sky130A",
+      "source": "search root: ~/.ciel",
+      "version": "open_pdks f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+      "install": {
+        "sha256": "655ebdc75356ff8fc848a3238e6216453dfa3bbcbd8caa34ae4f3298156abeb8",
+        "version": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+        "via": "artifact-broker",
+        "synced": "2026-11-23T07:17:37Z"
+      },
+      "store_layout": "manager_family"
+    },
+    "deck": {
+      "name": "sky130.lib.spice",
+      "content_hash": "sha256:17c208a699228f5acb87bf59c09c22a4c4d3937b6766b4957737d34e8e075f64",
+      "released": false
+    },
+    "input": {
+      "content_hash": "sha256:02627188d9042280686be417334b22a2ecdef7db51bd13c4509f6b8f47ee5fcb",
+      "role": "netlist"
+    }
+  },
+  "measurements": [
+    {
+      "name": "i_xchk_idle",
+      "unit": "A",
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -2.54729e-06,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/1.980V/125C",
+        "value": -9.01857e-06
+      },
+      "max": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -2.54729e-06
+      }
+    },
+    {
+      "name": "i_xchk_25m_lock",
+      "unit": "A",
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -1.09597e-05,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/1.980V/125C",
+        "value": -2.11236e-05
+      },
+      "max": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -1.09597e-05
+      }
+    },
+    {
+      "name": "i_xchk_25m_acq",
+      "unit": "A",
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -1.2243e-05,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/1.980V/125C",
+        "value": -2.37733e-05
+      },
+      "max": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -1.2243e-05
+      }
+    },
+    {
+      "name": "i_xchk_1m_lock",
+      "unit": "A",
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -2.89458e-06,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/1.980V/125C",
+        "value": -9.51873e-06
+      },
+      "max": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -2.89458e-06
+      }
+    },
+    {
+      "name": "i_xchk_1m_acq",
+      "unit": "A",
+      "limits": null,
+      "status": "pass",
+      "worst_case": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -3.92231e-06,
+        "margin": null
+      },
+      "min": {
+        "corner_id": "fs/1.980V/125C",
+        "value": -1.18957e-05
+      },
+      "max": {
+        "corner_id": "fs/1.620V/-40C",
+        "value": -3.92231e-06
+      }
+    }
+  ],
+  "corners": [
+    {
+      "corner_id": "fs/1.620V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.62
+      },
+      "temperature_c": -40,
+      "status": "pass",
+      "runtime_s": 38.683,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -2.54729e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.09597e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.2243e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -2.89458e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -3.92231e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_n40C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_n40C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_n40C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_n40C/corner.cir",
+        "raw_bytes": 18673008
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.620V/27C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.62
+      },
+      "temperature_c": 27,
+      "status": "pass",
+      "runtime_s": 39.502,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -3.00853e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.17558e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.34068e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -3.36967e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -4.70667e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_27C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_27C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_27C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_27C/corner.cir",
+        "raw_bytes": 18659921
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.620V/125C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.62
+      },
+      "temperature_c": 125,
+      "status": "pass",
+      "runtime_s": 40.2,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -5.75446e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.51957e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.71965e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -6.14447e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -7.84527e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_125C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_125C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_125C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p620V_125C/corner.cir",
+        "raw_bytes": 18649383
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.800V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.8
+      },
+      "temperature_c": -40,
+      "status": "pass",
+      "runtime_s": 38.988,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -3.06157e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.24881e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.41684e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -3.45056e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -4.73337e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_n40C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_n40C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_n40C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_n40C/corner.cir",
+        "raw_bytes": 18702639
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.800V/27C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.8
+      },
+      "temperature_c": 27,
+      "status": "pass",
+      "runtime_s": 38.952,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -3.59969e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.36785e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.55565e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -4.01583e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -5.64351e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_27C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_27C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_27C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_27C/corner.cir",
+        "raw_bytes": 18684876
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.800V/125C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.8
+      },
+      "temperature_c": 125,
+      "status": "pass",
+      "runtime_s": 39.129,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -7.23506e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.79426e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -2.04307e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -7.67733e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -9.71823e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_125C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_125C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_125C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p800V_125C/corner.cir",
+        "raw_bytes": 18679803
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.980V/-40C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.98
+      },
+      "temperature_c": -40,
+      "status": "pass",
+      "runtime_s": 39.388,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -3.58382e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.44414e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.62934e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -4.03191e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -5.56814e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_n40C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_n40C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_n40C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_n40C/corner.cir",
+        "raw_bytes": 18710531
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.980V/27C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.98
+      },
+      "temperature_c": 27,
+      "status": "pass",
+      "runtime_s": 38.953,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -4.21118e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -1.53457e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -1.78416e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -4.67072e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -6.61467e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_27C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_27C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_27C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_27C/corner.cir",
+        "raw_bytes": 18695766
+      },
+      "monte_carlo": null
+    },
+    {
+      "corner_id": "fs/1.980V/125C",
+      "process": "fs",
+      "supply_v": {
+        "v1": 1.98
+      },
+      "temperature_c": 125,
+      "status": "pass",
+      "runtime_s": 35.152,
+      "engine_exit_code": 0,
+      "engine_killed_by_signal": null,
+      "measurements": [
+        {
+          "name": "i_xchk_idle",
+          "value": -9.01857e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_lock",
+          "value": -2.11236e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_25m_acq",
+          "value": -2.37733e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_lock",
+          "value": -9.51873e-06,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        },
+        {
+          "name": "i_xchk_1m_acq",
+          "value": -1.18957e-05,
+          "unit": "A",
+          "status": "pass",
+          "margin": null
+        }
+      ],
+      "diagnostics": [],
+      "artifacts": {
+        "log": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_125C/ngspice.log",
+        "raw": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_125C/waveform.raw",
+        "waveform": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_125C/waveform.raw.json",
+        "deck": "/tmp/sky130-pll-power-233/batchset/pfd-cp.shard04/fs_1p980V_125C/corner.cir",
+        "raw_bytes": 18683272
+      },
+      "monte_carlo": null
+    }
+  ]
+}
