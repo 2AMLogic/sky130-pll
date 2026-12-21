@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-21T06:24:09Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-21T06:55:15Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -59,7 +59,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 | 10 | Reference spur | ≤ −55 dBc (candidate) — **DRAFT by explicit decision (DR-006, #151)**, not by omission | No evidence | -- | -- |
 | 11 | Integrated RMS jitter / phase noise | **not spec'd** — derived-only, deliberately visible | No evidence | -- | -- |
 | 12 | Power | a budget at a stated frequency (gf180-pll used < 5 mW at 100 MHz on 3.3 V) | sim/pll-pex (20261212-115357-aff3100) | PASS | `sim/pll-pex/records/20261212-115357-aff3100.md` |
-|  |  |  | sim/power (20261221-062409-3d1ce82) | FAIL | `sim/power/records/20261221-062409-3d1ce82.md` |
+|  |  |  | sim/power (20261221-065515-23e807a) | FAIL | `sim/power/records/20261221-065515-23e807a.md` |
 | 13 | Supply sensitivity | supply-ripple limit + a DC-excursion Vctrl budget — **DRAFT by explicit decision (DR-006, #151)**,… | sim/vco-supply-pushing (20260927-072223-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-072223-25bc597.md` |
 |  |  |  | sim/vco-supply-pushing (20260927-080253-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-080253-25bc597.md` |
 |  |  |  | sim/vco-supply-pushing (20260927-093811-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-093811-25bc597.md` |
@@ -139,7 +139,7 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 
 ## Divider Fmax boundaries (digital characterization, Fmax component only)
 
-Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` tables). This is the Fmax component of the digital characterization that `signoff` item 8 names for a mixed-signal digital partition. It **does not make item 8 met**: power (row 12) and area (row 18) still have no evidence, and spec row 4 stays DRAFT. Each bound is an ideal-input result over a stated search grid and is only ever a verified-pass / adjacent-fail bracket, or a censored/inconclusive count.
+Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` tables). This is the Fmax component of the digital characterization that `signoff` item 8 names for a mixed-signal digital partition. It **does not make item 8 met**. See row 12 for open-loop divider power under an ideal input clock at N=4 and N=64. Item 8.digital still lacks divider area across the corner set (row 18). Spec row 4 stays DRAFT. Each bound is an ideal-input result over a stated search grid and is only ever a verified-pass / adjacent-fail bracket, or a censored/inconclusive count.
 
 | Modulus N | Cells | Status counts | Lowest verified pass across bracketed cells (MHz) | At corner (process / deg C / V) | Adjacent failing probe in that cell (MHz) | Citation |
 |---|---|---|---|---|---|---|
@@ -151,9 +151,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 167
+- Evidence records scanned: 168
 - Current (non-superseded): 94
-- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 73
+- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 74
 - Spec-row citation stated by the record itself: 89
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**

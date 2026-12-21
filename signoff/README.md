@@ -369,10 +369,11 @@ report as pinned:
   DR-006: both deterministic `sim/pll-lock` records; only the
   `sim/pll-lock-mc` Monte Carlo record passes), row 12 (power: the 45-point
   `sim/power` per-block record
-  [20261221-062409-3d1ce82](../sim/power/records/20261221-062409-3d1ce82.md),
-  whose 100 MHz roll-up has no bracketing VCO stage at 3 of its 45 corners, so
-  6 of its 90 roll-up corners are unavailable; all 180 block-corners were
-  measured, and the row's `sim/pll-pex` record is PASS) and row 14 (output duty
+  [20261221-065515-23e807a](../sim/power/records/20261221-065515-23e807a.md),
+  which reports 180 block-corners executed and 166 fully reduced. The VCO has
+  22 unresolved ladder stages across 14 corners. At 3 of the 45 corners its
+  measured stages do not bracket 100 MHz, leaving 6 of 90 roll-ups unavailable.
+  The row's `sim/pll-pex` record is PASS) and row 14 (output duty
   cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
   record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
@@ -388,10 +389,11 @@ report as pinned:
   `vco_ring5`, `divider_intN` (N=4 and N=64) and `pfd_cp` (1 MHz and 25 MHz
   reference), each at all 45 corners, rolled up as a sum of separately simulated
   blocks at a 100 MHz output. It is not a loop measurement, it ratifies nothing
-  and it proposes no budget; row 12 stays DRAFT. Its FAIL is the unavailable
-  roll-up named above, not a budget miss. At the fs corners the summed idle
-  current exceeds the summed active current, so the record's derived dynamic
-  power is negative there and it says so.
+  and it proposes no budget; row 12 stays DRAFT. The FAIL records incomplete measurement coverage.
+  At 5 of 9 fs corners for N=4 and 7 of 9 for N=64, summed idle current
+  exceeds summed active current, giving negative derived dynamic power. For
+  N=64 the two positive fs values are 35.10 µW at −40 °C and 10.74 µW at
+  27 °C, both at 1.62 V.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
@@ -428,10 +430,9 @@ attempted against it; the routed spot-check under the same record's
 `route-spot-check/` reports a large, honest mismatch, and it is a *different*
 build from the one item 3 cites, so citing it here would be citing the wrong
 artifact for the claim as well as a failing one; closure is issue #18).
-Item 8's digital-partition row is in this case too: the report it would cite
-has no power or area evidence for the divider, and its committed Fmax
-records alone do not make the row citable
-(see "Item 8" above). Item 5 additionally needs a ratified
+Item 8's digital partition has Fmax records and open-loop divider power
+measurements across the corner set. Divider area characterization is still
+missing (see "Item 8" above). Item 5 additionally needs a ratified
 spec: `spec/target-spec.md` ratifies only rows 0, 1, 9, 19 and 20, so a corner
 verdict against any other row is provisional by construction.
 
