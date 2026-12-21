@@ -179,7 +179,13 @@ What each attests, and what it does not:
   outcome rather than re-running it (CI runs it as the preceding step, and
   re-running it here would nest the signoff tests). The PDK smoke job is not
   declared.
-- Item 2 stays out of scope (routed top level not LVS-clean, #18).
+- Item 2 (layout) is not in this attested set, and no inventory exists for
+  it. It was held back while #18 was open (the routed top level was not
+  LVS-clean); #18 closed through PR #814 with a routed LVS match, so what
+  keeps both item 2 rows `unmet / no_evidence` now is only the missing
+  envelope — the routed GDS is an artifact-store member (DR-012) the pinned
+  grader has no credential-free way to verify. Citing it is #379 (point 3
+  under "Why every other row is `unmet`").
 
 Negative control (measured, scratch edit reverted): appending one space to
 `design/vco/netlist/vco_ring5.spice` makes `klt signoff --attest 1 --inventory
@@ -414,9 +420,10 @@ summary.
 
 ## Why every other row is `unmet`
 
-All 19 remaining T1 rows render `reason: "no_evidence"` — the manifest cites
-nothing for them. That single machine code covers six materially different
-situations, and the difference is the point of this section.
+All 13 remaining T1 rows (22 less the 9 met) render `reason: "no_evidence"`
+— the manifest cites nothing for them. That single machine code covers six
+materially different situations, and the difference is the point of this
+section.
 
 **1. The artifact exists, but not as a `klt` JSON envelope.** The `sim/`
 campaigns under `sim/*/records/*.md` are this repo's own Markdown-plus-raw-log
@@ -424,12 +431,53 @@ record format, produced by `sim/run_corners.py`, not by `klt sim`. `klt
 signoff` grades envelopes, so none of that evidence is citable as it stands.
 This bears most directly on item 5.
 
-**2. The required evidence is still incomplete.** No LVS-clean result exists
-for the shipped stream (item 4 — the stream is unrouted, so no `klt lvs` run is
-attempted against it; the routed spot-check under the same record's
-`route-spot-check/` reports a large, honest mismatch, and it is a *different*
-build from the one item 3 cites, so citing it here would be citing the wrong
-artifact for the claim as well as a failing one; closure is issue #18).
+**2. The required evidence is still incomplete.** For item 4 (LVS clean) a
+matching result is now recorded — on a later dated record, not on the stream
+the signoff currently selects — and the manifest does not cite it yet. Two
+records have to be told apart:
+
+- **The selected stream is the unrouted one.** `layout/pll/reports/LATEST`
+  names `layout/pll/reports/20261020-164647-ba142d6/`, the record whose
+  `drc.json` item 3 cites. Its root `pll_top.gds` carries no inter-device
+  routing, so no `klt lvs` run is attempted against it, and the routed
+  spot-check under that record's own `route-spot-check/` reports a large,
+  honest mismatch: `status: "mismatch"`, 0/105 reference nets and 0/95
+  reference devices matched (its `lvs.json` is committed). Citing that would
+  be citing a failing artifact for the claim.
+- **A routed match exists, in a later dated record
+  ([`20261211-235758-ff0aeb16`](../layout/pll/reports/20261211-235758-ff0aeb16/record.md),
+  2026-12-11; issue #18, closed through PR #814).** `klt lvs` compared that
+  record's `route-spot-check/pll_top.gds` — the same floorplan re-run with the
+  router enabled, 339/339 two-pin legs drawn — against the authored schematic
+  and reports `status: "match"`, 0 errors, 310/310 reference nets and 579/579
+  reference devices matched, `net.supply_fragmented: 0` and
+  `body_verification.status: "verified"`. Its scope is what the record
+  discloses, no more. `power_connectivity.status` is `unchecked`: the
+  reference form is `subckt-call`, whose `VDD`/`GND` take part in the ordinary
+  compare, so the separate pin-to-net check was never asked — which this item
+  reads as "does not apply here", never as "verified". It carries six
+  warnings-only entries, which a claim must list:
+  `device.geometry_not_compared` (2), `device.placeholder_value` (2),
+  `topology` (1) and `topology.flattened` (1).
+  And its reference is a derived form of `design/top/netlist/top.spice` (the
+  top-level `.subckt`/`.ends` uncommented, the standard-cell library's
+  definitions appended), not the committed netlist as committed. The routed
+  GDS and the LVS JSON are not committed files: both are members of the
+  artifact store, named in that record's DR-012 manifest
+  (`manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json`);
+  only its `record.md` and `errata.md` are in git (the erratum bounds what the
+  record's multi-label audit establishes and corrects its top-level supply
+  layer assignment; it restates the LVS match unchanged).
+
+The manifest therefore still cites nothing for item 4, and `4.analog` and
+`4.digital` both render `unmet / no_evidence`: a match recorded in a dated
+record is evidence bearing on the row, not a verdict against it. Citing it is
+formal T1 citation work tracked in #380, and not a one-line manifest edit —
+guard 2 (below) requires a cited record to be the one `LATEST` names, and the
+`LATEST` move waits on `klt` verifying artifact-store evidence (#459), the
+same constraint that holds the item 2 citation (#379, point 3 below). The
+routed ERC evidence on that same stream is point 4 below.
+
 Item 8's digital partition has Fmax records and open-loop divider power
 measurements across the corner set. Divider area characterization is still
 missing (see "Item 8" above). Item 5 additionally needs a ratified
@@ -445,18 +493,20 @@ comparisons on both netlists for lock time (row 8), in-lock RMS period
 jitter (row 9) and duty cycle (row 14).
 
 **3. The tool cannot check what the item claims, and we decline to game it.**
-Items **1** (design sources), **2** (layout), **9** (testbenches shipped) and
-**10** (repo hygiene) have no `klt` verb behind them. `klt signoff` grades them
-on whether *some* passing envelope was cited at all, not on whether the cited
-evidence has anything to do with the claim — the one clean DRC report this repo
-owns, cited four more times, would render four more `met` rows and the tool
-would have no basis to object. This repo cites nothing for them. All four have
-real artifacts behind them (committed schematics and netlist snapshots under
-`design/`; a committed, reproducibly-generated `pll_top.gds`; a testbench per
-`sim/*/testbench/`; this repo's READMEs, spec table, license and CI), and
-turning those into green rows would still mean citing evidence that does not
-support them. A row that goes green for the wrong reason is worse than a red
-one.
+Item **2** (layout) is the one item left in this situation — items **1**,
+**9** and **10** have since moved to the tool-attested inventories above, and
+all six of their partition rows render `met`. `klt signoff` grades item 2 on
+whether *some* passing envelope was cited at all, not on whether the cited
+evidence has anything to do with the claim — the one clean DRC report this
+repo owns, cited under item 2, would render the item `met` and the tool would
+have no basis to object. This repo cites nothing for it:
+`signoff/inventory/` holds no item 2 inventory and the manifest has no `2`
+entry, so `2.analog` and `2.digital` render `unmet / no_evidence`. The
+artifact behind it is real (a committed, reproducibly-generated `pll_top.gds`
+for the selected stream, and a routed stream in the artifact store — point 2),
+and turning either into a green row would still mean citing evidence that does
+not support it. Producing the artifact-anchored envelope it needs is #379's
+work. A row that goes green for the wrong reason is worse than a red one.
 
 **4. A real, clean `klt` envelope exists — now for the routed PLL, still
 uncited in the manifest pending T1 signoff integration.** Item **11** (power
