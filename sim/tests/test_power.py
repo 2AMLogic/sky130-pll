@@ -354,18 +354,6 @@ class RollupTests(unittest.TestCase):
         rows = mint_mod.rollup(d, [self.KEY], 100e6, mint_mod.ROLLUPS[0])
         self.assertFalse(rows[self.KEY]["ok"])
 
-    def test_slow_vco_ladder_stage_is_data_not_a_failure(self):
-        entry = {"errors": [], "stages": {
-            "idle": _stage("idle", 1e-6, "idle"),
-            "slow": _stage("slow", None, ok=False),
-            "ok": _stage("ok", 5e-6, f_hz=1e8),
-        }}
-        self.assertFalse(mint_mod.corner_bad("vco", entry))
-        self.assertTrue(mint_mod.corner_bad("pfd-cp", entry))
-        entry["stages"]["idle"] = _stage("idle", None, "idle", ok=False)
-        self.assertTrue(mint_mod.corner_bad("vco", entry))
-        self.assertTrue(mint_mod.corner_bad("vco", {"errors": ["no waveform"], "stages": {}}))
-
     def test_corner_key_reads_the_klt_corner_shape(self):
         c = {"process": "ss", "supply_v": {"v1": 1.62}, "temperature_c": -40}
         self.assertEqual(mint_mod.corner_key(c), ("ss", 1.62, -40.0))
@@ -456,7 +444,7 @@ class MintProvenanceTests(unittest.TestCase):
     KEY = ("tt", 1.8, 27.0)
     RECORD_ID = "20990101-000000-abcdef0"
 
-    def _render(self, git_result):
+    def _campaign(self):
         specs_by_block = {
             "vco": [("idle", 2e-6, "idle", None),
                     ("a", 20e-6, "active", 50e6),
@@ -484,6 +472,10 @@ class MintProvenanceTests(unittest.TestCase):
         all_data = {b: {self.KEY: {"stages": stages(s), "errors": [], "xchk": {}}}
                     for b, s in specs_by_block.items()}
         stages_docs = {b: stage_doc(s) for b, s in specs_by_block.items()}
+        return all_data, stages_docs
+
+    def _render(self, git_result, campaign=None):
+        all_data, stages_docs = campaign or self._campaign()
         reports = {b: {} for b in mint_mod.BLOCKS}
         with mock.patch.object(mint_mod.report_mod, "git_info",
                                return_value=git_result) as gi:
@@ -508,12 +500,37 @@ class MintProvenanceTests(unittest.TestCase):
             expected = f"  - Repo commit: `{'a' * 40}`" + (" (dirty)" if dirty else "")
             self.assertIn(expected, text)
 
+    def test_incomplete_vco_ladder_preserves_both_bracketed_rollups(self):
+        for missing in (False, True):
+            with self.subTest(missing=missing):
+                data, docs = self._campaign()
+                docs["vco"]["stages"].append({
+                    "id": "slow", "kind": "active", "label": "low VCTRL", "vctrl": 0.7,
+                })
+                if not missing:
+                    data["vco"][self.KEY]["stages"]["slow"] = _stage("slow", None, ok=False)
+                text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+                self.assertIn("| vco | 1 | 1 | 1 |", text)
+                self.assertIn("**Overall: FAIL** (4 block-corners executed, 3 fully reduced", text)
+                self.assertIn("0 of 2 roll-up corners unavailable", text)
+
+    def test_total_points_counts_union_of_unequal_grids(self):
+        data, docs = self._campaign()
+        pfd = data["pfd-cp"]
+        pfd[("ff", 1.8, 27.0)] = pfd.pop(self.KEY)
+        text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+        self.assertIn("Total points: 2\n", text)
+        self.assertIn("union of the block grids", text)
+        self.assertIn("vco: 1, divider-n4: 1, divider-n64: 1, pfd-cp: 1", text)
+        self.assertNotIn("same grid for each block", text)
+
     def test_rollup_exclusion_names_the_top_level_blocks_not_simulated(self):
         """The block sum must say it excludes `clk_buf` (in the design) and the
         lock detector, never that no output buffer exists."""
         text, _gi = self._render({"sha": "a" * 40, "dirty": False})
         self.assertIn("Excluded: the top-level output buffer `clk_buf`", text)
-        self.assertIn("the lock detector (no circuit yet", text)
+        self.assertIn("the lock detector (outside these power testbenches)", text)
+        self.assertNotIn("behavioral reference only", text)
         self.assertNotIn("none exist in the design", text)
         self.assertNotIn("is not in the design and is not counted", text)
         self.assertIn("`clk_buf` (`design/clk-buf`, `XBUF` in `design/top`)", text)
@@ -524,6 +541,7 @@ class MintProvenanceTests(unittest.TestCase):
         `Total points` and a SHA-256 on its **Netlist provenance** line."""
         text, _gi = self._render({"sha": "a" * 40, "dirty": False})
         self.assertIn("\n  - Total points: 1\n", text)
+        self.assertIn("**Overall: PASS** (4 block-corners executed, 4 fully reduced", text)
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / f"{self.RECORD_ID}.md"
             path.write_text(text)
