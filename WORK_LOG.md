@@ -9,6 +9,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-21
+
+- **PR #829**: docs: refresh the roadmap to 2026-12-21
+- **PR #827**: feat(sim): record 45-point per-block power campaign evidence
+- **Issue #794** (closed): Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
+- **Issue #233** (closed): sim: no sky130 power measurement exists, so spec row 12 cannot be re-budgeted
+
 ### 2026-12-17
 
 - **PR #825**: Bump Repo Skills 0.27.3 -> 0.29.20
