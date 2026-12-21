@@ -56,8 +56,9 @@ active minus idle (a difference, not a separate simulation).
 
 ## Running (do not hand-launch ngspice grids on the shared host)
 
-The batch fleet kills a whole job at 3600 s and caps the fleet at 8 instances,
-and `klt sim --hosts` only shards the local backends, so each 45-point request
+The batch fleet kills a whole job at 3600 s and its capacity is shared with
+other sweeps (instances and vCPUs are budgeted fleet-wide), and `klt sim
+--hosts` only shards the local backends, so each 45-point request
 is split client-side into shards that partition the grid (`shard.py`; measured
 serial cost per point on a shared worker: vco 64 s, divider-n4 95 s, pfd-cp
 86 s, divider-n64 300 s -> 5 shards per block by process corner, 15 for
@@ -68,13 +69,19 @@ fits the ceiling.
 ```sh
 S=/path/to/scratch
 python3 sim/power/shard.py --out $S
-# verify ONE shard end to end first, then the rest (<= 4 in flight):
+# verify ONE shard end to end first (job id, every point run, readable
+# waveforms), then the rest:
 klt sim $S/pfd-cp.shard00.request.json --backend batch --format json \
-    -o $S/pfd-cp.shard00.out > $S/pfd-cp.shard00.report.json
-# then the remaining shards, at most 4 submitted at once (fleet cap is 8 instances,
-# shared with other sweeps); a refused submit is reported, never run locally:
-for r in $S/*.shard*.request.json; do klt sim $r --backend batch --format json \
-    -o ${r%.request.json}.out > ${r%.request.json}.report.json; done   # serial; or 4 at a time
+    --wait-for-capacity 600 -o $S/pfd-cp.shard00.out > $S/pfd-cp.shard00.report.json
+# then the remaining shards, at most 4 in flight: --batch-set keeps the bound
+# itself, waits out a capacity refusal (--wait-for-capacity) and re-submits a
+# member the fleet refused (--capacity-retries). A refusal that outlasts both
+# is reported, never run locally:
+REST=$(ls $S/*.shard*.request.json | grep -v pfd-cp.shard00)
+klt sim --batch-set $REST --max-in-flight 4 --capacity-retries 3 \
+    --wait-for-capacity 600 -o $S/batchset --format json > $S/batchset.envelope.json
+for r in $REST; do b=$(basename $r .request.json)   # shard00 kept its own report
+    cp $S/batchset/$b/report.json $S/$b.report.json; done
 python3 sim/power/mint.py --reports-dir $S [--supersedes "<id>[, <id>...]"]
 python3 measurements/aggregate.py --out measurements/report.md
 ```

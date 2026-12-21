@@ -37,6 +37,7 @@ build_mod = load_module("power_build", POWER_DIR / "build.py")
 # `sim/` is on sys.path once mint.py has loaded; the shared **Supersedes**
 # readers the minted record is read back with (issue #696).
 import analysis_common  # noqa: E402
+from harness import records_guard  # noqa: E402
 from harness.records_guard import supersedes_ids  # noqa: E402
 
 VDD = 1.8
@@ -322,6 +323,30 @@ class RollupTests(unittest.TestCase):
     def test_unbracketed_target_is_not_rolled_up(self):
         rows = mint_mod.rollup(self.data(), [self.KEY], 400e6, mint_mod.ROLLUPS[0])
         self.assertFalse(rows[self.KEY]["ok"])
+        # the record must say WHY: the measured span, never a bare block name
+        self.assertEqual(rows[self.KEY]["reason"],
+                         "vco: target 400.0 MHz outside the measured 50.0-150.0 MHz span")
+
+    def test_failed_stage_reason_names_the_block_and_stage(self):
+        d = self.data()
+        d["pfd-cp"][self.KEY]["stages"]["25m_lock"] = _stage("25m_lock", None, ok=False)
+        d["divider-n4"][self.KEY]["stages"]["idle"] = _stage("idle", None, "idle", ok=False)
+        rows = mint_mod.rollup(d, [self.KEY], 100e6, mint_mod.ROLLUPS[0])
+        self.assertFalse(rows[self.KEY]["ok"])
+        self.assertEqual(rows[self.KEY]["reason"],
+                         "pfd: active stage not reduced; divider: idle stage not reduced")
+
+    def test_negative_derived_dynamic_is_called_out(self):
+        rows = mint_mod.rollup(self.data(), [self.KEY], 100e6, mint_mod.ROLLUPS[0])
+        self.assertEqual(mint_mod.negative_dynamic_lines(rows), [])
+        d = self.data()
+        d["vco"][self.KEY]["stages"]["idle"] = _stage("idle", 80e-6, "idle")
+        rows = mint_mod.rollup(d, [self.KEY], 100e6, mint_mod.ROLLUPS[0])
+        self.assertLess(rows[self.KEY]["i_dynamic_a"], 0)
+        self.assertEqual(rows[self.KEY]["i_total_a"], 64e-6)  # the total is the active sum
+        text = "\n".join(mint_mod.negative_dynamic_lines(rows))
+        self.assertIn("1 corner(s) above show a NEGATIVE derived dynamic power (tt/27C/1.80V)", text)
+        self.assertIn("I_total and P_total columns", text)
 
     def test_failed_stage_blocks_rollup(self):
         d = self.data()
@@ -482,6 +507,38 @@ class MintProvenanceTests(unittest.TestCase):
             text, _gi = self._render({"sha": "a" * 40, "dirty": dirty})
             expected = f"  - Repo commit: `{'a' * 40}`" + (" (dirty)" if dirty else "")
             self.assertIn(expected, text)
+
+    def test_rollup_exclusion_names_the_top_level_blocks_not_simulated(self):
+        """The block sum must say it excludes `clk_buf` (in the design) and the
+        lock detector, never that no output buffer exists."""
+        text, _gi = self._render({"sha": "a" * 40, "dirty": False})
+        self.assertIn("Excluded: the top-level output buffer `clk_buf`", text)
+        self.assertIn("the lock detector (no circuit yet", text)
+        self.assertNotIn("none exist in the design", text)
+        self.assertNotIn("is not in the design and is not counted", text)
+        self.assertIn("`clk_buf` (`design/clk-buf`, `XBUF` in `design/top`)", text)
+
+    def test_rendered_record_parses_with_the_shared_records_guard(self):
+        """test_records_guard replays every committed sim/*/records/*.md through
+        sim/harness/records_guard, so a power record must carry an integer
+        `Total points` and a SHA-256 on its **Netlist provenance** line."""
+        text, _gi = self._render({"sha": "a" * 40, "dirty": False})
+        self.assertIn("\n  - Total points: 1\n", text)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / f"{self.RECORD_ID}.md"
+            path.write_text(text)
+            parsed = records_guard.parse_record(path)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.matrix_key[4], 1)
+        self.assertRegex(parsed.netlist_sha, r"^[0-9a-f]{64}$")
+        self.assertEqual(parsed.analysis, "")  # no `measure` block drove it
+
+    def test_combined_netlist_sha_covers_every_block_in_block_order(self):
+        d = {b: "0" * 64 for b in mint_mod.BLOCKS}
+        base = mint_mod.combined_netlist_sha(d)
+        for b in mint_mod.BLOCKS:
+            self.assertNotEqual(base, mint_mod.combined_netlist_sha({**d, b: "1" * 64}), b)
+        self.assertEqual(base, mint_mod.combined_netlist_sha(dict(reversed(list(d.items())))))
 
     def _run_main(self, argv):
         with tempfile.TemporaryDirectory() as td:
