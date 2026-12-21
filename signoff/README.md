@@ -352,8 +352,11 @@ its per-cell table exactly), modulus 5
 (`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), modulus 63
 (`sim/divider-fmax/records/20261208-001114-45e830a.md`) and modulus 64
 (`sim/divider-fmax/records/20261207-175245-9510d00.md`). The divider still
-needs area and power results across the corner set. Row 12 cites a whole-PLL
-supply-current measurement, and row 18 (area) has `No evidence`.
+needs area results across the corner set; the divider power it now has
+(`sim/power`, below) is an open-loop measurement of `divider_intN` alone
+under an ideal input clock. Row 12 cites a whole-PLL supply-current
+measurement and the per-block `sim/power` record, and row 18 (area) has
+`No evidence`.
 Item `8.digital` stays `unmet` / `no_evidence`.
 
 **What `status: "pass"` asserts, and what it does not.** It asserts only that
@@ -364,9 +367,14 @@ report as pinned:
 - **FAIL rows.** Row 3 (reference input: the 1 MHz and 25 MHz closed-loop
   records), row 8 (lock time: every record), row 9 (period jitter, ratified by
   DR-006: both deterministic `sim/pll-lock` records; only the
-  `sim/pll-lock-mc` Monte Carlo record passes) and row 14 (output duty cycle:
-  every closed-loop record; the 45-point `sim/clk-output` loaded-pin record,
-  `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
+  `sim/pll-lock-mc` Monte Carlo record passes), row 12 (power: the 45-point
+  `sim/power` per-block record
+  [20261221-062409-3d1ce82](../sim/power/records/20261221-062409-3d1ce82.md),
+  whose 100 MHz roll-up has no bracketing VCO stage at 3 of its 45 corners, so
+  6 of its 90 roll-up corners are unavailable; all 180 block-corners were
+  measured, and the row's `sim/pll-pex` record is PASS) and row 14 (output duty
+  cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
+  record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
 - **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
 - Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
@@ -376,6 +384,14 @@ report as pinned:
   netlists met the startup testbench limits at all 45 corners. Rows 2 and 5 also
   list the buffered VCO tuning sweep `sim/vco-buffered` alongside the unbuffered
   `sim/vco` records. [PEX startup evidence](../sim/pll-pex/records/20261212-115357-aff3100.md)
+- The `sim/power` record (row 12) adds the open-loop supply current and power of
+  `vco_ring5`, `divider_intN` (N=4 and N=64) and `pfd_cp` (1 MHz and 25 MHz
+  reference), each at all 45 corners, rolled up as a sum of separately simulated
+  blocks at a 100 MHz output. It is not a loop measurement, it ratifies nothing
+  and it proposes no budget; row 12 stays DRAFT. Its FAIL is the unavailable
+  roll-up named above, not a budget miss. At the fs corners the summed idle
+  current exceeds the summed active current, so the record's derived dynamic
+  power is negative there and it says so.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.
