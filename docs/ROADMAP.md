@@ -43,10 +43,12 @@ integrated LOCK detector exists (#260).
   (`sim/clk-output`). All of those rows are DRAFT.
 - Row 9 (ratified): the Monte Carlo record passes (`sim/pll-lock-mc`); the
   deterministic PVT records in `sim/pll-lock` are FAIL.
-- Rows 3, 8 and 14 are FAIL in every closed-loop record, including the
-  45-point cold-start grids re-minted on 2026-12-07 (`sim/pll-lock-1mhz`,
-  `sim/pll-lock-25mhz`). Cold-start lock across PVT is the open design
-  problem (#98).
+- Rows 3, 8 and 14 are FAIL in every closed-loop record. On 2026-12-07 the
+  [1 MHz cold-start run](../sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md)
+  tested only the nominal point (tt, 27 °C, 1.80 V), with 0/1 passing.
+  At 25 MHz, 0/45 points passed on the
+  [full PVT grid](../sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md)
+  and 0/1 passed in a [separate nominal run](../sim/pll-lock-25mhz/records/20261207-161157-a7dd093.md).
 - Row 12: the post-layout startup record passes (`sim/pll-pex`, 45 corners,
   PR #818); the per-block power record of 2026-12-21 is FAIL on coverage (166
   of 180 block-corners fully reduced, PR #827). Row 12 has no numeric budget.
@@ -70,8 +72,9 @@ integrated LOCK detector exists (#260).
 
 ## Now
 
-Every open issue carries `loom:blocked` today, so nothing is dispatchable. The
-work that can start is filing what the record already asks for.
+Of the 26 open issues, 25 carry `loom:blocked`. The remaining issue is the
+unlabeled T1 tracker (#380). The Builder queue is empty. The work that can
+start is filing what the record already asks for.
 
 1. **File the tracking-window characterization campaign.** DR-017 makes the
    standalone LOCK circuit (#260) conditional on a complete 45/45 physical PVT
@@ -83,11 +86,11 @@ work that can start is filing what the record already asks for.
    `pll-lock` / `loop-ripple` point. The change that adds the profile has not
    been filed, and the park names no dependency a sweep can watch. This is the
    root of #218, #215, #297 and everything behind them.
-3. **Re-check two holds whose cited blockers closed.** #295 (open_pdks re-pin)
-   cites #298, now closed; what remains is #297's `pll-lock` and
-   `pll-lock-mc` re-qualification, itself behind #629. #98 still cites the
-   September `sim/pll-lock` records; the 2026-12-07 cold-start grids are newer
-   evidence for it.
+3. **Re-check the holds on #295 and #98.** #295 (open_pdks re-pin) cites
+   #298, now closed. Its remaining dependency is #297's `pll-lock` and
+   `pll-lock-mc` re-qualification, itself behind #629. Update #98's cold-start
+   evidence with the December 7 band-edge results. The full 10 MHz
+   `sim/pll-lock` baseline that #98 needs is still outstanding under #218.
 
 ## Next
 
