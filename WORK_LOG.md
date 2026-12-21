@@ -500,28 +500,3 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #366**: feat(sim): route transient measure campaigns through the batch decks[] executor
 
-### 2026-10-21
-
-- **PR #362**: Bump Repo Skills 0.24.3 -> 0.24.7
-- **Issue #103** (closed): Re-run full sim/pll-lock 45-point PVT grid against widened harness defaults (depends on #102)
-
-### 2026-10-20
-
-- **PR #345**: sim: add behavioral study of the I/Q /2 quadrature output and correct proposal
-- **Issue #344** (closed): Test proposed quadrature clock timing with a bounded behavioral model (#332 / DR-010)
-- **PR #299**: build: re-pin open_pdks to f6eeac7 and resolve the PDK via ciel with a SOURCES revision check
-- **Issue #296** (closed): Re-pin open_pdks to f6eeac7 and move PDK install/search to ciel 2.6.1 (part of #295)
-- **PR #353**: feat: add N=20 divider bench and mandatory-probe Stage A Fmax configuration
-- **Issue #352** (closed): Prepare divide-by-20 bench and explicit 500 MHz screening probe for #333; no campaign execution
-- **PR #351**: docs: add 0.95 V VCTRL point to proposed Stage A VCO matrix
-- **PR #350**: refactor: remove dead locals and unused imports in power generators and tests
-- **Issue #349** (closed): Remove dead locals and unused imports flagged by ruff F401/F841 (sim/power, signoff, sim/tests)
-- **Issue #347** (closed): docs: Stage A request's added VCTRL points miss the 500 MHz crossing at 19 of 45 PVT points
-- **PR #346**: docs: propose Stage A campaign request for 500 MHz screening
-
-### 2026-10-19
-
-- **PR #342**: docs: add DR-011 proposed bounded feasibility plan for a 500 MHz output
-- **PR #341**: docs: propose quarter-cycle phase vs multiplied-clock output (DR-010)
-- **Issue #339** (closed): Propose a phase-shifted or multiplied-clock output interface for v1 (follow-on to #332)
-
