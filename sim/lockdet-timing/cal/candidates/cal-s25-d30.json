@@ -1,0 +1,332 @@
+{
+ "candidate_id": "cal-s25-d30",
+ "grid": [
+  {
+   "process": "tt",
+   "temp_c": -40.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "tt",
+   "temp_c": -40.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "tt",
+   "temp_c": -40.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "tt",
+   "temp_c": 27.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "tt",
+   "temp_c": 27.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "tt",
+   "temp_c": 27.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "tt",
+   "temp_c": 125.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "tt",
+   "temp_c": 125.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "tt",
+   "temp_c": 125.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ff",
+   "temp_c": -40.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ff",
+   "temp_c": -40.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ff",
+   "temp_c": -40.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ff",
+   "temp_c": 27.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ff",
+   "temp_c": 27.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ff",
+   "temp_c": 27.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ff",
+   "temp_c": 125.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ff",
+   "temp_c": 125.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ff",
+   "temp_c": 125.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ss",
+   "temp_c": -40.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ss",
+   "temp_c": -40.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ss",
+   "temp_c": -40.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ss",
+   "temp_c": 27.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ss",
+   "temp_c": 27.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ss",
+   "temp_c": 27.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "ss",
+   "temp_c": 125.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "ss",
+   "temp_c": 125.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "ss",
+   "temp_c": 125.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "fs",
+   "temp_c": -40.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "fs",
+   "temp_c": -40.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "fs",
+   "temp_c": -40.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "fs",
+   "temp_c": 27.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "fs",
+   "temp_c": 27.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "fs",
+   "temp_c": 27.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "fs",
+   "temp_c": 125.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "fs",
+   "temp_c": 125.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "fs",
+   "temp_c": 125.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "sf",
+   "temp_c": -40.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "sf",
+   "temp_c": -40.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "sf",
+   "temp_c": -40.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "sf",
+   "temp_c": 27.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "sf",
+   "temp_c": 27.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "sf",
+   "temp_c": 27.0,
+   "vdd_v": 1.98
+  },
+  {
+   "process": "sf",
+   "temp_c": 125.0,
+   "vdd_v": 1.62
+  },
+  {
+   "process": "sf",
+   "temp_c": 125.0,
+   "vdd_v": 1.8
+  },
+  {
+   "process": "sf",
+   "temp_c": 125.0,
+   "vdd_v": 1.98
+  }
+ ],
+ "inventory": {
+  "cells": [
+   {
+    "drive": "4",
+    "name": "sky130_fd_sc_hd__buf_4",
+    "stage": "242 instances"
+   },
+   {
+    "drive": "1",
+    "name": "sky130_fd_sc_hd__clkdlybuf4s25_1",
+    "stage": "31 instances"
+   },
+   {
+    "drive": "1",
+    "name": "sky130_fd_sc_hd__dfrtp_1",
+    "stage": "62 instances"
+   },
+   {
+    "drive": "1",
+    "name": "sky130_fd_sc_hd__inv_1",
+    "stage": "2 instances"
+   },
+   {
+    "drive": "1",
+    "name": "sky130_fd_sc_hd__mux2_1",
+    "stage": "62 instances"
+   }
+  ],
+  "dividers": [
+   "none: tick is the stimulus"
+  ],
+  "taps": [
+   "ref_acq",
+   "ref_rel",
+   "fb_acq",
+   "fb_rel"
+  ]
+ },
+ "measurement": {
+  "acq": {
+   "input": "ref",
+   "input_edge": "rising",
+   "tap": "ref_acq",
+   "tap_edge": "rising",
+   "threshold_v": 0.9
+  },
+  "calibration": {
+   "arms": {
+    "fb": "fbclk",
+    "ref": "ref"
+   },
+   "clocks": {
+    "acq": "cal_acq",
+    "rel": "cal_rel"
+   },
+   "code_read_s": 4.4e-08,
+   "launch": "cal",
+   "mode": "cal_mode",
+   "sample_start_s": 8e-09,
+   "taps": 16
+  },
+  "load_f": 1e-14,
+  "raw": {
+   "edge": "rising",
+   "signal": "ref",
+   "threshold_v": 0.9
+  },
+  "rel": {
+   "input": "ref",
+   "input_edge": "rising",
+   "tap": "ref_rel",
+   "tap_edge": "rising",
+   "threshold_v": 0.9
+  },
+  "slew_s": 1e-10,
+  "startup": {
+   "edge": "rising",
+   "signal": "resetb",
+   "threshold_v": 0.9
+  },
+  "tick": {
+   "edge": "rising",
+   "signal": "ref",
+   "threshold_v": 0.9
+  }
+ },
+ "product_id": "phase-windows",
+ "schema": "sky130-pll.lockdet-timing.manifest/1",
+ "units": {
+  "capacitance": "F",
+  "temperature": "C",
+  "time": "s",
+  "voltage": "V"
+ },
+ "windows": {
+  "enable_s": 2e-09,
+  "settle_s": 4e-08,
+  "step_s": 2e-11,
+  "timeout_s": 600,
+  "window_start_s": 4.5e-08,
+  "window_stop_s": 1.05e-07
+ }
+}

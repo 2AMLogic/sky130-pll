@@ -1,11 +1,10 @@
-# design/lock-detector/ — behavioral reference (no circuit yet) and timing evidence
+# design/lock-detector/ — behavioral reference and timing primitives
 
 This directory holds the **executable behavioral reference** for the
 proposed `LOCK` contract in
 [`spec/decision-records/DR-007-lock-detector-provisional-contract.md`](../../spec/decision-records/DR-007-lock-detector-provisional-contract.md)
-(status: proposed; spec row 16 stays DRAFT). It does not yet hold a
-schematic, symbol or netlist. Those come from #231, and when they arrive they
-follow the `design/README.md` file shape alongside this reference.
+(status: proposed; spec row 16 stays DRAFT). The standalone detector schematic, symbol and
+netlist are tracked under #260.
 
 | File | What it is |
 |---|---|
@@ -21,10 +20,11 @@ python3 -m unittest discover -s design/lock-detector/tests -p 'test_*.py'
 
 `npm run test:unit` runs these tests too.
 
-Circuit-timing primitives (phase windows, #275; watchdog, #276) and their
-records are summarized in [`DESIGN.md`](DESIGN.md); the handoff there is not
-ready (band misses and an incomplete watchdog grid). The behavioral reference
-above is unchanged.
+[DESIGN.md](DESIGN.md) links the phase-window and watchdog records. The
+loaded on-chip calibration source misses the fast release floor. Its
+[engineering probe](../../sim/lockdet-timing/cal/probes/cp-20261222-132246-482106.json)
+and [reproduction instructions](../../sim/lockdet-timing/cal/README.md)
+cover the internal launch, both sample clocks and both loaded lines.
 
 **Evidential scope.** These are behavioral-reference results on ideal edges.
 They are not circuit, PVT or silicon evidence, and they are not row 16

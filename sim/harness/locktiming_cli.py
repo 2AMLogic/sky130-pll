@@ -29,6 +29,7 @@ from . import evidence_store as E
 from . import fmax_klt as K
 from . import klt_submit
 from . import locktiming as L
+from . import locktiming_cal as C
 from . import report as R
 from .klt_waveform import read_klt_waveform
 
@@ -47,7 +48,8 @@ class RunnerError(RuntimeError):
 
 def required_traces(m: dict) -> list:
     me = m["measurement"]
-    return sorted({me[k][f] for k in ("acq", "rel") for f in ("input", "tap")}
+    extra = C.traces(me["calibration"]) if "calibration" in me else set()
+    return sorted(extra | {me[k][f] for k in ("acq", "rel") for f in ("input", "tap")}
                   | {me[k]["signal"] for k in ("tick", "raw", "startup")})
 
 
@@ -58,6 +60,8 @@ def load_candidate(spec: str) -> dict:
     mtext, ntext = Path(mp).read_bytes(), Path(np_).read_bytes()
     try:
         m = L.validate_manifest(json.loads(mtext))
+        if "calibration" in m["measurement"]:
+            C.validate(m["measurement"]["calibration"], m["windows"]["window_start_s"])
     except (ValueError, L.LockTimingError) as e:
         raise RunnerError(f"{mp}: {e}") from e
     if b"@VDD@" not in ntext:
@@ -334,8 +338,7 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
         res = run_group(item, work, klt, runner, retries=retries, wait_s=wait_s,
                         sleep=sleep, log=log)
         pts = points_from_report(item, res)
-        rows = [dict(L.reduce_point(item["cand"]["manifest"], p), reason=p["reason"])
-                for p in pts]
+        rows = [C.reduce_row(item["cand"]["manifest"], p) for p in pts]
         if groups_dir:
             hist = prior.get(key) or []
             write_group_record(groups_dir, item, res, rows,
@@ -387,7 +390,8 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
          store=None) -> int:
     ap = argparse.ArgumentParser(prog="run_locktiming.py", description=__doc__.split("\n")[0])
     ap.add_argument("--candidate", action="append", required=True, metavar="MANIFEST=NETLIST")
-    ap.add_argument("--points", default="nominal", choices=("nominal", "all"))
+    ap.add_argument("--points", default="nominal", choices=("nominal", "cal-probe", "all"),
+                    help="cal-probe selects ff/-40/1.98, tt/27/1.8 and ss/-40/1.62")
     ap.add_argument("--required-products", help="exactly three comma-separated product ids")
     ap.add_argument("--dry-run", action="store_true", help="print the plan; no PDK, no job")
     ap.add_argument("--fixture", action="store_true",
@@ -419,7 +423,9 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
                                      or len(set(required)) != len(required)):
             raise RunnerError(f"--required-products must name "
                               f"{L.REQUIRED_PRODUCT_COUNT} distinct ids")
-        points = [("tt", 27.0, 1.8)] if args.points == "nominal" else list(L.GRID)
+        points = {"nominal": [("tt", 27.0, 1.8)],
+                  "cal-probe": [("ff", -40.0, 1.98), ("tt", 27.0, 1.8), ("ss", -40.0, 1.62)],
+                  "all": list(L.GRID)}[args.points]
         groups = plan(cands, points, args.split_temps)
         if args.dry_run:
             print(json.dumps({"points_label": scope(points, args.points),

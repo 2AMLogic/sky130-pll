@@ -1,0 +1,39 @@
+.subckt phase_cal REF RESETB CAL CAL_MODE CAL_ACQ CAL_REL VDD GND
+XLAUNCH REF VDD RESETB GND GND VDD VDD CAL sky130_fd_sc_hd__dfrtp_1
+XFALL REF GND GND VDD VDD ref_b sky130_fd_sc_hd__inv_1
+XDONE ref_b CAL RESETB GND GND VDD VDD done sky130_fd_sc_hd__dfrtp_1
+XMODE done GND GND VDD VDD CAL_MODE sky130_fd_sc_hd__inv_1
+XD1 CAL GND GND VDD VDD delay1 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD2 delay1 GND GND VDD VDD delay2 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD3 delay2 GND GND VDD VDD delay3 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD4 delay3 GND GND VDD VDD delay4 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD5 delay4 GND GND VDD VDD delay5 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD6 delay5 GND GND VDD VDD delay6 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD7 delay6 GND GND VDD VDD delay7 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD8 delay7 GND GND VDD VDD delay8 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD9 delay8 GND GND VDD VDD delay9 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD10 delay9 GND GND VDD VDD delay10 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD11 delay10 GND GND VDD VDD delay11 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD12 delay11 GND GND VDD VDD delay12 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD13 delay12 GND GND VDD VDD delay13 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD14 delay13 GND GND VDD VDD delay14 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD15 delay14 GND GND VDD VDD delay15 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD16 delay15 GND GND VDD VDD delay16 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD17 delay16 GND GND VDD VDD delay17 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD18 delay17 GND GND VDD VDD delay18 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD19 delay18 GND GND VDD VDD delay19 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD20 delay19 GND GND VDD VDD delay20 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD21 delay20 GND GND VDD VDD delay21 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD22 delay21 GND GND VDD VDD delay22 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD23 delay22 GND GND VDD VDD delay23 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD24 delay23 GND GND VDD VDD delay24 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD25 delay24 GND GND VDD VDD delay25 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD26 delay25 GND GND VDD VDD delay26 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD27 delay26 GND GND VDD VDD delay27 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD28 delay27 GND GND VDD VDD delay28 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD29 delay28 GND GND VDD VDD delay29 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD30 delay29 GND GND VDD VDD delay30 sky130_fd_sc_hd__clkdlybuf4s25_1
+XD31 delay30 GND GND VDD VDD delay31 sky130_fd_sc_hd__clkdlybuf4s25_1
+XCLKACQ delay10 GND GND VDD VDD CAL_ACQ sky130_fd_sc_hd__buf_4
+XCLKREL delay31 GND GND VDD VDD CAL_REL sky130_fd_sc_hd__buf_4
+.ends phase_cal

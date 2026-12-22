@@ -1,0 +1,26 @@
+{
+ "candidates": {
+  "cal-s25-d30": {
+   "manifest": "candidates/cal-s25-d30.json",
+   "manifest_sha256": "4fd14a0dd933d876d924acc0efb646d969b04ac984dfa81d06980959c2f92a73",
+   "netlist": "candidates/cal-s25-d30.spice",
+   "netlist_sha256": "a36c0060b0cc6b17eb160b215864a62b57253e9f47b9eae9e86be7879d018a90"
+  },
+  "cal-s25-d70": {
+   "manifest": "candidates/cal-s25-d70.json",
+   "manifest_sha256": "3e0354799cc2bbec2cb3c577e98b7ddc9f6a2df46e2a0365830b39fb3fefb513",
+   "netlist": "candidates/cal-s25-d70.spice",
+   "netlist_sha256": "64440013252200f4dea7cc9129a2460fec4ba3b8dd6001a3ac3e7e6a968a3e1c"
+  }
+ },
+ "generator": "design/lock-detector/timing/gen_phase_cal.py",
+ "grid": "tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V (45 per candidate)",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "schema": "sky130-pll.lockdet-timing.cal-index/1",
+ "stimulus": {
+  "load_f": 1e-14,
+  "period_s": 4e-08,
+  "slew_s": 1e-10,
+  "threshold_v": 0.9
+ }
+}
