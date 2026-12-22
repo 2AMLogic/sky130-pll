@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -258,6 +259,27 @@ class Run(Base):
         self.assertEqual(C.evidence_class(ok, True), "fixture")
         self.assertEqual(C.evidence_class({"jobs": [{"job_id": None, "failure": "x"}]}, False),
                          "incomplete-not-physical")
+
+    def test_grouping_describes_the_job_groups_the_record_carries(self):
+        """A combined record's `grouping` is read off against its own
+        `jobs[].group` keys in both modes (issue #843)."""
+        key = re.compile(r"p1\.c0_(\d\.\d\d)v(?:_([+-]\d+)c)?")
+        want = {False: "one klt request per (product, candidate) x supply; "
+                       "process x temperature as klt corners",
+                True: "one klt request per (product, candidate) x supply x temperature; "
+                      "process as klt corners"}
+        for extra in ((), ("--split-temps",)):
+            rc, _, err = self.fix("--points", "all", *extra, cands=self.cands[:1], fresh=True)
+            self.assertEqual(rc, 0, err)
+            rec = self.rec()
+            axes = [key.fullmatch(j["group"]).groups() for j in rec["jobs"]]
+            supplies, temps = {a[0] for a in axes}, {a[1] for a in axes}
+            # the job groups, not the flag, say whether a request is one temperature
+            per_temp = temps != {None}
+            self.assertEqual((len(supplies), temps, len(axes)),
+                             (3, {"-40", "+27", "+125"}, 9) if per_temp else (3, {None}, 3))
+            self.assertEqual(per_temp, bool(extra))
+            self.assertEqual(rec["grouping"], want[per_temp])
 
 
 
