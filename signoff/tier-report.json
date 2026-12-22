@@ -684,7 +684,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55",
+        "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -693,15 +693,15 @@
             "path": "signoff/inventory/item10.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55",
+          "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
           "input_verified": true,
-          "summary": "T1 item 10 (Repo hygiene): 25/25 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 10 (Repo hygiene): 26/26 attestation checks passed (klt signoff --attest)",
           "source": "signoff/inventory/item10.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 25,
-            "passed_count": 25,
+            "check_count": 26,
+            "passed_count": 26,
             "description": "Item 10: README, LICENSE, the CI workflow, and the spec tree, plus the PDK-free CI command (local_only: --check skips it and carries the committed outcome, because CI runs `npm run check:ci` as its own step just before `run-signoff.sh --check`). The PDK smoke job is label/schedule-gated and needs the PDK, so it is not declared; run-signoff.sh --check is the re-attestation itself and is not declared (it would recurse)."
           }
         }
@@ -723,7 +723,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55",
+        "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -732,15 +732,15 @@
             "path": "signoff/inventory/item10.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55",
+          "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
           "input_verified": true,
-          "summary": "T1 item 10 (Repo hygiene): 25/25 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 10 (Repo hygiene): 26/26 attestation checks passed (klt signoff --attest)",
           "source": "signoff/inventory/item10.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 25,
-            "passed_count": 25,
+            "check_count": 26,
+            "passed_count": 26,
             "description": "Item 10: README, LICENSE, the CI workflow, and the spec tree, plus the PDK-free CI command (local_only: --check skips it and carries the committed outcome, because CI runs `npm run check:ci` as its own step just before `run-signoff.sh --check`). The PDK smoke job is label/schedule-gated and needs the PDK, so it is not declared; run-signoff.sh --check is the re-attestation itself and is not declared (it would recurse)."
           }
         }

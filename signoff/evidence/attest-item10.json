@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 10,
-  "summary": "T1 item 10 (Repo hygiene): 25/25 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 10 (Repo hygiene): 26/26 attestation checks passed (klt signoff --attest)",
   "source": "signoff/inventory/item10.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 25,
-    "passed_count": 25,
+    "check_count": 26,
+    "passed_count": 26,
     "checks": [
       {
         "check": "present",
@@ -162,9 +162,16 @@
       {
         "check": "present",
         "role": "hygiene",
+        "path": "spec/decision-records/DR-018-usb2-phy-consumer-clock-scope.md",
+        "passed": true,
+        "content_hash": "sha256:ddc7d3feb84c4218bf286d3ff2487070ba1f2f2dd64160168c9908db4fbbef2c"
+      },
+      {
+        "check": "present",
+        "role": "hygiene",
         "path": "spec/decision-records/README.md",
         "passed": true,
-        "content_hash": "sha256:4d4830b411e303b66755704a84e11e40f523585b659ac8e6d36c9a4ba36e85c1"
+        "content_hash": "sha256:96768f71d17d9deedd5a22416a1716b416a8ceb22240159229fc0b32510b8162"
       },
       {
         "check": "present",
@@ -209,7 +216,7 @@
         "path": "signoff/inventory/item10.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:98d10128257f327edea0b671e2b987f3632c381e8395e0df973fe2fa2437ff55"
+      "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92"
     }
   }
 }
