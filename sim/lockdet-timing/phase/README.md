@@ -347,14 +347,93 @@ slow falling edge misses both bands. These are local, shortened
 engineering probes, with no batch record, artifact upload or complete-grid
 reducer verdict. The physical gate still requires the campaign below.
 
+### Calibrated smoke evidence
+
+Records are under `records/` beside the earlier records (append-only); each
+group's bytes are in the artifact store under the matching
+`manifests/artifacts/lockdet-timing-phase-windows.trkcal-*` manifests (DR-013),
+verified with `klt artifact verify` (0 of 4 entries failed, both).
+
+| record | content | result |
+| --- | --- | --- |
+| `lt-20261222-093827-270197` | `trkcal` rising, nominal smoke (job `klt-sim-1fe81c8e40a0`, c7i.4xlarge) | physical, row `OK`, reducer `INCONCLUSIVE` (subset): `W_acq` 2.112 ns, `W_rel` 5.361 ns at tt / 27 C / 1.8 V |
+| `lt-20261222-093756-934443` | `trkcal` falling, nominal smoke (job `klt-sim-c1e222cab239`, c7i.4xlarge) | physical, row `OK`, reducer `INCONCLUSIVE` (subset): `W_acq` 3.384 ns, `W_rel` 8.313 ns at tt / 27 C / 1.8 V |
+
+Runner klt 0.10.0 against client 0.10.11.dev (`version_skew: true`), ngspice
+47 on the fleet. The request declares no klt measurements, so klt exits 4
+("nothing checked") and the runner accepts it as waveform-only. Both
+full-window batch values match the local tt probe above to its 1 ps rounding.
+
+### Calibrated full-grid evidence
+
+A first submission used the default grouping (three supply groups of 15
+corners per polarity, six concurrent jobs). The fleet killed every one at its
+3600 s whole-job ceiling before the fifteenth unit finished: one unit of this
+deck takes about 530 s of simulator time (smoke report `runtime_s`), and
+`klt` returned each unit `batch_job_timeout` with no usable report. The
+runner kept those six attempts as failed group records under the same matrix
+directories (append-only; no combined record was written for them). The
+watchdog grid met the same ceiling and used `--split-temps`; the calibrated
+grid does too: one fleet job per supply x temperature (5 corners), nine jobs
+per polarity, submitted concurrently with `--only` and combined with
+`--resume`.
+
+Two records, one per polarity, each the complete 45-point matrix
+(tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V). Each is `physical`,
+`complete: true`, with no failed, missing, duplicate or unexpected points
+(45 of 45 `OK`). The nine fleet jobs per polarity are listed in each record
+(all c7i.4xlarge Spot, runner klt 0.10.0 against client 0.10.11.dev, ngspice
+47, exit 4 accepted as waveform-only), and every group's bytes are in the
+artifact store under the matching
+`manifests/artifacts/lockdet-timing-phase-windows.trkcal-*` manifests.
+
+| record | candidate | `W_acq` (ns) | `W_rel` (ns) | reducer verdict |
+| --- | --- | --- | --- | --- |
+| `lt-20261222-112158-960104` | `trkcal` rising | 1.560 - 2.334 | 5.269 - 5.911 | PASS: both bands and both strict invariants |
+| `lt-20261222-112159-018235` | `trkcal` falling | 2.349 - 4.557 | 6.838 - 12.266 | MISS: `W_acq` 3 points > 4.0, `W_rel` 6 points > 10.0, max(`W_rel`) above 12 ns |
+
+Rising `W_acq` is smallest at ss/27/1.62 and largest at ss/-40/1.62;
+rising `W_rel` is smallest at tt/125/1.62 and largest at sf/-40/1.62.
+Falling `W_acq` spans fs/125/1.8 to ss/-40/1.62 and falling `W_rel`
+fs/125/1.8 to sf/-40/1.62. Per-corner rising widths (ns):
+
+| process / temp | `W_acq` 1.62 V | 1.8 V | 1.98 V | `W_rel` 1.62 V | 1.8 V | 1.98 V |
+| --- | --- | --- | --- | --- | --- | --- |
+| tt / -40 C | 1.893 | 2.024 | 1.774 | 5.736 | 5.629 | 5.455 |
+| tt / 27 C | 1.898 | 2.112 | 1.869 | 5.802 | 5.361 | 5.708 |
+| tt / 125 C | 1.929 | 1.652 | 1.968 | 5.269 | 5.679 | 5.542 |
+| ff / -40 C | 2.068 | 1.764 | 1.959 | 5.729 | 5.391 | 5.548 |
+| ff / 27 C | 2.111 | 1.836 | 2.053 | 5.346 | 5.616 | 5.406 |
+| ff / 125 C | 1.654 | 1.937 | 1.773 | 5.648 | 5.438 | 5.451 |
+| ss / -40 C | 2.334 | 1.825 | 2.053 | 5.452 | 5.542 | 5.697 |
+| ss / 27 C | 1.560 | 1.904 | 1.630 | 5.522 | 5.790 | 5.538 |
+| ss / 125 C | 1.574 | 1.996 | 1.753 | 5.634 | 5.408 | 5.369 |
+| fs / -40 C | 1.904 | 2.053 | 1.794 | 5.783 | 5.719 | 5.472 |
+| fs / 27 C | 1.981 | 1.632 | 1.882 | 5.328 | 5.550 | 5.719 |
+| fs / 125 C | 2.066 | 1.745 | 2.061 | 5.591 | 5.363 | 5.787 |
+| sf / -40 C | 1.952 | 2.060 | 1.785 | 5.911 | 5.713 | 5.466 |
+| sf / 27 C | 1.873 | 2.083 | 1.842 | 5.714 | 5.825 | 5.683 |
+| sf / 125 C | 1.852 | 1.592 | 1.921 | 5.731 | 5.488 | 5.423 |
+
 ### Tracking evidence and gate
 
-The fixed-chain smokes above are comparison data. `trkcal` needs its own
-physical tt/27 C/1.8 V smoke for each polarity before submitting either
-full grid. **DR-017 remains open.** The gate requires two complete physical
-45-point records, both 45/45 `OK`. The rising record must meet both DR-007
-bands and both strict invariants. Publish the falling envelope and reducer
-verdict alongside it. #260 stays blocked and spec row 16 stays DRAFT.
+The fixed-chain smokes above are comparison data; the calibrated smokes and
+grids are the nominal and full-PVT evidence for the selected structure.
+
+**Gate verdict: the DR-017 confirming measurement passes.** The rising
+record `lt-20261222-112158-960104` is `physical`, `complete: true`, 45 of 45
+`OK`, with `W_acq` 1.560 - 2.334 ns inside 1.5-4.0 ns and `W_rel` 5.269 -
+5.911 ns inside 4.5-10.0 ns at every corner, and both strict invariants
+pass: max(`W_acq`) 2.334 ns < min(`W_rel`) 5.269 ns and max(`W_rel`) 5.911
+ns < 12 ns. Bands and reducer are the unchanged DR-007 ones. The falling
+record `lt-20261222-112159-018235` is published alongside: `physical`,
+`complete: true`, 45 of 45 `OK`, reducer verdict MISS (`W_acq` 3 points >
+4.0, `W_rel` 6 points > 10.0, max(`W_rel`) above 12 ns), with `W_acq` 2.349
+- 4.557 ns and `W_rel` 6.838 - 12.266 ns. The falling edge uses the code
+latched by the rising calibration and is not the DR-007 selection basis.
+Standalone-circuit validation, reference generation, safe recalibration and
+clock loading remain open in #260. DR-007 stays proposed and spec row 16
+stays DRAFT.
 
 ## Reproduction
 
@@ -382,19 +461,45 @@ python3 sim/run_locktiming.py --candidate "$P/candidates/trk-falling.json=$P/can
 ```
 
 For the calibrated prototype, regenerate and run the two physical nominal
-smokes first. Verify row measurements, the PDK pin and artifact uploads,
-then submit the two full grids. The first full run submits three supply
-groups per polarity, including 1.8 V; nominal group directories have different
-matrix IDs. The calibrated rising nominal/full IDs are `ce2edd29936b75cd` /
-`3ac4cb6ab2fa05c7` and falling `4190507af10ce877` / `72ad2c6706fa396b`.
-`--resume` continues successful groups in the same full matrix.
+smokes first. Verify row measurements, the PDK pin and artifact uploads, then
+submit the two full grids. Nominal group directories have different matrix
+IDs from the full matrices: the calibrated rising nominal/full IDs are
+`ce2edd29936b75cd` / `3ac4cb6ab2fa05c7` and falling `4190507af10ce877` /
+`72ad2c6706fa396b`. The full grids run as nine supply x temperature groups
+per polarity (`--split-temps`, 5 corners each): the default three 15-corner
+supply groups exceed the fleet's 3600 s whole-job ceiling for this deck, and
+their failed group records are kept. Start a fresh campaign records directory
+under the ignored `sim/build/` tree. Copy the four prior combined JSON records
+only, so the new records can name their predecessors with `--supersedes`.
+The fresh directory has an empty group cache. Using the committed
+`$P/records` directory with `--resume` would reuse its existing measurements.
+Keep the new directory path (`R`) for every invocation and any subsequent
+resume of this campaign. Run the groups concurrently with `--only`, then
+combine each polarity with `--resume` (Bash, from the repository root).
+To finish an interrupted grid, set `R` to the printed campaign path and run
+the final combine command for each polarity still missing a new combined
+record. It will submit any groups that still lack a successful record.
 
 ```
 python3 design/lock-detector/timing/gen_phase_track.py
 P=sim/lockdet-timing/phase
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
+mkdir -p sim/build/lockdet-timing
+R=$(mktemp -d sim/build/lockdet-timing/trkcal-campaign.XXXXXXXX)
+echo "Campaign records: $R"
+cp "$P/records"/lt-20261222-{093827-270197,093756-934443,112158-960104,112159-018235}.json "$R/"
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$R" --supersedes lt-20261222-093827-270197
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$R" --supersedes lt-20261222-093756-934443
 # After both physical smokes and artifact uploads have been verified:
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points all --records-dir "$P/records" --resume
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points all --records-dir "$P/records" --resume
+for E in rising falling; do
+  case "$E" in
+    rising) PREV=lt-20261222-112158-960104 ;;
+    falling) PREV=lt-20261222-112159-018235 ;;
+  esac
+  for V in 1.62 1.80 1.98; do for T in -40 +27 +125; do
+    python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-$E.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes "$PREV" --only "trkcal-${E}_${V//./[.]}v_${T//+/\\+}c" &
+  done; done
+done
+wait
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes lt-20261222-112158-960104
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes lt-20261222-112159-018235
 ```
