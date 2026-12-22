@@ -164,7 +164,7 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-018-usb2-phy-consumer-clock-scope.md",
         "passed": true,
-        "content_hash": "sha256:347fd1b3f603aec7176d8ec6918b42bb75b649678dcb4de5dcb7e9e09ddf8cf7"
+        "content_hash": "sha256:ddc7d3feb84c4218bf286d3ff2487070ba1f2f2dd64160168c9908db4fbbef2c"
       },
       {
         "check": "present",

@@ -60,13 +60,16 @@ boundary of 1175 MHz (`ss` / −40 °C / 1.62 V) on an ideal input; and
 N = 12.
 
 **Closed loop today.** Lock across the PVT grid is not demonstrated at any
-reference yet. The most recent records are `sim/pll-lock/records/20260905-193322-0f1934d.md` (10 MHz
-reference: 13 PASS, 32 FAIL of 45 points),
-`sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md` (25 MHz: 0 of 45) and
-`sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md` (1 MHz, nominal point
-only: 0 of 1). `docs/ROADMAP.md` records rows 3, 8 and 14 as FAIL in every
-closed-loop record and tracks the cold-start fix at #98. A 12 MHz bench would
-meet that problem before it said anything about 12 MHz.
+reference yet. The latest 10 MHz record,
+`sim/pll-lock/records/20260905-193322-0f1934d.md`, reports 13 PASS and 32 FAIL
+of 45 points. The latest full-grid 25 MHz record,
+`sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md`, reports 0 of 45.
+The later nominal 25 MHz run
+(`sim/pll-lock-25mhz/records/20261207-161157-a7dd093.md`) and the nominal 1 MHz
+run (`sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md`) each report 0 of 1.
+`docs/ROADMAP.md` records rows 3, 8 and 14 as FAIL in every closed-loop record
+and tracks the cold-start fix at #98. A 12 MHz bench would meet that problem
+before it said anything about 12 MHz.
 
 **Scale, open loop only.** From this repository's own sweep
 `sim/vco/records/20261130-070036-4154748.md` (45 PVT points, `VCTRL` 0.8 – 1.6 V
@@ -76,16 +79,16 @@ in ten values), counting where a frequency falls among a point's swept values:
 |---|---|---|---|
 | 144 MHz | `CLK`; the VCO rate on the present single-`CLK` loop | 24 of 45 | below the lowest swept value at 21 (`VCTRL` = 0.8 V reads 145.1 – 243.6 MHz there) |
 | 288 MHz | the VCO rate under `DR-010` at a 144 MHz `CLK` | 45 of 45 | none |
-| 720 MHz | the VCO rate a co-generated 30 MHz output forces | 42 of 45 | above the highest swept value at the three `ss` / 1.62 V points (tops 692.0, 713.5 and 713.2 MHz) |
+| 720 MHz | the minimum VCO rate for both outputs | 42 of 45 | above the highest swept value at the three `ss` / 1.62 V points (tops 692.0, 713.5 and 713.2 MHz) |
 | 1440 MHz | the next multiple of 720 MHz | 1 of 45 | above the highest swept value at 44 |
 
 "Below the lowest swept value" is not "out of reach": the sweep stops at
-`VCTRL` = 0.8 V and characterizes nothing below it. These are open-loop
-frequencies of the bare ring, not closed-loop results. The record asks that
-top-of-band figures be re-measured at `reltol=1e-4` before they are quoted as
-numbers, its own audit having moved the `VCTRL` = 1.6 V point by +1.35 %
-(tt / 27 °C / 1.80 V, 1.034 to 1.048 GHz). They are cited here for scale
-only.
+`VCTRL` = 0.8 V and characterizes nothing below it. The table reports
+open-loop frequencies of the bare ring. The tolerance audit calls for
+re-measuring top-of-band values at `reltol=1e-4` before using them as numerical
+limits. At `VCTRL` = 1.6 V the tighter run moved the result by +1.35 % at
+`tt` / 27 °C / 1.80 V (1.034 to 1.048 GHz). The `ss` / 1.62 V points still
+need their own tighter runs. [Tolerance audit](../../sim/tolerance-audit/README.md)
 
 **`DR-010` has an operator ruling.** On 2026-12-06 the operator chose `adopt`
 on #332: a 2x VCO with an I/Q ÷2 for `CLK` and `CLK90`, rows 2, 14 and 15
@@ -118,17 +121,17 @@ today. The rows stay DRAFT.
 **30 MHz co-generated from the same VCO — not in v1 scope (recommended;
 proposed).** 144 MHz and 30 MHz are in the ratio 24 : 5, so one integer-N VCO
 divided to both must run at a multiple of their least common multiple,
-720 MHz: ÷5 gives 144 MHz and ÷24 gives 30 MHz. 1440 MHz, the next multiple,
-is above the highest swept value at 44 of the 45 open-loop points, so 720 MHz
-is the only practical rate. Four things argue against taking it into v1 now:
+720 MHz. At that minimum rate, ÷5 gives 144 MHz and ÷24 gives 30 MHz. The
+next multiple, 1440 MHz, is above the highest swept value at 44 of the 45
+open-loop points. Four things argue against taking the second output into v1
+now.
 
-- **The VCO does not reach it everywhere.** 720 MHz lies above the highest
-  swept value at the three `ss` / 1.62 V points, whose tops are 692.0, 713.5
-  and 713.2 MHz at `VCTRL` = 1.6 V, 20 mV below the 1.62 V supply. Over the
-  reference tolerance the band is 718.2 – 721.8 MHz. That is a coverage miss at
-  the slow corner and the low supply before any loop is closed, subject to the
-  re-measure caveat above. The charge pump's usable `VCTRL` headroom on this
-  rail is already a recorded design cost (`DR-001`).
+- **Full-grid VCO coverage is unverified.** The sweep brackets nominal 720 MHz
+  at 42 of 45 points. At the three `ss` / 1.62 V points, all sampled values
+  fall below nominal 720 MHz. Establishing coverage of the required
+  718.2 – 721.8 MHz band across the grid calls for tighter-tolerance data.
+  The charge pump's usable `VCTRL` headroom on the 1.62 V rail is already a
+  recorded design cost (`DR-001`).
 - **It is a new interface, not an operating point.** The spec has a single
   `CLK`. This adds two fixed output dividers (÷5 and ÷24) and a second output.
   `design/` holds the programmable divider and the `DR-010` I/Q ÷2 block; no
@@ -167,11 +170,10 @@ What differs is the strapped value, and `CLK`'s phase relative to `REF`:
 | the 144 MHz output (assumed) | 12 | inside the loop | fixed by the loop |
 | the VCO | 60 | outside the loop | one of five VCO cycles, 1.389 ns apart, set by the ÷5's start state |
 
-This record assumes feedback from the 144 MHz output, N = 12. It is the
-convention this repository's lock benches and `DR-010` use (the feedback
-counter takes `CLK`; `N` is `CLK` / `Fref`), it is how the consumer states the
-ratio, and an edge-position observable referenced to `REF` needs a `CLK` whose
-phase is fixed to `REF`. Both 12 and 60 are inside draft row 4.
+This record assumes feedback from the 144 MHz output, N = 12. This follows
+the convention in the lock benches and `DR-010`, where the feedback counter
+takes `CLK` and N is the ratio of `CLK` to `REF`. The consumer states the same
+ratio. Both 12 and 60 are inside draft row 4.
 
 **Row 2 is an output band.** Row 2 is headed "Output band" and bounds `CLK`.
 This record reads it as not bounding an internal VCO rate: `DR-010`, which the
@@ -179,9 +181,8 @@ operator adopted, puts the VCO at 2 × `CLK`, up to 400 MHz at the band's top,
 while leaving row 2 DRAFT and unchanged. Under that reading a 720 MHz VCO
 behind a 144 MHz `CLK` is inside row 2. The reading is not written into row 2
 today and this record does not put it there; confirming it belongs to row 2's
-own ratification record. Either way row 2 says nothing about whether the VCO
-reaches 720 MHz. That is evidence, and at three PVT points the open-loop record
-does not reach it.
+own ratification record. Coverage at the internal VCO rate requires its own
+evidence. At three PVT points, 720 MHz is above the highest sampled frequency.
 
 **If consumer `DR-0001` Decision 2 is not ratified as written.** The two
 recommendations come apart.
@@ -216,16 +217,17 @@ any two of them.
    harness addition and then a measurement. It is reported beside row 9, never
    derived from it.
 3. **12-UI accumulated peak-to-peak < 4.17 ns at 144 MHz (proposed on the
-   consumer's side).** The consumer defines it as "the maximum deviation of
-   the position of the 12th rising edge of the 144 MHz oversampling clock from
-   its ideal position (12 x 6.944 ns = 83.33 ns after a reference edge),
-   minimized over the choice of reference edge, over the PLL's full jitter
-   characterization interval". It is an edge-position observable referenced to
-   `REF`, and no reducer exists for it; `DR-011` already records that no
-   absolute time-interval-error reducer is evidenced. It is not adopted as a
-   target while it is `proposed`. If the consumer ratifies it, it needs a
-   reducer, a stated `CLK`-to-`REF` alignment responsibility and a defined
-   characterization interval (see Consequences).
+   consumer's side).** The starting edge is the 144 MHz `CLK` rising edge
+   used to align to the preceding bit boundary. For a starting edge at
+   `t_CLK[k]`, the timing error at the twelfth subsequent rising edge is
+   `(t_CLK[k+12] − t_CLK[k]) − 12/(144 MHz)`. The ideal interval is 83.33 ns.
+   Both timestamps come from `CLK`, so a constant shift relative to the PLL's
+   12 MHz `REF` leaves the error unchanged. The consumer proposes evaluating
+   the error over the full jitter characterization interval, with the choice
+   of starting edge made as described in Decision 1. If the consumer ratifies
+   it, characterization needs a reducer for these 12-cycle intervals and a
+   defined measurement interval.
+   [Consumer DR-0001, Decision 1](https://github.com/2AMLogic/sky130-usb2-phy/blob/179e4a2e48916f20af705684c24cf08d02ede4a1/spec/decision-records/0001-clocking-cdc-jitter-metric-and-pvt-envelope.md#L94-L126)
 
 **Evidence still missing before 144 MHz is a claim.** None of this is
 authorized by the record.
@@ -244,11 +246,10 @@ authorized by the record.
 
 ## Alternatives considered
 
-- **Take both outputs into v1 through a 720 MHz VCO.** Rejected: it accepts a
-  coverage miss at three PVT points and a new interface for a requirement that
-  is `proposed` on the consumer's side, at a VCO rate `DR-010` cannot share.
-  Would need to be true to revisit: the three conditions listed under the
-  30 MHz decision.
+- **Take both outputs into v1 through a 720 MHz VCO.** Full-grid VCO coverage
+  remains unverified, and the proposed requirement calls for a second output
+  interface at a VCO rate `DR-010` cannot share. The 30 MHz decision lists the
+  conditions for revisiting this option.
 - **Decline both.** Rejected for the 144 MHz output: the reference, the output
   and the ratio sit inside DRAFT rows 2, 3 and 4, and the operating point
   needs no topology this PLL lacks. Declining it would send a consumer
@@ -287,14 +288,6 @@ authorized by the record.
   missing". A 12 MHz lock bench is another 45-point closed-loop campaign with
   the wall-clock cost the `sim/pll-lock` benches carry; that cost is not
   estimated here. A cycle-to-cycle reducer is a new harness capability.
-- **An alignment question for any edge-position metric.** Under `DR-010` the
-  consumer inherits the reset and alignment responsibility for `CLK` relative
-  to the reference (`DR-010`, Consequences), and the ÷2 stage does not fix
-  `CLK`'s alignment to the 2x grid by construction (`DR-010`, as corrected by
-  #344). A metric that measures `CLK` edges from a `REF` edge therefore does
-  not mean the same thing on the single-`CLK` loop and under `DR-010`. Which
-  interface delivers 144 MHz, and who owns that alignment, must be settled
-  before such a metric is measured.
 - **Row 2's campaign gains an operating point.** The tuning-range campaign
   that ratifies row 2 should carry 144 MHz as an explicit operating point
   across the PVT set, reported as a pass or a recorded miss, as `DR-009` did
