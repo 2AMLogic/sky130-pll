@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-21T08:58:35Z (snapshot; compare against live labels)_
+_Generated: 2026-12-21T22:14:38Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -29,7 +29,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#830**: Requirement from sky130-usb2-phy: 12 MHz ±0.25 % reference, 144 MHz and 30 MHz outputs from one VCO, jitter < 4.17 ns
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -41,7 +41,7 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#832**: signoff: reconcile item 4 README rationale with the routed LVS match
 
 ## PRs Awaiting Review
 
@@ -71,6 +71,9 @@ Issues carrying `loom:curated`.
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
+- **#830**: Requirement from sky130-usb2-phy: 12 MHz ±0.25 % reference, 144 MHz and 30 MHz outputs from one VCO, jitter < 4.17 ns *(curated)*
+- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration *(curated)*
+- **#832**: signoff: reconcile item 4 README rationale with the routed LVS match *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -88,12 +91,12 @@ _None._
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
 | Important | 6 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 0 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 9 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 12 |
+| Curated | 15 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
