@@ -347,14 +347,31 @@ slow falling edge misses both bands. These are local, shortened
 engineering probes, with no batch record, artifact upload or complete-grid
 reducer verdict. The physical gate still requires the campaign below.
 
+### Calibrated smoke evidence
+
+Records are under `records/` beside the earlier records (append-only); each
+group's bytes are in the artifact store under the matching
+`manifests/artifacts/lockdet-timing-phase-windows.trkcal-*` manifests (DR-013),
+verified with `klt artifact verify` (0 of 4 entries failed, both).
+
+| record | content | result |
+| --- | --- | --- |
+| `lt-20261222-093827-270197` | `trkcal` rising, nominal smoke (job `klt-sim-1fe81c8e40a0`, c7i.4xlarge) | physical, row `OK`, reducer `INCONCLUSIVE` (subset): `W_acq` 2.112 ns, `W_rel` 5.361 ns at tt / 27 C / 1.8 V |
+| `lt-20261222-093756-934443` | `trkcal` falling, nominal smoke (job `klt-sim-c1e222cab239`, c7i.4xlarge) | physical, row `OK`, reducer `INCONCLUSIVE` (subset): `W_acq` 3.384 ns, `W_rel` 8.313 ns at tt / 27 C / 1.8 V |
+
+Runner klt 0.10.0 against client 0.10.11.dev (`version_skew: true`), ngspice
+47 on the fleet. The request declares no klt measurements, so klt exits 4
+("nothing checked") and the runner accepts it as waveform-only. Both
+full-window batch values match the local tt probe above to its 1 ps rounding.
+
 ### Tracking evidence and gate
 
-The fixed-chain smokes above are comparison data. `trkcal` needs its own
-physical tt/27 C/1.8 V smoke for each polarity before submitting either
-full grid. **DR-017 remains open.** The gate requires two complete physical
-45-point records, both 45/45 `OK`. The rising record must meet both DR-007
-bands and both strict invariants. Publish the falling envelope and reducer
-verdict alongside it. #260 stays blocked and spec row 16 stays DRAFT.
+The fixed-chain smokes above are comparison data; the calibrated smokes are
+the nominal evidence. **DR-017 remains open.** The gate requires two
+complete physical 45-point records, both 45/45 `OK`. The rising record must
+meet both DR-007 bands and both strict invariants. The falling envelope and
+reducer verdict are published alongside it. Until then #260 stays blocked
+and spec row 16 stays DRAFT.
 
 ## Reproduction
 
