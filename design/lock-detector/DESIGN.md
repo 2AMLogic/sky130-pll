@@ -223,7 +223,7 @@ band's 2.22x for the first time.
 **Gate status: the DR-017 gate is NOT yet passed.** The nominal smoke is
 physical and `OK` in both polarities (`lt-20261222-030640-186887` rising:
 `W_acq` 2.540 ns, `W_rel` 6.633 ns; `lt-20261222-030705-991480` falling:
-3.841 / 10.041 ns, at tt / 27 C / 1.8 V). TRK_DESIGN_GRID **#260 stays
+3.841 / 10.041 ns, at tt / 27 C / 1.8 V). The 45-point rising grid is not yet recorded (the submitted 1.62 V groups did not return in the building session). **#260 stays
 blocked and row 16 stays DRAFT** until a complete 45/45 physical rising
 record sits inside both bands with both strict invariants passing.
 

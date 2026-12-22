@@ -302,7 +302,16 @@ Runner klt 0.10.0 against client 0.10.11.dev (`version_skew: true`), ngspice
 47 on the fleet; the request declares no klt measurements, so klt exits 4
 ("nothing checked") and the runner accepts it as waveform-only.
 
-TRK_GRID
+### 45-point grid: not yet recorded
+
+The full grid was submitted for both polarities after the smokes passed
+(`--points all --resume`, one fleet job per supply, 15 corners each), but the
+first 1.62 V groups had not returned before the session that built the
+prototype ended, so **no grid record exists yet** and the DR-017 gate is
+**open**. Nothing was reduced from those jobs; a rerun starts from the smoke
+group records with the Reproduction command below. The gate passes only on a
+complete, physical, 45/45 `OK` rising record inside both bands with both
+strict invariants passing.
 
 
 ## Reproduction
