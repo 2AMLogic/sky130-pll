@@ -27,8 +27,8 @@ WIN = dict(enable_s=20e-9, settle_s=60e-9, window_start_s=100e-9, window_stop_s=
 PERIOD, DELAY, WIDTH = 250e-9, 150e-9, 100e-9  # input: rising 150/400/650 ns, falling 250/500/750
 
 
-def dut(cid):
-    ac, na, rc, nr = CANDIDATES[cid]
+def dut(cid, candidates=CANDIDATES):
+    ac, na, rc, nr = candidates[cid]
     out = [f".subckt phase_win_{cid} IN ACQ REL VDD GND"]
     for tap, cell, n in (("ACQ", ac, na), ("REL", rc, nr)):
         prev = "IN"
@@ -39,13 +39,13 @@ def dut(cid):
     return "\n".join(out + [".ends", ""])
 
 
-def deck(cid, pdk_text, *, control=False):
+def deck(cid, pdk_text, *, control=False, candidates=CANDIDATES, title="phase-window candidate"):
     amp = "0.6" if control else "@VDD@"  # control: input never reaches the 0.9 V threshold
-    cells = sorted({CANDIDATES[cid][0], CANDIDATES[cid][2]})
+    cells = sorted({candidates[cid][0], candidates[cid][2]})
     return "\n".join([
-        f"* phase-window candidate {cid}{' NEGATIVE CONTROL (input peaks at 0.6 V)' if control else ''}",
+        f"* {title} {cid}{' NEGATIVE CONTROL (input peaks at 0.6 V)' if control else ''}",
         "* cells inlined verbatim from sky130_fd_sc_hd.spice (open_pdks pin in sim/pdk.json)",
-        *[L.extract_subckt(pdk_text, CELLS, c) for c in cells], dut(cid),
+        *[L.extract_subckt(pdk_text, CELLS, c) for c in cells], dut(cid, candidates),
         "VDD VDD 0 @VDD@",
         f"VIN IN 0 PULSE(0 {amp} {DELAY:g} {SLEW_S:g} {SLEW_S:g} {WIDTH:g} {PERIOD:g})",
         f"VRSTB RSTB 0 {L.step_pwl(WIN['enable_s'], SLEW_S, '@VDD@')}",
@@ -53,25 +53,32 @@ def deck(cid, pdk_text, *, control=False):
         f"CACQ ACQ 0 {LOAD_F:g}", f"CREL REL 0 {LOAD_F:g}", ""])
 
 
-def manifest(cid, edge):
-    ac, na, rc, nr = CANDIDATES[cid]
+def measurement_manifest(cid, edge, cells):
+    """The phase-window measurement manifest for candidate `cid` at `edge`: the
+    shared probes, taps, dividers, grid and windows over a `cells` inventory."""
     pr = lambda tap: dict(input="in", tap=tap, threshold_v=THR_V, input_edge=edge, tap_edge=edge)
-    sig = lambda s, e="rising": dict(signal=s, threshold_v=THR_V, edge=e)
-    inv = {"cells": [{"name": CELLS + ac, "drive": "1", "stage": f"acq x{na}"},
-                     {"name": CELLS + rc, "drive": "1", "stage": f"rel x{nr}"}],
-           "taps": ["acq", "rel"], "dividers": ["none: tick is the stimulus"]}
-    return L.base_manifest("phase-windows", f"{cid}-{edge}", inventory=inv,
+    sig = lambda s: dict(signal=s, threshold_v=THR_V, edge="rising")
+    return L.base_manifest("phase-windows", f"{cid}-{edge}",
+                           inventory={"cells": cells, "taps": ["acq", "rel"],
+                                      "dividers": ["none: tick is the stimulus"]},
                            measurement={"load_f": LOAD_F, "slew_s": SLEW_S, "acq": pr("acq"), "rel": pr("rel"),
                                         "tick": sig("in"), "raw": sig("in"), "startup": sig("rstb")},
                            windows=dict(WIN))
 
 
-def schematic():
+def manifest(cid, edge, candidates=CANDIDATES):
+    ac, na, rc, nr = candidates[cid]
+    return measurement_manifest(cid, edge, [
+        {"name": CELLS + ac, "drive": ac.rsplit("_", 1)[-1], "stage": f"acq x{na}"},
+        {"name": CELLS + rc, "drive": rc.rsplit("_", 1)[-1], "stage": f"rel x{nr}"}])
+
+
+def schematic(candidates=CANDIDATES, title="phase_windows candidates (generated)"):
     """xschem schematic: per candidate, two chains from net IN to taps ACQ/REL
     (candidate cid labels its taps ACQ_<cid>/REL_<cid>; see the DUT netlist)."""
-    o = L.xschem_header("phase_windows candidates (generated)")
+    o = L.xschem_header(title)
     for row, (cid, tap, cell, n) in enumerate(
-            (c, t, cc, nn) for c, (ac, na, rc, nr) in CANDIDATES.items()
+            (c, t, cc, nn) for c, (ac, na, rc, nr) in candidates.items()
             for t, cc, nn in (("ACQ", ac, na), ("REL", rc, nr))):
         y = row * 200
         o.append(f"C {{devices/lab_pin.sym}} -40 {y} 0 0 {{name=pin{tap}i lab=IN}}")

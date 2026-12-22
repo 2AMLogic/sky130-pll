@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sim"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness import locktiming as L  # noqa: E402
-from gen_phase_windows import CELLS, DELAY, LOAD_F, PERIOD, SLEW_S, THR_V, WIDTH, WIN  # noqa: E402
+from gen_phase_windows import (CELLS, DELAY, LOAD_F, PERIOD, SLEW_S, THR_V, WIDTH, WIN,  # noqa: E402
+                               measurement_manifest)
 
 CID = "trkcal"
 TAPS = 16
@@ -99,17 +100,10 @@ def deck(pdk_text, *, control=False):
 
 
 def manifest(edge):
-    pr = lambda tap: dict(input="in", tap=tap, threshold_v=THR_V, input_edge=edge, tap_edge=edge)
-    sig = lambda s: dict(signal=s, threshold_v=THR_V, edge="rising")
     cells = instances()
-    inv = {"cells": [{"name": CELLS + cell, "drive": cell.rsplit("_", 1)[-1],
-                      "stage": f"{sum(c == cell for _, c, _ in cells)} instances"}
-                     for cell in sorted(PIN_OFFSETS)],
-           "taps": ["acq", "rel"], "dividers": ["none: tick is the stimulus"]}
-    return L.base_manifest("phase-windows", f"{CID}-{edge}", inventory=inv,
-                           measurement={"load_f": LOAD_F, "slew_s": SLEW_S, "acq": pr("acq"), "rel": pr("rel"),
-                                        "tick": sig("in"), "raw": sig("in"), "startup": sig("rstb")},
-                           windows=dict(WIN))
+    return measurement_manifest(CID, edge, [
+        {"name": CELLS + cell, "drive": cell.rsplit("_", 1)[-1],
+         "stage": f"{sum(c == cell for _, c, _ in cells)} instances"} for cell in sorted(PIN_OFFSETS)])
 
 
 def schematic():

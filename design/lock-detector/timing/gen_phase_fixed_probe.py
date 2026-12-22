@@ -3,7 +3,9 @@
 
 The emitted deck and manifest bytes are retained for the original smoke
 records. `trk` implements DR-017 alternative A (fixed stage counts). The
-calibrated prototype is generated separately by gen_phase_track.py.
+calibrated prototype is generated separately by gen_phase_track.py. The DUT,
+decks, schematic and manifest are the shared fixed-chain renderers of
+gen_phase_windows.py applied to the `trk` candidate table.
 
     python3 design/lock-detector/timing/gen_phase_fixed_probe.py [--pdk-spice FILE]
 """
@@ -17,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "sim"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness import locktiming as L  # noqa: E402
+import gen_phase_windows as fixed  # noqa: E402
 from gen_phase_windows import CELLS, DELAY, LOAD_F, PERIOD, SLEW_S, THR_V, WIDTH, WIN  # noqa: E402
 
 # Fixed-chain comparison: one cell type, two self-loaded chains.
@@ -25,60 +28,20 @@ INDEX_SCHEMA = "sky130-pll.lockdet-timing.phase-track-index/1"
 
 
 def dut(cid):
-    ac, na, rc, nr = CANDIDATES[cid]
-    out = [f".subckt phase_win_{cid} IN ACQ REL VDD GND"]
-    for tap, cell, n in (("ACQ", ac, na), ("REL", rc, nr)):
-        prev = "IN"
-        for i in range(1, n + 1):
-            nxt = tap if i == n else f"{tap.lower()}{i}"
-            out.append(f"X{tap}{i} {prev} GND GND VDD VDD {nxt} {CELLS}{cell}")
-            prev = nxt
-    return "\n".join(out + [".ends", ""])
+    return fixed.dut(cid, CANDIDATES)
 
 
 def deck(cid, pdk_text, *, control=False):
-    amp = "0.6" if control else "@VDD@"  # control: input never reaches the 0.9 V threshold
-    cell = CANDIDATES[cid][0]
-    return "\n".join([
-        f"* phase-window tracking candidate {cid}{' NEGATIVE CONTROL (input peaks at 0.6 V)' if control else ''}",
-        "* cells inlined verbatim from sky130_fd_sc_hd.spice (open_pdks pin in sim/pdk.json)",
-        L.extract_subckt(pdk_text, CELLS, cell), dut(cid),
-        "VDD VDD 0 @VDD@",
-        f"VIN IN 0 PULSE(0 {amp} {DELAY:g} {SLEW_S:g} {SLEW_S:g} {WIDTH:g} {PERIOD:g})",
-        f"VRSTB RSTB 0 {L.step_pwl(WIN['enable_s'], SLEW_S, '@VDD@')}",
-        f"XDUT IN ACQ REL VDD 0 phase_win_{cid}",
-        f"CACQ ACQ 0 {LOAD_F:g}", f"CREL REL 0 {LOAD_F:g}", ""])
+    return fixed.deck(cid, pdk_text, control=control, candidates=CANDIDATES,
+                      title="phase-window tracking candidate")
 
 
 def manifest(cid, edge):
-    ac, na, rc, nr = CANDIDATES[cid]
-    pr = lambda tap: dict(input="in", tap=tap, threshold_v=THR_V, input_edge=edge, tap_edge=edge)
-    sig = lambda s, e="rising": dict(signal=s, threshold_v=THR_V, edge=e)
-    inv = {"cells": [{"name": CELLS + ac, "drive": "4", "stage": f"acq x{na}"},
-                     {"name": CELLS + rc, "drive": "4", "stage": f"rel x{nr}"}],
-           "taps": ["acq", "rel"], "dividers": ["none: tick is the stimulus"]}
-    return L.base_manifest("phase-windows", f"{cid}-{edge}", inventory=inv,
-                           measurement={"load_f": LOAD_F, "slew_s": SLEW_S, "acq": pr("acq"), "rel": pr("rel"),
-                                        "tick": sig("in"), "raw": sig("in"), "startup": sig("rstb")},
-                           windows=dict(WIN))
+    return fixed.manifest(cid, edge, CANDIDATES)
 
 
 def schematic():
-    """xschem schematic: per candidate, two chains from net IN to taps ACQ/REL."""
-    o = L.xschem_header("phase_track fixed-chain comparison (generated)")
-    for row, (tap, cell, n) in enumerate(
-            (t, cc, nn) for c, (ac, na, rc, nr) in CANDIDATES.items()
-            for t, cc, nn in (("ACQ", ac, na), ("REL", rc, nr))):
-        y = row * 200
-        o.append(f"C {{devices/lab_pin.sym}} -40 {y} 0 0 {{name=pin{tap}i lab=IN}}")
-        for i in range(n):
-            x = i * 100
-            o.append(f"C {{sky130_stdcells/{cell}.sym}} {x} {y} 0 0 {{name=X{tap}TRK{i + 1} "
-                     "VGND=GND VNB=GND VPB=VDD VPWR=VDD prefix=sky130_fd_sc_hd__}")
-            if i:
-                o.append(f"N {x - 60} {y} {x - 40} {y} {{}}")
-        o.append(f"C {{devices/lab_pin.sym}} {n * 100 - 60} {y} 0 0 {{name=pin{tap}o lab={tap}_trk}}")
-    return "\n".join(o) + "\n"
+    return fixed.schematic(CANDIDATES, "phase_track fixed-chain comparison (generated)")
 
 
 def main():
