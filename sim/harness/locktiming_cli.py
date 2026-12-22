@@ -339,13 +339,8 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
             log(f"  {key}: already recorded ({done['_stem']}); skipped")
             jobs.append(done["job"])
             rows = by_uid.setdefault(item["cand"]["uid"], [])
-            calibration = "calibration" in item["cand"]["manifest"]["measurement"]
-            for row in done["rows"]:
-                # Older calibration groups could retain measurements after rejection.
-                if calibration and row["status"] == L.MALFORMED:
-                    row = dict(L.empty_row(row["coord"], L.MALFORMED, row["error"]),
-                               reason=row["reason"])
-                rows.append(row)
+            calibration = item["cand"]["manifest"]["measurement"].get("calibration")
+            rows.extend(C.resumed_row(calibration, row) for row in done["rows"])
             continue
         if (only and not re.search(only, key)) or (
                 max_groups is not None and submitted >= max_groups):

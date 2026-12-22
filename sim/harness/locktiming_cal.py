@@ -14,7 +14,7 @@ def validate(spec, window_start):
         times = [spec["sample_start_s"], spec["code_read_s"]]
         names = [spec["launch"], spec["mode"], *spec["arms"], *spec["arms"].values(),
                  *spec["clocks"].values()]
-        if (not spec["arms"] or set(spec["clocks"]) != {"acq", "rel"}
+        if (set(spec["clocks"]) != {"acq", "rel"}
                 or not all(isinstance(n, str) and n for n in names)
                 or type(spec["taps"]) is not int or spec["taps"] < 2
                 or not all(math.isfinite(t) for t in times)
@@ -22,6 +22,9 @@ def validate(spec, window_start):
             raise ValueError
     except (AttributeError, KeyError, TypeError, ValueError) as e:
         raise L.LockTimingError("invalid calibration clocks, banks or readout window") from e
+    arms = spec["arms"]
+    if set(arms) != {"ref", "fb"} or arms["ref"].lower() == arms["fb"].lower():
+        raise L.LockTimingError("calibration requires ref and fb arms on distinct inputs")
 
 
 def traces(spec):
@@ -58,9 +61,8 @@ def observe(m, point):
     if missing:
         raise L.LockTimingError(f"missing calibration traces: {sorted(missing)}")
     samples = {n: L.validate_waveform(waves[n], n) for n in traces(spec)}
-    threshold = m["measurement"]["acq"]["threshold_v"]
 
-    def edges(node, start, stop, edge="rising"):
+    def edges(node, start, stop, threshold, edge="rising"):
         t, v = samples[node]
         if t[0] > start or t[-1] < stop:
             raise L.LockTimingError(f"incomplete waveform for {node}")
@@ -69,7 +71,7 @@ def observe(m, point):
     start, read = spec["sample_start_s"], spec["code_read_s"]
 
     def single(node, edge="rising"):
-        crossings = edges(node, start, read, edge)
+        crossings = edges(node, start, read, m["measurement"]["acq"]["threshold_v"], edge)
         if len(crossings) != 1:
             raise L.LockTimingError(f"expected one calibration edge on {node}, found {len(crossings)}")
         return crossings[0]
@@ -83,14 +85,16 @@ def observe(m, point):
     begin, end = win["window_start_s"], win["window_stop_s"]
     observations = {}
     for arm, pin in spec["arms"].items():
-        inputs = edges(pin, begin, end)
-        if not inputs:
-            raise L.LockTimingError(f"no normal rising edge on {pin}")
         for tap in spec["clocks"]:
+            threshold = m["measurement"][tap]["threshold_v"]
+            inputs = edges(pin, begin, end, threshold)
+            if not inputs:
+                raise L.LockTimingError(f"no normal rising edge on {pin}")
             out = f"{arm}_{tap}"
-            outputs = edges(out, begin, end)
+            outputs = edges(out, begin, end, threshold)
+            # edges already includes the window stop. Only a later input cuts a pair short.
             if len(outputs) != len(inputs) or any(
-                    not a <= b < c for a, b, c in zip(inputs, outputs, inputs[1:] + [end])):
+                    not a <= b < c for a, b, c in zip(inputs, outputs, inputs[1:] + [math.inf])):
                 raise L.LockTimingError(f"{out} has no unique rising edge per normal input")
             values = [read_at(*samples[node], read) for node in bank_nodes(arm, tap, spec["taps"])]
             code = thermometer(values, point["coord"]["vdd_v"])
@@ -109,6 +113,26 @@ def reduce_row(manifest, point):
         except L.LockTimingError as e:
             row = L.empty_row(row["coord"], L.MALFORMED, str(e))
     return dict(row, reason=point["reason"])
+
+
+def resumed_row(spec, row):
+    """Normalize older calibration evidence in the combined result."""
+    if spec is None:
+        return row
+    if row["status"] == L.OK:
+        try:
+            outputs = row["calibration"]["outputs"]
+            if all(outputs[f"{arm}_{tap}"]["rising_widths_s"]
+                   for arm in spec["arms"] for tap in spec["clocks"]):
+                return row
+        except (KeyError, TypeError):
+            pass
+        error = "missing calibration rising widths in saved group"
+    elif row["status"] == L.MALFORMED:
+        error = row.get("error")
+    else:
+        return row
+    return dict(L.empty_row(row["coord"], L.MALFORMED, error), reason=row.get("reason"))
 
 
 def grade_candidate(manifest, rows):

@@ -67,6 +67,18 @@ class CalibrationReducer(unittest.TestCase):
                 for i in range(1, 16):
                     self.assertIn(f"x{arm}.q{tap}{i}", names)
 
+    def test_candidate_requires_both_normal_arms_on_distinct_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mp, deck = Path(tmp) / "candidate.json", Path(tmp) / "candidate.spice"
+            deck.write_text("VDD vdd 0 @VDD@\n")
+            for arms in ({"ref": "ref"}, {"fb": "fbclk"}, {"ref": "ref", "fb": "REF"}):
+                with self.subTest(arms=arms):
+                    m = calibration_manifest()
+                    m["measurement"]["calibration"]["arms"] = arms
+                    mp.write_text(json.dumps(m))
+                    with self.assertRaisesRegex(cli.RunnerError, "arms"):
+                        cli.load_candidate(f"{mp}={deck}")
+
     def test_row_pairs_normal_edges(self):
         m = calibration_manifest()
         point = calibration_point(m)
@@ -76,6 +88,34 @@ class CalibrationReducer(unittest.TestCase):
         fb = row["calibration"]["outputs"]["fb_acq"]
         self.assertEqual(fb["tap"], 2)
         self.assertEqual([round(w * 1e9, 3) for w in fb["rising_widths_s"]], [2, 2])
+
+    def test_release_widths_use_the_release_threshold_on_both_traces(self):
+        m = calibration_manifest()
+        m["measurement"]["rel"]["threshold_v"] = 1.5
+        point = calibration_point(m)
+        point["waveforms"]["fb_rel"]["v"][96:103] = [i * 0.3 for i in range(7)]
+        row = C.reduce_row(m, point)
+        self.assertEqual(row["status"], L.OK, row["error"])
+        widths = row["calibration"]["outputs"]["fb_rel"]["rising_widths_s"]
+        self.assertEqual([round(w * 1e9, 3) for w in widths], [6, 11.167])
+        self.assertEqual(C.grade_candidate(m, [row])["verdicts"]["w_rel"], L.MISS)
+
+    def test_final_output_at_window_stop_is_included(self):
+        m = calibration_manifest()
+        point = calibration_point(m)
+        wave = point["waveforms"]["fb_rel"]
+        m["windows"]["window_stop_s"] = L.crossings(wave["t"], wave["v"], 0.9, "rising")[-1]
+        row = C.reduce_row(m, point)
+        self.assertEqual(row["status"], L.OK, row["error"])
+        widths = row["calibration"]["outputs"]["fb_rel"]["rising_widths_s"]
+        self.assertEqual([round(w * 1e9, 3) for w in widths], [6, 6])
+
+        # Move the first output onto the second input. The first input now has no output.
+        wave["v"][56:68] = [0.] * 12
+        wave["v"][90] = 1.8
+        row = C.reduce_row(m, point)
+        self.assertEqual(row["status"], L.MALFORMED)
+        self.assertIn("fb_rel", row["error"])
 
     def test_second_edge_on_either_arm_contributes_to_the_phase_verdicts(self):
         m = calibration_manifest()
@@ -112,12 +152,17 @@ class CalibrationReducer(unittest.TestCase):
                 for field in ("w_acq_s", "w_rel_s", "tick_s", "raw_period_s", "startup_latency_s"):
                     self.assertIsNone(row[field], field)
 
-    def test_resume_grades_saved_edges_and_clears_old_malformed_rows(self):
+    def test_resume_grades_saved_edges_and_records_missing_evidence(self):
         m = calibration_manifest()
-        points = [("tt", 27, 1.8), ("ff", 27, 1.8)]
+        points = [("tt", 27, 1.8), ("ff", 27, 1.8), ("ss", 27, 1.8)]
         valid = C.reduce_row(m, calibration_point(m, {"fb_rel": 3}))
         stale = dict(valid, coord=dict(process="ff", temp_c=27, vdd_v=1.8),
                      status="MALFORMED", error="invalid thermometer code at readout")
+        point = calibration_point(m)
+        point["coord"]["process"] = "ss"
+        legacy = dict(L.reduce_point(m, point), reason=point["reason"])
+        self.assertEqual(legacy["status"], L.OK)
+        self.assertNotIn("calibration", legacy)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             mp, deck = work / "candidate.json", work / "candidate.spice"
@@ -127,14 +172,21 @@ class CalibrationReducer(unittest.TestCase):
             group, = cli.plan([cand], points)
             groups = work / "groups"
             groups.mkdir()
-            record = {"group": group["key"], "job": {"failure": None}, "rows": [valid, stale]}
+            record = {"group": group["key"], "job": {"failure": None}, "rows": [valid, stale, legacy]}
             saved = groups / "group.json"
             saved.write_text(json.dumps(record))
+            original = saved.read_bytes()
             run = cli.execute([cand], points, klt="", runner=None, work=work, groups_dir=groups,
                               resume=True, store=cli.GroupStore(), log=lambda _: None)
-            self.assertEqual(json.loads(saved.read_text()), record)
+            self.assertEqual(saved.read_bytes(), original)
         candidate, = run["candidates"]
         self.assertEqual(candidate["result"]["verdicts"]["w_rel"], "MISS")
         self.assertEqual(candidate["rows"][0], valid)
         empty = L.empty_row(stale["coord"], L.MALFORMED, stale["error"])
         self.assertEqual(candidate["rows"][1], dict(empty, reason=None))
+        missing = candidate["rows"][2]
+        self.assertIn("missing calibration", missing["error"])
+        self.assertEqual(missing, dict(L.empty_row(legacy["coord"], L.MALFORMED, missing["error"]),
+                                       reason=None))
+        self.assertIn({"coord": ["ss", 27, 1.8], "status": L.MALFORMED},
+                      candidate["result"]["failed"])
