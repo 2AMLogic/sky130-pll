@@ -79,10 +79,20 @@ def body_for(cand: dict, vdd: float) -> str:
         f"v({t})" for t in required_traces(cand["manifest"]))]) + "\n"
 
 
+# What `plan` does in each mode, keyed by `split_temps`; a combined record carries
+# the one that produced its `jobs[].group` keys.
+GROUPING = {
+    False: "one klt request per (product, candidate) x supply; "
+           "process x temperature as klt corners",
+    True: "one klt request per (product, candidate) x supply x temperature; "
+          "process as klt corners",
+}
+
+
 def plan(cands: list, points: list, split_temps: bool = False) -> list:
     """One group per (product, candidate) x supply; process x temperature as klt corners.
     `split_temps` makes one group per supply x temperature (5 corners) so each fleet
-    job stays under the whole-job ceiling."""
+    job stays under the whole-job ceiling. `GROUPING` words both for the record."""
     groups = []
     for c in cands:
         for vdd in sorted({p[2] for p in points}):
@@ -482,8 +492,7 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
                    "points_scope": scope(points, args.points), "points_requested": len(points),
                    "pdk_pin": json.loads((REPO_ROOT / "sim" / "pdk.json").read_text())
                    .get("open_pdks_commit"),
-                   "grouping": "one klt request per (product, candidate) x supply; "
-                               "process x temperature as klt corners",
+                   "grouping": GROUPING[args.split_temps],
                    "jobs": run["jobs"], "candidates": run["candidates"],
                    "handoff": L.handoff(run["results"], required) if required else
                    {"scope": "SUBSET", "products_absent": "required products not declared",
