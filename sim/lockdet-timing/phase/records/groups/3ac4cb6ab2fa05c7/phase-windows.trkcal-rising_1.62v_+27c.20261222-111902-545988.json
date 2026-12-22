@@ -1,0 +1,102 @@
+{
+ "group": "phase-windows.trkcal-rising_1.62v_+27c",
+ "job": {
+  "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+  "dir": "phase-windows.trkcal-rising_1.62v_+27c",
+  "engine_version": "47",
+  "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.62v__27c.20261222-111902-545988.manifest.json",
+  "exit_code": 4,
+  "failure": null,
+  "group": "phase-windows.trkcal-rising_1.62v_+27c",
+  "instance_type": "c7i.4xlarge",
+  "job_id": "klt-sim-ad44be6b4ad3",
+  "netlist_sha256": "7414f5348e05ef7812d26307e2119d6bae1f80817a7d59a7a64662c0e5a3146e",
+  "pdk": {
+   "lib": "libs.tech/combined/sky130.lib.spice",
+   "pdk": "sky130A"
+  },
+  "request_sha256": "d3570b9eb63ce55c0904837743bed699da9a2787f58c1833f26864dec36fe600",
+  "runner_klt_version": "0.10.0",
+  "supply_v": 1.62,
+  "version_skew": true
+ },
+ "rows": [
+  {
+   "coord": {
+    "process": "tt",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": 2.5e-07,
+   "reason": null,
+   "startup_latency_s": 5.5555555555557156e-11,
+   "status": "OK",
+   "tick_s": 2.5e-07,
+   "w_acq_s": 1.8977856076499443e-09,
+   "w_rel_s": 5.80155416481682e-09
+  },
+  {
+   "coord": {
+    "process": "ff",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": 2.5e-07,
+   "reason": null,
+   "startup_latency_s": 5.5555555555557156e-11,
+   "status": "OK",
+   "tick_s": 2.5e-07,
+   "w_acq_s": 2.1111057858439706e-09,
+   "w_rel_s": 5.346118221928619e-09
+  },
+  {
+   "coord": {
+    "process": "ss",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": 2.5e-07,
+   "reason": null,
+   "startup_latency_s": 5.5555555555557156e-11,
+   "status": "OK",
+   "tick_s": 2.5e-07,
+   "w_acq_s": 1.5596231274031563e-09,
+   "w_rel_s": 5.522182288967897e-09
+  },
+  {
+   "coord": {
+    "process": "fs",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": 2.5e-07,
+   "reason": null,
+   "startup_latency_s": 5.5555555555557156e-11,
+   "status": "OK",
+   "tick_s": 2.5e-07,
+   "w_acq_s": 1.980936052946338e-09,
+   "w_rel_s": 5.328467319849044e-09
+  },
+  {
+   "coord": {
+    "process": "sf",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": 2.5e-07,
+   "reason": null,
+   "startup_latency_s": 5.5555555555557156e-11,
+   "status": "OK",
+   "tick_s": 2.5e-07,
+   "w_acq_s": 1.8726868958405793e-09,
+   "w_rel_s": 5.7138662919292545e-09
+  }
+ ],
+ "schema": "sky130-pll.lockdet-timing.group/1",
+ "supersedes": null
+}

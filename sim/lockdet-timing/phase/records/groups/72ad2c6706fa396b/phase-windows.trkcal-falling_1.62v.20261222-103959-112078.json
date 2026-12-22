@@ -1,0 +1,252 @@
+{
+ "group": "phase-windows.trkcal-falling_1.62v",
+ "job": {
+  "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+  "dir": "phase-windows.trkcal-falling_1.62v",
+  "engine_version": null,
+  "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-falling_1.62v.20261222-103959-112078.manifest.json",
+  "exit_code": 4,
+  "failure": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+  "group": "phase-windows.trkcal-falling_1.62v",
+  "instance_type": "c7i.4xlarge",
+  "job_id": "klt-sim-783c5e06d468",
+  "netlist_sha256": "7414f5348e05ef7812d26307e2119d6bae1f80817a7d59a7a64662c0e5a3146e",
+  "pdk": {
+   "lib": "libs.tech/combined/sky130.lib.spice",
+   "pdk": "sky130A"
+  },
+  "request_sha256": "47de86d5e7b0be6b28aba6a7f70a6bc474965e8b86b0a255b35864036cbd336f",
+  "runner_klt_version": "0.10.0",
+  "supply_v": 1.62,
+  "version_skew": true
+ },
+ "rows": [
+  {
+   "coord": {
+    "process": "tt",
+    "temp_c": -40.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "tt",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "tt",
+    "temp_c": 125.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ff",
+    "temp_c": -40.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ff",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ff",
+    "temp_c": 125.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ss",
+    "temp_c": -40.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ss",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "ss",
+    "temp_c": 125.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "fs",
+    "temp_c": -40.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "fs",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "fs",
+    "temp_c": 125.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "sf",
+    "temp_c": -40.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "sf",
+    "temp_c": 27.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  },
+  {
+   "coord": {
+    "process": "sf",
+    "temp_c": 125.0,
+    "vdd_v": 1.62
+   },
+   "error": null,
+   "raw_period_s": null,
+   "reason": "batch_job_timeout: batch job klt-sim-783c5e06d468 finished 'timeout' without a usable report: job exceeded 3600s [output recovery: collected report.json is not valid JSON: Expecting value: line 1 column 1 (char 0); stderr.log holds no klt error envelope -- see harness.log under the job's S3 prefix] [ngspice.log tail: xdut.mrel4_2                       1.24012e-06\nrel                                1.24012e-06\nvrel#branch                                  0\nvacq#branch                                  0\nvmode#branch                                 0\nvcal#branch                                  0\nvrstb#branch                                 0\nvin#branch                                   0\nvdd#branch                         -4.4359e-07\nNo. of Data Rows : 40080\nASCII raw file \"/var/tmp/eda-job-klt-sim-783c5e06d468/outputs/artifacts/ff_novdd_125C/waveform.raw\"\nngspice-47 done]",
+   "startup_latency_s": null,
+   "status": "SIM_FAILED",
+   "tick_s": null,
+   "w_acq_s": null,
+   "w_rel_s": null
+  }
+ ],
+ "schema": "sky130-pll.lockdet-timing.group/1",
+ "supersedes": null
+}

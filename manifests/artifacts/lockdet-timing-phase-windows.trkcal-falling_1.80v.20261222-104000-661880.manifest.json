@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "sha256": "6966d71b9ae7e464a9896d475a6016ca5311b2515fbf00f179bdebad9937fb34",
+      "size": 16110,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev228+gc34c96787d28",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "6606aea75676181f35a5ee56452676bfb648b4b8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/69/6966d71b9ae7e464a9896d475a6016ca5311b2515fbf00f179bdebad9937fb34",
+      "name": "sim/lockdet-timing/groups/72ad2c6706fa396b/phase-windows.trkcal-falling_1.80v.20261222-104000-661880/body.spice"
+    },
+    {
+      "sha256": "b7269fc03e1c0268dcb40ead4c5034160ff558bc90e84da27dbe1c6726116657",
+      "size": 30408,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev228+gc34c96787d28",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "6606aea75676181f35a5ee56452676bfb648b4b8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/b7/b7269fc03e1c0268dcb40ead4c5034160ff558bc90e84da27dbe1c6726116657",
+      "name": "sim/lockdet-timing/groups/72ad2c6706fa396b/phase-windows.trkcal-falling_1.80v.20261222-104000-661880/report.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "47de86d5e7b0be6b28aba6a7f70a6bc474965e8b86b0a255b35864036cbd336f",
+      "size": 609,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev228+gc34c96787d28",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "6606aea75676181f35a5ee56452676bfb648b4b8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/47/47de86d5e7b0be6b28aba6a7f70a6bc474965e8b86b0a255b35864036cbd336f",
+      "name": "sim/lockdet-timing/groups/72ad2c6706fa396b/phase-windows.trkcal-falling_1.80v.20261222-104000-661880/request.json",
+      "media_type": "application/json"
+    },
+    {
+      "sha256": "6d70edadac40b3380e1e100457548f3d33fa011daf2ccc50c2138827d1541051",
+      "size": 1696,
+      "kind": "evidence",
+      "producer": {
+        "tool": "klt",
+        "version": "0.10.11.dev228+gc34c96787d28",
+        "loom.repo": "2AMLogic/sky130-pll",
+        "commit": "6606aea75676181f35a5ee56452676bfb648b4b8"
+      },
+      "uri": "artifact:evidence/2AMLogic__sky130-pll/6d/6d70edadac40b3380e1e100457548f3d33fa011daf2ccc50c2138827d1541051",
+      "name": "sim/lockdet-timing/groups/72ad2c6706fa396b/phase-windows.trkcal-falling_1.80v.20261222-104000-661880/stderr.log"
+    }
+  ]
+}

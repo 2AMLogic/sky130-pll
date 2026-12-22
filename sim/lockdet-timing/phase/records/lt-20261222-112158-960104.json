@@ -1,0 +1,911 @@
+{
+ "candidates": [
+  {
+   "candidate_id": "trkcal-rising",
+   "manifest_path": "sim/lockdet-timing/phase/candidates/trkcal-rising.json",
+   "manifest_sha256": "3953bedcf44d784b1dbe3c9be65b55c9dd5cac8e63d2b99a43d22853f8de7cb5",
+   "netlist_path": "sim/lockdet-timing/phase/candidates/trkcal.spice",
+   "netlist_sha256": "f638e5551e84c0bfe59086b70c0cda28cf56a19cef615b777096ae74f4bdc125",
+   "product_id": "phase-windows",
+   "result": {
+    "candidate_id": "trkcal-rising",
+    "complete": true,
+    "diagnostic_raw_period_s": [
+     2.4999999999999994e-07,
+     2.5e-07
+    ],
+    "duplicates": [],
+    "failed": [],
+    "missing": [],
+    "product_id": "phase-windows",
+    "schema": "sky130-pll.lockdet-timing.result/1",
+    "startup_latency_s": [
+     4.545454545454646e-11,
+     5.5555555555557156e-11
+    ],
+    "unexpected": [],
+    "verdict": "PASS",
+    "verdicts": {
+     "hysteresis_max_acq_lt_min_rel": "PASS",
+     "rel_ceiling_lt_12ns": "PASS",
+     "tick": "PASS",
+     "w_acq": "PASS",
+     "w_rel": "PASS"
+    }
+   },
+   "rows": [
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": -40.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.8934640857941853e-09,
+     "w_rel_s": 5.735684719963881e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": -40.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 2.0682146344352986e-09,
+     "w_rel_s": 5.729118086017932e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": -40.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 2.3335298445730693e-09,
+     "w_rel_s": 5.452161491105193e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": -40.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.9041308813689466e-09,
+     "w_rel_s": 5.7826775000018936e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": -40.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.9524049750317484e-09,
+     "w_rel_s": 5.91084771066507e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 27.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.8977856076499443e-09,
+     "w_rel_s": 5.80155416481682e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 27.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 2.1111057858439706e-09,
+     "w_rel_s": 5.346118221928619e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 27.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.5596231274031563e-09,
+     "w_rel_s": 5.522182288967897e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 27.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.980936052946338e-09,
+     "w_rel_s": 5.328467319849044e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 27.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.8726868958405793e-09,
+     "w_rel_s": 5.7138662919292545e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 125.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.9293857970370233e-09,
+     "w_rel_s": 5.269315926254162e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 125.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.6541604754784451e-09,
+     "w_rel_s": 5.6483816818731736e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 125.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.5741106845466567e-09,
+     "w_rel_s": 5.633502708227517e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 125.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 2.0661946931008845e-09,
+     "w_rel_s": 5.591357218747382e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 125.0,
+      "vdd_v": 1.62
+     },
+     "error": null,
+     "raw_period_s": 2.5e-07,
+     "reason": null,
+     "startup_latency_s": 5.5555555555557156e-11,
+     "status": "OK",
+     "tick_s": 2.5e-07,
+     "w_acq_s": 1.8520714467934172e-09,
+     "w_rel_s": 5.731359000309953e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": -40.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.0240364850025328e-09,
+     "w_rel_s": 5.6294389583798264e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": -40.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7639530900268207e-09,
+     "w_rel_s": 5.391122963760669e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": -40.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.8249803966822697e-09,
+     "w_rel_s": 5.541538114339974e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": -40.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.0525022222902895e-09,
+     "w_rel_s": 5.719112914277446e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": -40.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.0599670485967346e-09,
+     "w_rel_s": 5.713012198378435e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.111601720280761e-09,
+     "w_rel_s": 5.361117581796324e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.8362669830945258e-09,
+     "w_rel_s": 5.6164563630056064e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.9044159883403684e-09,
+     "w_rel_s": 5.790096951341592e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.6320447012917157e-09,
+     "w_rel_s": 5.549831476043623e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.082973225871514e-09,
+     "w_rel_s": 5.8251702391563865e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 125.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.6515665515120006e-09,
+     "w_rel_s": 5.679172320822116e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 125.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.9365976078209366e-09,
+     "w_rel_s": 5.437758610782509e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 125.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.996174544059727e-09,
+     "w_rel_s": 5.4079059105771115e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 125.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7449863898795733e-09,
+     "w_rel_s": 5.363053279330793e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 125.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.591679832865162e-09,
+     "w_rel_s": 5.487940769493166e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": -40.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7742100265231102e-09,
+     "w_rel_s": 5.454696070896235e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": -40.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.9586092528053565e-09,
+     "w_rel_s": 5.548290426583035e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": -40.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.053422059369751e-09,
+     "w_rel_s": 5.696654317816996e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": -40.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7942381523972273e-09,
+     "w_rel_s": 5.472244589067286e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": -40.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7847041259284121e-09,
+     "w_rel_s": 5.4657925425873e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 27.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.8689739079609103e-09,
+     "w_rel_s": 5.707510947294262e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 27.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.0525732491708464e-09,
+     "w_rel_s": 5.405657014439015e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 27.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.6304572799774354e-09,
+     "w_rel_s": 5.538324233503178e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 27.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.8822132218207715e-09,
+     "w_rel_s": 5.719283401467459e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 27.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.84242933753566e-09,
+     "w_rel_s": 5.683434625107772e-09
+    },
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 125.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.967910152779173e-09,
+     "w_rel_s": 5.541810695729844e-09
+    },
+    {
+     "coord": {
+      "process": "ff",
+      "temp_c": 125.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7726875407991981e-09,
+     "w_rel_s": 5.450866595816902e-09
+    },
+    {
+     "coord": {
+      "process": "ss",
+      "temp_c": 125.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.7528077579562268e-09,
+     "w_rel_s": 5.369444716294175e-09
+    },
+    {
+     "coord": {
+      "process": "fs",
+      "temp_c": 125.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.0605613067136776e-09,
+     "w_rel_s": 5.787372042260297e-09
+    },
+    {
+     "coord": {
+      "process": "sf",
+      "temp_c": 125.0,
+      "vdd_v": 1.98
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 4.545454545454646e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 1.9214195098986595e-09,
+     "w_rel_s": 5.422738914508847e-09
+    }
+   ]
+  }
+ ],
+ "evidence_class": "physical",
+ "grouping": "one klt request per (product, candidate) x supply; process x temperature as klt corners",
+ "handoff": {
+  "handoff_ready": false,
+  "products_absent": "required products not declared",
+  "scope": "SUBSET"
+ },
+ "jobs": [
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.62v_-40c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.62v_-40c.20261222-111457-889523.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.62v_-40c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-7fc64c270971",
+   "netlist_sha256": "7414f5348e05ef7812d26307e2119d6bae1f80817a7d59a7a64662c0e5a3146e",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "279e8c4dced270ef21d88a063813ed16be2addb30361467ba882b1429f90c3f8",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.62,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.62v_+27c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.62v__27c.20261222-111902-545988.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.62v_+27c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-ad44be6b4ad3",
+   "netlist_sha256": "7414f5348e05ef7812d26307e2119d6bae1f80817a7d59a7a64662c0e5a3146e",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "d3570b9eb63ce55c0904837743bed699da9a2787f58c1833f26864dec36fe600",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.62,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.62v_+125c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.62v__125c.20261222-111829-156469.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.62v_+125c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-89c388b62258",
+   "netlist_sha256": "7414f5348e05ef7812d26307e2119d6bae1f80817a7d59a7a64662c0e5a3146e",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "ffc4e840baf78ce9be1265763f4655500e1f1049d9a69e47274fe622577757dd",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.62,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.80v_-40c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.80v_-40c.20261222-111704-278921.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.80v_-40c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-dc8509f044bf",
+   "netlist_sha256": "6966d71b9ae7e464a9896d475a6016ca5311b2515fbf00f179bdebad9937fb34",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "279e8c4dced270ef21d88a063813ed16be2addb30361467ba882b1429f90c3f8",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.8,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.80v_+27c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.80v__27c.20261222-112003-097948.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.80v_+27c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-88895afc457e",
+   "netlist_sha256": "6966d71b9ae7e464a9896d475a6016ca5311b2515fbf00f179bdebad9937fb34",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "d3570b9eb63ce55c0904837743bed699da9a2787f58c1833f26864dec36fe600",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.8,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.80v_+125c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.80v__125c.20261222-112140-255269.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.80v_+125c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-3d6574e8bbc6",
+   "netlist_sha256": "6966d71b9ae7e464a9896d475a6016ca5311b2515fbf00f179bdebad9937fb34",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "ffc4e840baf78ce9be1265763f4655500e1f1049d9a69e47274fe622577757dd",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.8,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.98v_-40c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.98v_-40c.20261222-111729-092564.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.98v_-40c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-9157a84b622d",
+   "netlist_sha256": "c8ee8c194bff38db7f5bf22dead345ebf382667c9bd8fe6d039568b2b95ec99b",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "279e8c4dced270ef21d88a063813ed16be2addb30361467ba882b1429f90c3f8",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.98,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.98v_+27c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.98v__27c.20261222-111859-561976.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.98v_+27c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-2056eafb3690",
+   "netlist_sha256": "c8ee8c194bff38db7f5bf22dead345ebf382667c9bd8fe6d039568b2b95ec99b",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "d3570b9eb63ce55c0904837743bed699da9a2787f58c1833f26864dec36fe600",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.98,
+   "version_skew": true
+  },
+  {
+   "client_klt_version": "0.10.11.dev228+gc34c96787d28",
+   "dir": "phase-windows.trkcal-rising_1.98v_+125c",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trkcal-rising_1.98v__125c.20261222-111902-199918.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trkcal-rising_1.98v_+125c",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-65f4712dfb62",
+   "netlist_sha256": "c8ee8c194bff38db7f5bf22dead345ebf382667c9bd8fe6d039568b2b95ec99b",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "ffc4e840baf78ce9be1265763f4655500e1f1049d9a69e47274fe622577757dd",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.98,
+   "version_skew": true
+  }
+ ],
+ "matrix_id": "3ac4cb6ab2fa05c7",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "points_requested": 45,
+ "points_scope": "all",
+ "record_id": "lt-20261222-112158-960104",
+ "schema": "sky130-pll.lockdet-timing.record/1",
+ "supersedes": null
+}
