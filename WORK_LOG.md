@@ -9,8 +9,15 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-22
+
+- **PR #836**: feat(lockdet): prototype reference-calibrated phase windows
+- **PR #835**: docs(spec): add proposed DR-018 consumer clock scope record
+
 ### 2026-12-21
 
+- **PR #833**: docs: reconcile signoff README LVS rationale with the routed match
+- **Issue #832** (closed): signoff: reconcile item 4 README rationale with the routed LVS match
 - **PR #829**: docs: refresh the roadmap to 2026-12-21
 - **PR #827**: feat(sim): record 45-point per-block power campaign evidence
 - **Issue #794** (closed): Localise the routed spot-check's GND|VDD merge so the klt route-vs-route gap can be filed generically
@@ -502,8 +509,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **Issue #371** (closed): Route layout flow reports through the artifact store (manifest in git, bytes via klt artifact)
 - **PR #372**: feat: store run evidence bytes in the artifact store, commit manifest and record
 - **Issue #370** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
-
-### 2026-10-22
-
-- **PR #366**: feat(sim): route transient measure campaigns through the batch decks[] executor
 
