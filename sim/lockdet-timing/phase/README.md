@@ -468,18 +468,38 @@ IDs from the full matrices: the calibrated rising nominal/full IDs are
 `72ad2c6706fa396b`. The full grids run as nine supply x temperature groups
 per polarity (`--split-temps`, 5 corners each): the default three 15-corner
 supply groups exceed the fleet's 3600 s whole-job ceiling for this deck, and
-their failed group records are kept. Run the groups concurrently with
-`--only`, then combine each polarity with `--resume`:
+their failed group records are kept. Start a fresh campaign records directory
+under the ignored `sim/build/` tree. Copy the four prior combined JSON records
+only, so the new records can name their predecessors with `--supersedes`.
+The fresh directory has an empty group cache. Using the committed
+`$P/records` directory with `--resume` would reuse its existing measurements.
+Keep the new directory path (`R`) for every invocation and any subsequent
+resume of this campaign. Run the groups concurrently with `--only`, then
+combine each polarity with `--resume` (Bash, from the repository root).
+To finish an interrupted grid, set `R` to the printed campaign path and run
+the final combine command for each polarity still missing a new combined
+record. It will submit any groups that still lack a successful record.
 
 ```
 python3 design/lock-detector/timing/gen_phase_track.py
 P=sim/lockdet-timing/phase
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
+mkdir -p sim/build/lockdet-timing
+R=$(mktemp -d sim/build/lockdet-timing/trkcal-campaign.XXXXXXXX)
+echo "Campaign records: $R"
+cp "$P/records"/lt-20261222-{093827-270197,093756-934443,112158-960104,112159-018235}.json "$R/"
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$R" --supersedes lt-20261222-093827-270197
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$R" --supersedes lt-20261222-093756-934443
 # After both physical smokes and artifact uploads have been verified:
-for E in rising falling; do for V in 1.62 1.80 1.98; do for T in -40 +27 +125; do
-  python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-$E.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$P/records" --resume --only "trkcal-${E}_${V//./[.]}v_${T//+/\\+}c" &
-done; done; done; wait
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$P/records" --resume
-python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$P/records" --resume
+for E in rising falling; do
+  case "$E" in
+    rising) PREV=lt-20261222-112158-960104 ;;
+    falling) PREV=lt-20261222-112159-018235 ;;
+  esac
+  for V in 1.62 1.80 1.98; do for T in -40 +27 +125; do
+    python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-$E.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes "$PREV" --only "trkcal-${E}_${V//./[.]}v_${T//+/\\+}c" &
+  done; done
+done
+wait
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes lt-20261222-112158-960104
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points all --split-temps --records-dir "$R" --resume --supersedes lt-20261222-112159-018235
 ```

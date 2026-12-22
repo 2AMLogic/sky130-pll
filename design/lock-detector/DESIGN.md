@@ -23,9 +23,9 @@ proposed, row 16 stays DRAFT, and the assembled-circuit checks stay with
    (ss, -40 C, 1.62 V), inside the 125-500 ns band at every point. Raw ring period
    2.52-5.80 ns; startup latency 2.55-5.82 ns. The watchdog **PASSES**.
 3. PVT-tracking window (#831): complete physical 45-point records in both
-   polarities, 45/45 rows `OK`. Rising record `lt-20261222-112158-960104`
+   polarities, 45/45 rows `OK`. Rising record [`lt-20261222-112158-960104`][trkcal-rising-grid]
    grades `PASS` (both bands and both strict invariants); falling record
-   `lt-20261222-112159-018235` grades `MISS` and is published alongside.
+   [`lt-20261222-112159-018235`][trkcal-falling-grid] grades `MISS` and is published alongside.
 
 The #275 campaign measured two chain lengths per cell on open_pdks
 `c6d73a35`. Under proportional scaling of those delays, no integer tap
@@ -36,8 +36,8 @@ The operator selected a PVT-tracking window on #823 (2026-12-15, option
 `a`) in [DR-017](../../spec/decision-records/DR-017-phase-window-miss-response.md).
 The design established the window width in nanoseconds with the
 reference-calibrated prototype `trkcal` and measured its residual spread
-across PVT (#831): rising record `lt-20261222-112158-960104` and falling
-record `lt-20261222-112159-018235` are complete physical 45-point records,
+across PVT (#831): rising record [`lt-20261222-112158-960104`][trkcal-rising-grid] and falling
+record [`lt-20261222-112159-018235`][trkcal-falling-grid] are complete physical 45-point records,
 45/45 `OK` in both edge polarities over tt/ff/ss/fs/sf x -40/27/125 C x
 1.62/1.8/1.98 V. Rising `W_acq` spans 1.560 - 2.334 ns and `W_rel`
 5.269 - 5.911 ns, inside 1.5-4.0 ns and 4.5-10.0 ns at every corner, with
@@ -49,13 +49,16 @@ testbench-supplied calibration intervals; assembled-circuit offset
 validation, reference generation and safe recalibration belong to #260.
 
 Mechanical grade (reducer `handoff`, `design/lock-detector/timing/grade_combined.py`;
-rising phase candidate `trkcal-rising`, record `lt-20261222-112158-960104`,
+rising phase candidate `trkcal-rising`, record [`lt-20261222-112158-960104`][trkcal-rising-grid],
 with the watchdog record `lt-20261105-202135-163927`): scope FULL,
 `handoff_ready: true`; `phase-acq` PASS (`w_acq`); `phase-rel` PASS (`w_rel`,
 hysteresis and 12 ns ceiling); `watchdog` PASS (`tick`); all complete. With
 the nearest fixed-chain candidate `s25-rising`
 (`lt-20261012-220148-142698`) the same grade was `handoff_ready: false`
 (`phase-acq` MISS, `phase-rel` MISS).
+
+[trkcal-rising-grid]: ../../sim/lockdet-timing/phase/records/lt-20261222-112158-960104.json
+[trkcal-falling-grid]: ../../sim/lockdet-timing/phase/records/lt-20261222-112159-018235.json
 
 ## Watchdog primitive (selected candidate `wdb`) - MEASURED, full 45-point grid
 
@@ -245,9 +248,9 @@ mechanism, stimulus and reproduction commands.
 **Gate status: the DR-017 confirming measurement passes.** The calibrated
 nominal smokes are `lt-20261222-093827-270197` (rising) and
 `lt-20261222-093756-934443` (falling), with verified artifact uploads. The
-complete physical grids are rising `lt-20261222-112158-960104` (45/45 `OK`,
+complete physical grids are rising [`lt-20261222-112158-960104`][trkcal-rising-grid] (45/45 `OK`,
 reducer `PASS`: `W_acq` 1.560 - 2.334 ns, `W_rel` 5.269 - 5.911 ns, both
-strict invariants) and falling `lt-20261222-112159-018235` (45/45 `OK`,
+strict invariants) and falling [`lt-20261222-112159-018235`][trkcal-falling-grid] (45/45 `OK`,
 reducer `MISS`: `W_acq` 2.349 - 4.557 ns, `W_rel` 6.838 - 12.266 ns). See
 [phase campaign](../../sim/lockdet-timing/phase/README.md) for the records,
 per-corner widths, the fleet whole-job ceiling that forced 5-corner groups,
@@ -270,8 +273,8 @@ Phase evidence: `sim/lockdet-timing/phase/README.md`.
 * Watchdog grid complete (45/45).
 * Phase-window evidence gate met: the PVT-tracking window realization
   (DR-017, operator ruling on #823) has a passing 45-point physical record,
-  `trkcal` rising `lt-20261222-112158-960104`, with falling
-  `lt-20261222-112159-018235` recorded alongside (see above).
+  `trkcal` rising [`lt-20261222-112158-960104`][trkcal-rising-grid], with falling
+  [`lt-20261222-112159-018235`][trkcal-falling-grid] recorded alongside (see above).
 * Still open before standalone LOCK can use the structure: the testbench
   supplies the calibration intervals and clock loads; generating them in the
   deployed circuit, recalibrating safely when conditions change, saturation
