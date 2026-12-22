@@ -210,6 +210,152 @@ each reference edge, i.e. inside the phase-comparison interval; whether it
 disturbs the loop is not evaluated here and is a #260/#231 integration
 question. PVT variation of the current was not measured.
 
+## Fixed-chain comparison `trk` (DR-017 alternative A)
+
+The initial #831 experiment used two fixed-length, self-loaded `buf_4`
+chains (38 acquisition stages and 100 release stages, 138 cells, 1036.0 um²
+liberty area). `gen_phase_fixed_probe.py` reproduces the original
+`phase_track.sch`, `netlist/phase_track.spice`, `candidates/trk.spice`,
+`candidates/trk-<edge>.json`, `control-track.spice` and `manifest-track.json`.
+The smoke-record deck and manifest hashes are preserved. The design is a
+cell substitution within the fixed-chain architecture of DR-017 alternative A.
+
+The pinned `dlymetal6s*` subcircuits contain transistors and no explicit
+wire R or C. The pinned `buf_4` output stage has four parallel PMOS instances
+(X4, X6, X8, X9, W = 1 µm each) and four NMOS instances (X0–X3, W = 0.65 µm
+each). The total P/N width ratio is 4/2.6 ≈ 1.54, the same as `inv_1`.
+The cell's measured lower spread motivated the experiment. The probes do
+not isolate which device, slew or loading effects account for the difference.
+
+Local single-corner probes (ngspice 47, one `ngspice -b` per corner, the
+campaign's 100 ps slew, 0.9 V threshold and 10 fF tap; motivation only, not
+evidence). Rising-tap delay ratio ss / -40 C / 1.62 V over ff / -40 C /
+1.98 V:
+
+| chain | extreme ratio |
+| --- | ---: |
+| `clkdlybuf4s50_1` (#275 record `lt-20261012-215440-502985`) | 2.44 |
+| `clkdlybuf4s25_1` (local probe) | 2.36 |
+| `nor2_1`, inputs tied (PMOS-carrying) | 2.43 |
+| `buf_1` / `clkbuf_1` | 2.29 |
+| `inv_1` + 50 fF on rising nodes | 2.45 |
+| `inv_1` + 50 fF on falling nodes | 2.18 |
+| `inv_1` | 2.09 |
+| `nand2_1`, inputs tied | 2.07 |
+| `buf_4` | 2.02 |
+
+The 2.02× extreme ratio for `buf_4` fits within the release band's
+10.0/4.5 ≈ 2.22 ratio at those two probe corners. The remaining corners have
+no measured envelope, and the counts are fixed at all PVT points.
+
+### Fixed-chain smoke evidence
+
+Records are under `records/` beside the #275 records (append-only).
+The group bytes are in the artifact store under the matching
+`manifests/artifacts/lockdet-timing-phase-windows.trk-*` manifests (DR-013).
+
+| record | content | result |
+| --- | --- | --- |
+| `lt-20261222-030640-186887` | `trk` rising, nominal smoke (job `klt-sim-db0d8216a973`, c7i.4xlarge) | physical, row `OK`, reducer `INCONCLUSIVE` (subset): `W_acq` 2.540 ns, `W_rel` 6.633 ns at tt / 27 C / 1.8 V |
+| `lt-20261222-030705-991480` | `trk` falling, nominal smoke (job `klt-sim-014e07b0c2e7`, c7i.4xlarge) | physical, row `OK`, reducer `MISS` (`W_rel` above 10 ns): `W_acq` 3.841 ns, `W_rel` 10.041 ns at tt / 27 C / 1.8 V |
+
+Runner klt 0.10.0 against client 0.10.11.dev (`version_skew: true`), ngspice
+47 on the fleet. The request declares no klt measurements, so klt exits 4
+("nothing checked") and the runner accepts it as waveform-only.
+
+The rising nominal/full matrix IDs are `1a10a27f57c51129` /
+`3b18a8e9023c9715`; the falling IDs are `d4d5fa200841766c` /
+`6a9ae6266c11273d`. Each nominal directory has one group record. Neither
+full-grid directory has a group record. A first full run of this comparison
+submits all three supply groups (15 corners each) per polarity. `--resume`
+reuses successful groups of the same full matrix when they exist. The commands
+below retain the ability to reproduce the comparison; its records do not
+establish the DR-017 tracking gate.
+
+## Reference-calibrated prototype `trkcal` (issue #831, DR-017)
+
+`gen_phase_track.py` generates a standard-cell selectable delay line with a
+shared calibration path and two independently sampled tap selectors. The
+new index `manifest-track-calibrated.json` identifies the calibrated deck and
+both reducer manifests. Sources are `design/lock-detector/timing/phase_track_calibrated.sch`
+and `design/lock-detector/timing/netlist/phase_track_calibrated.spice`
+(`phase_win_trkcal`). The deck is `candidates/trkcal.spice`; the negative
+control `candidates/control-track-calibrated.spice` limits the normal input
+peak to 0.6 V. The original #275 measurement stimulus applies, with 10 fF
+output loads, 100 ps input slew, 0.9 V crossing threshold, 20 ps transient
+step and a 100–800 ns measurement window.
+
+### Width reference and compensation
+
+The prototype consumes a calibration edge `CAL` and sample clocks `CAL_ACQ`
+and `CAL_REL`. Their time separation is the absolute reference, supplied by
+the testbench identically at all PVT coordinates. At startup `CAL_MODE`
+selects `CAL` through the input mux to the shared delay line. Tap 0 is the
+mux output. Taps 1–15 follow every eight `buf_4` stages. All taps feed two
+balanced four-level `mux2_1` trees. At each sampled tap (1–15), a resettable
+`dfrtp_1` flop for each window captures whether the rising calibration edge
+has arrived. For a settled thermometer code with taps 1 through k high,
+the selector tree routes tap k to the output. It defaults to tap 0 when all
+samples are low and saturates at tap 15 when all samples are high.
+
+The sample instants are 1.8 ns and 5.5 ns after the calibration launch,
+allowing for the input mux, flop setup and output mux delays. At a faster
+corner the calibration edge reaches more taps, so more delay stages are
+selected; at a slower corner fewer are selected. The same physical line
+then propagates normal `IN` transitions with those latched settings. The
+residual variation includes tap quantization, input mux pin asymmetry,
+flop aperture and output mux propagation. The falling edge uses the same
+calibration code and is measured separately. The DUT has 120 `buf_4`, 30
+`dfrtp_1` and 31 `mux2_1` cells (181 total), before any calibration-clock
+source, routing, or fan-out buffering.
+
+The reset marker `RSTB` is now a real asynchronous reset for the tap flops.
+It releases at 20 ns, CAL rises at 30 ns, the clocks sample at 31.8/35.5 ns,
+CAL returns low at 60 ns, and `CAL_MODE` returns to normal input at 75 ns
+while both inputs are low. All edges use 100 ps slew. The first normal rise
+is still 150 ns, within the 100–800 ns evaluation window. The code remains
+held for that run. This characterizes calibration at the PVT coordinate of
+operation; a deployed design needs a source for those absolute intervals,
+clock fan-out, safe recalibration when conditions change, saturation detection
+and an aperture/metastability policy. The ideal calibration clocks are an
+explicit prototype assumption. The existing variable-frequency REF (1–25 MHz)
+does not directly provide those fixed nanosecond intervals. Integration and
+reference provision remain open design questions before standalone LOCK can
+use this structure.
+
+### Local engineering probes
+
+With the repository-pinned `f6eeac7` PDK and ngspice 47, the same generated
+`trkcal.spice` body was probed at three points, using `sim/spiceinit` (one
+ngspice thread), `.lib .../libs.tech/combined/sky130.lib.spice <process>`,
+`.temp <temperature>` and the corresponding `@VDD@` substitution. The
+transient was truncated to `20p 270n` to capture the first normal rising and
+falling edges. `TRIG v(IN) VAL=0.9 RISE=1 TD=100n` and the same target
+expression on `ACQ` / `REL` give the rising widths; substitute `FALL=1` for
+the falling widths. `FIND v(xdut.qacq<i>) AT=90n` and the corresponding
+`qrel<i>` nodes give the captured thermometer code (highest high tap shown).
+
+| process / temp / supply | selected acq / rel tap | rising acq / rel (ns) | falling acq / rel (ns) |
+| --- | --- | --- | --- |
+| ff / −40 °C / 1.98 V | 4 / 13 | 1.939 / 5.501 | 3.260 / 9.103 |
+| tt / 27 °C / 1.80 V | 3 / 9 | 2.112 / 5.361 | 3.384 / 8.313 |
+| ss / −40 °C / 1.62 V | 2 / 6 | 2.336 / 5.456 | 4.564 / 10.167 |
+
+These three probes show the tap count increasing at the faster corner while
+the rising widths stay within both bands at the sampled coordinates. The
+slow falling edge misses both bands. These are local, shortened
+engineering probes, with no batch record, artifact upload or complete-grid
+reducer verdict. The physical gate still requires the campaign below.
+
+### Tracking evidence and gate
+
+The fixed-chain smokes above are comparison data. `trkcal` needs its own
+physical tt/27 C/1.8 V smoke for each polarity before submitting either
+full grid. **DR-017 remains open.** The gate requires two complete physical
+45-point records, both 45/45 `OK`. The rising record must meet both DR-007
+bands and both strict invariants. Publish the falling envelope and reducer
+verdict alongside it. #260 stays blocked and spec row 16 stays DRAFT.
+
 ## Reproduction
 
 ```
@@ -224,3 +370,31 @@ python3 sim/run_locktiming.py --candidate sim/lockdet-timing/phase/candidates/s5
 A rerun of an already recorded matrix needs `--supersedes <record-id>`. Each
 group's bytes are stored with `klt artifact put` (DR-013), so the run needs
 `KLT_ARTIFACT_BROKER`; git keeps the JSON records and the manifests.
+
+Reproduce the fixed-chain comparison (already-recorded nominal runs require
+`--supersedes` if explicitly repeated). These are the separate full matrices:
+
+```
+python3 design/lock-detector/timing/gen_phase_fixed_probe.py
+P=sim/lockdet-timing/phase
+python3 sim/run_locktiming.py --candidate "$P/candidates/trk-rising.json=$P/candidates/trk.spice" --points all --records-dir "$P/records" --resume
+python3 sim/run_locktiming.py --candidate "$P/candidates/trk-falling.json=$P/candidates/trk.spice" --points all --records-dir "$P/records" --resume
+```
+
+For the calibrated prototype, regenerate and run the two physical nominal
+smokes first. Verify row measurements, the PDK pin and artifact uploads,
+then submit the two full grids. The first full run submits three supply
+groups per polarity, including 1.8 V; nominal group directories have different
+matrix IDs. The calibrated rising nominal/full IDs are `ce2edd29936b75cd` /
+`3ac4cb6ab2fa05c7` and falling `4190507af10ce877` / `72ad2c6706fa396b`.
+`--resume` continues successful groups in the same full matrix.
+
+```
+python3 design/lock-detector/timing/gen_phase_track.py
+P=sim/lockdet-timing/phase
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points nominal --records-dir "$P/records"
+# After both physical smokes and artifact uploads have been verified:
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-rising.json=$P/candidates/trkcal.spice" --points all --records-dir "$P/records" --resume
+python3 sim/run_locktiming.py --candidate "$P/candidates/trkcal-falling.json=$P/candidates/trkcal.spice" --points all --records-dir "$P/records" --resume
+```
