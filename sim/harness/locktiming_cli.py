@@ -29,6 +29,7 @@ from . import evidence_store as E
 from . import fmax_klt as K
 from . import klt_submit
 from . import locktiming as L
+from . import locktiming_cal as C
 from . import report as R
 from .klt_waveform import read_klt_waveform
 
@@ -47,7 +48,8 @@ class RunnerError(RuntimeError):
 
 def required_traces(m: dict) -> list:
     me = m["measurement"]
-    return sorted({me[k][f] for k in ("acq", "rel") for f in ("input", "tap")}
+    extra = C.traces(me["calibration"]) if "calibration" in me else set()
+    return sorted(extra | {me[k][f] for k in ("acq", "rel") for f in ("input", "tap")}
                   | {me[k]["signal"] for k in ("tick", "raw", "startup")})
 
 
@@ -58,6 +60,8 @@ def load_candidate(spec: str) -> dict:
     mtext, ntext = Path(mp).read_bytes(), Path(np_).read_bytes()
     try:
         m = L.validate_manifest(json.loads(mtext))
+        if "calibration" in m["measurement"]:
+            C.validate(m["measurement"]["calibration"], m["windows"]["window_start_s"])
     except (ValueError, L.LockTimingError) as e:
         raise RunnerError(f"{mp}: {e}") from e
     if b"@VDD@" not in ntext:
@@ -126,8 +130,12 @@ def read_waves(path, names) -> dict:
     reducer reports a missing trace, never an invented one."""
     variables, pts = read_klt_waveform(path)
     cols = {name.lower(): i for i, name in enumerate(variables)}
-    return {n: {"t": [p[0] for p in pts], "v": [p[cols[f"v({n})"]] for p in pts]}
-            for n in names if f"v({n})" in cols}
+    waves = {}
+    for name in names:
+        col = cols.get(f"v({name.lower()})")
+        if col is not None:
+            waves[name] = {"t": [p[0] for p in pts], "v": [p[col] for p in pts]}
+    return waves
 
 
 def waveform_only_exit(report: dict) -> bool:
@@ -334,7 +342,9 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
         if resume and done:
             log(f"  {key}: already recorded ({done['_stem']}); skipped")
             jobs.append(done["job"])
-            by_uid.setdefault(item["cand"]["uid"], []).extend(done["rows"])
+            rows = by_uid.setdefault(item["cand"]["uid"], [])
+            measurement = item["cand"]["manifest"]["measurement"]
+            rows.extend(C.resumed_row(measurement, row) for row in done["rows"])
             continue
         if (only and not re.search(only, key)) or (
                 max_groups is not None and submitted >= max_groups):
@@ -344,8 +354,7 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
         res = run_group(item, work, klt, runner, retries=retries, wait_s=wait_s,
                         sleep=sleep, log=log)
         pts = points_from_report(item, res)
-        rows = [dict(L.reduce_point(item["cand"]["manifest"], p), reason=p["reason"])
-                for p in pts]
+        rows = [C.reduce_row(item["cand"]["manifest"], p) for p in pts]
         if groups_dir:
             hist = prior.get(key) or []
             write_group_record(groups_dir, item, res, rows,
@@ -357,7 +366,7 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
     results, out = [], []
     for c in cands:
         rows = by_uid.get(c["uid"], [])
-        r = L.grade_candidate(c["manifest"], rows)
+        r = C.grade_candidate(c["manifest"], rows)
         results.append(r)
         r = dict(r, failed=[{"coord": list(k), "status": v} for k, v in r["failed"].items()])
         out.append({k: c[k] for k in ("manifest_path", "netlist_path", "manifest_sha256",

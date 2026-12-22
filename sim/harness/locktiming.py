@@ -259,14 +259,19 @@ def startup_latency(waves, probe, win):
     return c[0] - win["enable_s"]
 
 
+def empty_row(coord, status, error=None):
+    """Construct a point with no measurements."""
+    return {"coord": coord, "status": status, "error": error,
+            "w_acq_s": None, "w_rel_s": None, "tick_s": None,
+            "raw_period_s": None, "startup_latency_s": None}
+
+
 def reduce_point(manifest, point):
     """Reduce one coordinate's raw record to a result row (never raises on bad data).
 
     `point` = {"coord": {...}, "sim_ok": bool, "waveforms": {name: {"t","v"}}}.
     """
-    row = {"coord": point.get("coord"), "status": OK, "error": None,
-           "w_acq_s": None, "w_rel_s": None, "tick_s": None,
-           "raw_period_s": None, "startup_latency_s": None}
+    row = empty_row(point.get("coord"), OK)
     try:
         coord_key(point.get("coord"))
         if point.get("sim_ok") is not True:
@@ -279,14 +284,11 @@ def reduce_point(manifest, point):
         row["raw_period_s"] = period(waves, me["raw"], win)
         row["startup_latency_s"] = startup_latency(waves, me["startup"], win)
     except _Absent:
-        row["status"] = ABSENT_CROSSING
+        return empty_row(row["coord"], ABSENT_CROSSING)
     except _Unsettled:
-        row["status"] = INSUFFICIENT_SETTLING
+        return empty_row(row["coord"], INSUFFICIENT_SETTLING)
     except LockTimingError as e:
-        row["status"], row["error"] = MALFORMED, str(e)
-    if row["status"] != OK:
-        for k in ("w_acq_s", "w_rel_s", "tick_s", "raw_period_s", "startup_latency_s"):
-            row[k] = None  # a partial measurement is not a valid one
+        return empty_row(row["coord"], MALFORMED, str(e))
     return row
 
 
