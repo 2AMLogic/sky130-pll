@@ -1,12 +1,12 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T07:52:58Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T11:54:44Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-_None._
+- **#839**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Very Important
 
@@ -30,7 +30,7 @@ _None._
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -42,19 +42,21 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-_None._
+- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration
+- **#838**: Share phase-window generator rendering and measurement manifests
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#840**: refactor(lockdet): share phase-window renderers and manifests
+- **#841**: test(lockdet): record trkcal PVT grid evidence for the DR-017 gate
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
-_None._
+- **#839**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
 
 ## Proposed
 
@@ -72,7 +74,6 @@ Issues carrying `loom:curated`.
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
-- **#830**: Requirement from sky130-usb2-phy: 12 MHz ±0.25 % reference, 144 MHz and 30 MHz outputs from one VCO, jitter < 4.17 ns *(curated)* *(held)*
 - **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration *(curated)*
 
 ## Proposed (Architect / Hermit)
@@ -88,15 +89,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 0 |
+| Operator merge-risk holds | 1 |
 | Very important | 2 |
 | Important | 6 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
-| In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 9 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 0 |
-| Curated | 14 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| In Progress (`loom:building`) | 2 |
+| Held, no other bucket | 10 |
+| PRs awaiting review | 2 |
+| Approved PRs awaiting merge | 1 |
+| Curated | 13 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
