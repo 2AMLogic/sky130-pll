@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-22T11:54:44Z (snapshot; compare against live labels)_
+_Generated: 2026-12-22T15:35:52Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -13,7 +13,6 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 `loom:very-important` (one counts per workspace); every stage takes these first.
 
 - **#215**: sim(pll-lock-mc-negative-control): draw the six-trial control campaign and grade it with klt yield *(held)*
-- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration
 
 ## Important
 
@@ -25,6 +24,7 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(held)*
+- **#844**: design: generate and safely update the LOCK phase-window calibration on chip
 
 ## Ready
 
@@ -42,21 +42,20 @@ _None._
 
 Issues currently being built (`loom:building`).
 
-- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration
-- **#838**: Share phase-window generator rendering and measurement manifests
+- **#844**: design: generate and safely update the LOCK phase-window calibration on chip
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-- **#840**: refactor(lockdet): share phase-window renderers and manifests
-- **#841**: test(lockdet): record trkcal PVT grid evidence for the DR-017 gate
+_None._
 
 ## Approved (Awaiting Merge)
 
 PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
 
 - **#839**: Bump Repo Skills 0.29.20 -> 0.29.29 *(held: champion merge-risk hold)*
+- **#848**: feat: characterize a loaded on-chip LOCK calibration source
 
 ## Proposed
 
@@ -74,7 +73,7 @@ Issues carrying `loom:curated`.
 - **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
-- **#831**: LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration *(curated)*
+- **#844**: design: generate and safely update the LOCK phase-window calibration on chip *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -90,13 +89,13 @@ _None._
 | Bucket | Count |
 |------|-------|
 | Operator merge-risk holds | 1 |
-| Very important | 2 |
-| Important | 6 |
+| Very important | 1 |
+| Important | 7 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
-| Held, no other bucket | 10 |
-| PRs awaiting review | 2 |
-| Approved PRs awaiting merge | 1 |
+| In Progress (`loom:building`) | 1 |
+| Held, no other bucket | 13 |
+| PRs awaiting review | 0 |
+| Approved PRs awaiting merge | 2 |
 | Curated | 13 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
