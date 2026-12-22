@@ -11,6 +11,14 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ### 2026-12-22
 
+- **PR #851**: Measure and grade LOCK calibration waveforms
+- **Issue #850** (closed): Extract LOCK calibration waveform reduction and regression tests
+- **PR #849**: fix: record the split-temperature grouping in LOCK timing records
+- **PR #841**: test(lockdet): record trkcal PVT grid evidence for the DR-017 gate
+- **PR #840**: refactor(lockdet): share phase-window renderers and manifests
+- **Issue #843** (closed): sim: report actual job grouping in split-temperature LOCK timing records
+- **Issue #831** (closed): LOCK: characterize the DR-017 PVT-tracking phase window before standalone integration
+- **Issue #838** (closed): Share phase-window generator rendering and measurement manifests
 - **PR #836**: feat(lockdet): prototype reference-calibrated phase windows
 - **PR #835**: docs(spec): add proposed DR-018 consumer clock scope record
 
