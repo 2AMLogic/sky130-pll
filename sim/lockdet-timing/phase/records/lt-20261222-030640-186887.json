@@ -1,0 +1,312 @@
+{
+ "candidates": [
+  {
+   "candidate_id": "trk-rising",
+   "manifest_path": "sim/lockdet-timing/phase/candidates/trk-rising.json",
+   "manifest_sha256": "7ecfef699281e81ffa66c5b1cbb6f8053495736af052e5acd222471ce1095c5e",
+   "netlist_path": "sim/lockdet-timing/phase/candidates/trk.spice",
+   "netlist_sha256": "41a7170596e73ef9ee0f0542fa51c4e19caadf5e98df3529973dc4695d484b58",
+   "product_id": "phase-windows",
+   "result": {
+    "candidate_id": "trk-rising",
+    "complete": false,
+    "diagnostic_raw_period_s": [
+     2.4999999999999994e-07,
+     2.4999999999999994e-07
+    ],
+    "duplicates": [],
+    "failed": [],
+    "missing": [
+     [
+      "tt",
+      -40.0,
+      1.62
+     ],
+     [
+      "tt",
+      -40.0,
+      1.8
+     ],
+     [
+      "tt",
+      -40.0,
+      1.98
+     ],
+     [
+      "tt",
+      27.0,
+      1.62
+     ],
+     [
+      "tt",
+      27.0,
+      1.98
+     ],
+     [
+      "tt",
+      125.0,
+      1.62
+     ],
+     [
+      "tt",
+      125.0,
+      1.8
+     ],
+     [
+      "tt",
+      125.0,
+      1.98
+     ],
+     [
+      "ff",
+      -40.0,
+      1.62
+     ],
+     [
+      "ff",
+      -40.0,
+      1.8
+     ],
+     [
+      "ff",
+      -40.0,
+      1.98
+     ],
+     [
+      "ff",
+      27.0,
+      1.62
+     ],
+     [
+      "ff",
+      27.0,
+      1.8
+     ],
+     [
+      "ff",
+      27.0,
+      1.98
+     ],
+     [
+      "ff",
+      125.0,
+      1.62
+     ],
+     [
+      "ff",
+      125.0,
+      1.8
+     ],
+     [
+      "ff",
+      125.0,
+      1.98
+     ],
+     [
+      "ss",
+      -40.0,
+      1.62
+     ],
+     [
+      "ss",
+      -40.0,
+      1.8
+     ],
+     [
+      "ss",
+      -40.0,
+      1.98
+     ],
+     [
+      "ss",
+      27.0,
+      1.62
+     ],
+     [
+      "ss",
+      27.0,
+      1.8
+     ],
+     [
+      "ss",
+      27.0,
+      1.98
+     ],
+     [
+      "ss",
+      125.0,
+      1.62
+     ],
+     [
+      "ss",
+      125.0,
+      1.8
+     ],
+     [
+      "ss",
+      125.0,
+      1.98
+     ],
+     [
+      "fs",
+      -40.0,
+      1.62
+     ],
+     [
+      "fs",
+      -40.0,
+      1.8
+     ],
+     [
+      "fs",
+      -40.0,
+      1.98
+     ],
+     [
+      "fs",
+      27.0,
+      1.62
+     ],
+     [
+      "fs",
+      27.0,
+      1.8
+     ],
+     [
+      "fs",
+      27.0,
+      1.98
+     ],
+     [
+      "fs",
+      125.0,
+      1.62
+     ],
+     [
+      "fs",
+      125.0,
+      1.8
+     ],
+     [
+      "fs",
+      125.0,
+      1.98
+     ],
+     [
+      "sf",
+      -40.0,
+      1.62
+     ],
+     [
+      "sf",
+      -40.0,
+      1.8
+     ],
+     [
+      "sf",
+      -40.0,
+      1.98
+     ],
+     [
+      "sf",
+      27.0,
+      1.62
+     ],
+     [
+      "sf",
+      27.0,
+      1.8
+     ],
+     [
+      "sf",
+      27.0,
+      1.98
+     ],
+     [
+      "sf",
+      125.0,
+      1.62
+     ],
+     [
+      "sf",
+      125.0,
+      1.8
+     ],
+     [
+      "sf",
+      125.0,
+      1.98
+     ]
+    ],
+    "product_id": "phase-windows",
+    "schema": "sky130-pll.lockdet-timing.result/1",
+    "startup_latency_s": [
+     5.000000000000045e-11,
+     5.000000000000045e-11
+    ],
+    "unexpected": [],
+    "verdict": "INCONCLUSIVE",
+    "verdicts": {
+     "hysteresis_max_acq_lt_min_rel": "INCONCLUSIVE",
+     "rel_ceiling_lt_12ns": "INCONCLUSIVE",
+     "tick": "INCONCLUSIVE",
+     "w_acq": "INCONCLUSIVE",
+     "w_rel": "INCONCLUSIVE"
+    }
+   },
+   "rows": [
+    {
+     "coord": {
+      "process": "tt",
+      "temp_c": 27.0,
+      "vdd_v": 1.8
+     },
+     "error": null,
+     "raw_period_s": 2.4999999999999994e-07,
+     "reason": null,
+     "startup_latency_s": 5.000000000000045e-11,
+     "status": "OK",
+     "tick_s": 2.4999999999999994e-07,
+     "w_acq_s": 2.5397296527256715e-09,
+     "w_rel_s": 6.632589219425151e-09
+    }
+   ]
+  }
+ ],
+ "evidence_class": "physical",
+ "grouping": "one klt request per (product, candidate) x supply; process x temperature as klt corners",
+ "handoff": {
+  "handoff_ready": false,
+  "products_absent": "required products not declared",
+  "scope": "SUBSET"
+ },
+ "jobs": [
+  {
+   "client_klt_version": "0.10.11.dev116+g72919b52fe22",
+   "dir": "phase-windows.trk-rising_1.80v",
+   "engine_version": "47",
+   "evidence_manifest": "manifests/artifacts/lockdet-timing-phase-windows.trk-rising_1.80v.20261222-030635-893539.manifest.json",
+   "exit_code": 4,
+   "failure": null,
+   "group": "phase-windows.trk-rising_1.80v",
+   "instance_type": "c7i.4xlarge",
+   "job_id": "klt-sim-db0d8216a973",
+   "netlist_sha256": "f2221aee4652d432bbd9698bd71bd13a92f1128a6edf7c6475403ed1d26def14",
+   "pdk": {
+    "lib": "libs.tech/combined/sky130.lib.spice",
+    "pdk": "sky130A"
+   },
+   "request_sha256": "508eab265a197e66ae0d474614f753c08504224b7e35d13c91660e43611eab0e",
+   "runner_klt_version": "0.10.0",
+   "supply_v": 1.8,
+   "version_skew": true
+  }
+ ],
+ "matrix_id": "1a10a27f57c51129",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "points_requested": 1,
+ "points_scope": "SUBSET_POINTS:nominal",
+ "record_id": "lt-20261222-030640-186887",
+ "schema": "sky130-pll.lockdet-timing.record/1",
+ "supersedes": null
+}

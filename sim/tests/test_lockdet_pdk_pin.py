@@ -60,9 +60,11 @@ OLD = "1" * 40
 
 
 def globbed_manifests(repo_root: Path) -> list[Path]:
-    """The raw `manifest.json` glob under `sim/lockdet-timing/`, sorted,
-    before the `records/` and frozen-path filters."""
-    return sorted((repo_root / "sim" / "lockdet-timing").rglob("manifest.json"))
+    """The raw index-manifest glob under `sim/lockdet-timing/` (`manifest.json`
+    and a sibling index such as `manifest-track.json`, #831), sorted, before
+    the `records/` and frozen-path filters."""
+    root = repo_root / "sim" / "lockdet-timing"
+    return sorted([*root.rglob("manifest.json"), *root.rglob("manifest-*.json")])
 
 
 def index_manifests(repo_root: Path) -> list[Path]:

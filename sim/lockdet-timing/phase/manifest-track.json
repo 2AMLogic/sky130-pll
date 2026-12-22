@@ -1,0 +1,38 @@
+{
+ "candidates": {
+  "trk-falling": {
+   "acq": "38x sky130_fd_sc_hd__buf_4",
+   "manifest": "candidates/trk-falling.json",
+   "manifest_sha256": "701325c9385ad0d55191876c3e01ca4d619691fa1f784fcc5e6c0ee5cc5c2b53",
+   "netlist": "candidates/trk.spice",
+   "netlist_sha256": "41a7170596e73ef9ee0f0542fa51c4e19caadf5e98df3529973dc4695d484b58",
+   "rel": "100x sky130_fd_sc_hd__buf_4"
+  },
+  "trk-rising": {
+   "acq": "38x sky130_fd_sc_hd__buf_4",
+   "manifest": "candidates/trk-rising.json",
+   "manifest_sha256": "7ecfef699281e81ffa66c5b1cbb6f8053495736af052e5acd222471ce1095c5e",
+   "netlist": "candidates/trk.spice",
+   "netlist_sha256": "41a7170596e73ef9ee0f0542fa51c4e19caadf5e98df3529973dc4695d484b58",
+   "rel": "100x sky130_fd_sc_hd__buf_4"
+  }
+ },
+ "generator": "design/lock-detector/timing/gen_phase_track.py",
+ "grid": "tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V (45 per candidate)",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "schema": "sky130-pll.lockdet-timing.phase-track-index/1",
+ "stimulus": {
+  "enable_s": 2e-08,
+  "input_first_rise_s": 1.5e-07,
+  "input_period_s": 2.5e-07,
+  "input_width_s": 1e-07,
+  "load_f": 1e-14,
+  "settle_s": 6e-08,
+  "slew_s": 1e-10,
+  "step_s": 2e-11,
+  "threshold_v": 0.9,
+  "timeout_s": 3600,
+  "window_start_s": 1e-07,
+  "window_stop_s": 8e-07
+ }
+}
