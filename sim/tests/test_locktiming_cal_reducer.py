@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from harness import locktiming as L, locktiming_cal as C, locktiming_cli as cli
 from test_locktiming import manifest
+from test_locktiming_cli import wave_json
 
 
 def calibration_manifest():
@@ -22,6 +23,13 @@ def calibration_manifest():
                              arms={"ref": "ref", "fb": "fbclk"}, taps=16,
                              sample_start_s=8e-9, code_read_s=44e-9)
     return m
+
+
+def load_fixture(m, work):
+    mp, deck = work / "candidate.json", work / "candidate.spice"
+    mp.write_text(json.dumps(m))
+    deck.write_text("VDD vdd 0 @VDD@\n")
+    return cli.load_candidate(f"{mp}={deck}")
 
 
 def calibration_point(m, second_widths=None):
@@ -57,8 +65,7 @@ class CalibrationReducer(unittest.TestCase):
             self.assertIsNone(C.thermometer(bad, 1.8)["tap"])
 
     def test_requested_traces_cover_both_banks_and_outputs(self):
-        m = calibration_manifest()
-        names = cli.required_traces(m)
+        names = cli.required_traces(calibration_manifest())
         self.assertEqual(len(names), 71)
         for arm in ("ref", "fb"):
             for tap in ("acq", "rel"):
@@ -69,21 +76,24 @@ class CalibrationReducer(unittest.TestCase):
 
     def test_candidate_requires_both_normal_arms_on_distinct_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
-            mp, deck = Path(tmp) / "candidate.json", Path(tmp) / "candidate.spice"
-            deck.write_text("VDD vdd 0 @VDD@\n")
             for arms in ({"ref": "ref"}, {"fb": "fbclk"}, {"ref": "ref", "fb": "REF"}):
-                with self.subTest(arms=arms):
-                    m = calibration_manifest()
-                    m["measurement"]["calibration"]["arms"] = arms
-                    mp.write_text(json.dumps(m))
-                    with self.assertRaisesRegex(cli.RunnerError, "arms"):
-                        cli.load_candidate(f"{mp}={deck}")
+                m = calibration_manifest()
+                m["measurement"]["calibration"]["arms"] = arms
+                with self.subTest(arms=arms), self.assertRaisesRegex(cli.RunnerError, "arms"):
+                    load_fixture(m, Path(tmp))
 
-    def test_row_pairs_normal_edges(self):
+    def test_batch_readback_pairs_normal_edges_with_uppercase_manifest_nodes(self):
         m = calibration_manifest()
         point = calibration_point(m)
+        spec = m["measurement"]["calibration"]
+        spec.update(launch="CAL", mode="CAL_MODE", clocks=dict(acq="CAL_ACQ", rel="CAL_REL"),
+                    arms=dict(ref="REF", fb="FBCLK"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "waveform.json"
+            path.write_text(json.dumps(wave_json(point["waveforms"])))
+            point["waveforms"] = cli.read_waves(path, cli.required_traces(m))
         row = C.reduce_row(m, point)
-        self.assertEqual(row["status"], "OK")
+        self.assertEqual(row["status"], L.OK, row["error"])
         self.assertAlmostEqual(row["calibration"]["intervals_s"]["rel"] * 1e9, 6)
         fb = row["calibration"]["outputs"]["fb_acq"]
         self.assertEqual(fb["tap"], 2)
@@ -146,47 +156,47 @@ class CalibrationReducer(unittest.TestCase):
                 else:
                     waves["xfb.qacq4"] = waves["xfb.qacq1"]
                 row = C.reduce_row(m, point)
-                self.assertEqual(row["status"], "MALFORMED")
                 self.assertIn(message, row["error"])
-                self.assertNotIn("calibration", row)
-                for field in ("w_acq_s", "w_rel_s", "tick_s", "raw_period_s", "startup_latency_s"):
-                    self.assertIsNone(row[field], field)
+                empty = L.empty_row(point["coord"], L.MALFORMED, row["error"])
+                self.assertEqual(row, dict(empty, reason=point["reason"]))
 
     def test_resume_grades_saved_edges_and_records_missing_evidence(self):
         m = calibration_manifest()
-        points = [("tt", 27, 1.8), ("ff", 27, 1.8), ("ss", 27, 1.8)]
-        valid = C.reduce_row(m, calibration_point(m, {"fb_rel": 3}))
+        m["measurement"]["rel"]["threshold_v"] = 1.5
+        point = calibration_point(m)
+        point["waveforms"]["fb_rel"]["v"][96:103] = [i * 0.3 for i in range(7)]
+        valid = C.reduce_row(m, point)
+        old = C.reduce_row(m, dict(point, coord=dict(process="fs", temp_c=27, vdd_v=1.8)))
+        for out in old["calibration"]["outputs"].values():
+            out.pop("threshold_v", None)
+        old["calibration"]["outputs"]["fb_rel"]["rising_widths_s"] = [6e-9, 9.5e-9]
         stale = dict(valid, coord=dict(process="ff", temp_c=27, vdd_v=1.8),
                      status="MALFORMED", error="invalid thermometer code at readout")
-        point = calibration_point(m)
-        point["coord"]["process"] = "ss"
-        legacy = dict(L.reduce_point(m, point), reason=point["reason"])
+        legacy = dict(L.reduce_point(m, point), coord=dict(point["coord"], process="ss"), reason=None)
         self.assertEqual(legacy["status"], L.OK)
         self.assertNotIn("calibration", legacy)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            mp, deck = work / "candidate.json", work / "candidate.spice"
-            mp.write_text(json.dumps(m))
-            deck.write_text("VDD vdd 0 @VDD@\n")
-            cand = cli.load_candidate(f"{mp}={deck}")
+            cand = load_fixture(m, work)
+            rows = [valid, stale, legacy, old]
+            points = [L.coord_key(r["coord"]) for r in rows]
             group, = cli.plan([cand], points)
-            groups = work / "groups"
-            groups.mkdir()
-            record = {"group": group["key"], "job": {"failure": None}, "rows": [valid, stale, legacy]}
-            saved = groups / "group.json"
+            saved = work / "groups" / "group.json"
+            saved.parent.mkdir()
+            record = {"group": group["key"], "job": {"failure": None}, "rows": rows}
             saved.write_text(json.dumps(record))
-            original = saved.read_bytes()
-            run = cli.execute([cand], points, klt="", runner=None, work=work, groups_dir=groups,
+            original_bytes = saved.read_bytes()
+            run = cli.execute([cand], points, klt="", runner=None, work=work, groups_dir=saved.parent,
                               resume=True, store=cli.GroupStore(), log=lambda _: None)
-            self.assertEqual(saved.read_bytes(), original)
+            self.assertEqual(saved.read_bytes(), original_bytes)
         candidate, = run["candidates"]
         self.assertEqual(candidate["result"]["verdicts"]["w_rel"], "MISS")
-        self.assertEqual(candidate["rows"][0], valid)
-        empty = L.empty_row(stale["coord"], L.MALFORMED, stale["error"])
-        self.assertEqual(candidate["rows"][1], dict(empty, reason=None))
-        missing = candidate["rows"][2]
-        self.assertIn("missing calibration", missing["error"])
-        self.assertEqual(missing, dict(L.empty_row(legacy["coord"], L.MALFORMED, missing["error"]),
-                                       reason=None))
-        self.assertIn({"coord": ["ss", 27, 1.8], "status": L.MALFORMED},
-                      candidate["result"]["failed"])
+        saved_valid, malformed, missing, incompatible = candidate["rows"]
+        self.assertEqual(saved_valid, valid)
+        self.assertEqual(malformed["error"], stale["error"])
+        for row, original, message in ((malformed, stale, "thermometer"), (missing, legacy, "missing calibration"),
+                                       (incompatible, old, "threshold")):
+            self.assertEqual(row, dict(L.empty_row(original["coord"], L.MALFORMED, row["error"]), reason=None))
+            self.assertIn(message, row["error"])
+            self.assertIn({"coord": list(L.coord_key(original["coord"])), "status": L.MALFORMED},
+                          candidate["result"]["failed"])

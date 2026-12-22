@@ -130,8 +130,12 @@ def read_waves(path, names) -> dict:
     reducer reports a missing trace, never an invented one."""
     variables, pts = read_klt_waveform(path)
     cols = {name.lower(): i for i, name in enumerate(variables)}
-    return {n: {"t": [p[0] for p in pts], "v": [p[cols[f"v({n})"]] for p in pts]}
-            for n in names if f"v({n})" in cols}
+    waves = {}
+    for name in names:
+        col = cols.get(f"v({name.lower()})")
+        if col is not None:
+            waves[name] = {"t": [p[0] for p in pts], "v": [p[col] for p in pts]}
+    return waves
 
 
 def waveform_only_exit(report: dict) -> bool:
@@ -339,8 +343,8 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
             log(f"  {key}: already recorded ({done['_stem']}); skipped")
             jobs.append(done["job"])
             rows = by_uid.setdefault(item["cand"]["uid"], [])
-            calibration = item["cand"]["manifest"]["measurement"].get("calibration")
-            rows.extend(C.resumed_row(calibration, row) for row in done["rows"])
+            measurement = item["cand"]["manifest"]["measurement"]
+            rows.extend(C.resumed_row(measurement, row) for row in done["rows"])
             continue
         if (only and not re.search(only, key)) or (
                 max_groups is not None and submitted >= max_groups):

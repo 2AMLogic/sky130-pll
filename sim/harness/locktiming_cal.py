@@ -100,7 +100,7 @@ def observe(m, point):
             code = thermometer(values, point["coord"]["vdd_v"])
             if code["tap"] is None:
                 raise L.LockTimingError(f"invalid thermometer code at readout on {out}: {code['code']}")
-            observations[out] = dict(**code,
+            observations[out] = dict(**code, threshold_v=threshold,
                                      rising_widths_s=[b - a for a, b in zip(inputs, outputs)])
     return dict(intervals_s=intervals, mode_exit_s=mode_end, outputs=observations)
 
@@ -115,23 +115,28 @@ def reduce_row(manifest, point):
     return dict(row, reason=point["reason"])
 
 
-def resumed_row(spec, row):
+def resumed_row(measurement, row):
     """Normalize older calibration evidence in the combined result."""
-    if spec is None:
+    spec = measurement.get("calibration")
+    if spec is None or row["status"] not in (L.OK, L.MALFORMED):
         return row
+    error = row.get("error")
     if row["status"] == L.OK:
         try:
-            outputs = row["calibration"]["outputs"]
-            if all(outputs[f"{arm}_{tap}"]["rising_widths_s"]
-                   for arm in spec["arms"] for tap in spec["clocks"]):
-                return row
+            for arm in spec["arms"]:
+                for tap in spec["clocks"]:
+                    out = row["calibration"]["outputs"][f"{arm}_{tap}"]
+                    if not out["rising_widths_s"]:
+                        raise L.LockTimingError("missing calibration rising widths in saved group")
+                    # Older reducers could measure release edges at the acquisition threshold.
+                    threshold = out.get("threshold_v", measurement["acq"]["threshold_v"])
+                    if threshold != measurement[tap]["threshold_v"]:
+                        raise L.LockTimingError("incompatible calibration rising threshold in saved group")
+            return row
         except (KeyError, TypeError):
-            pass
-        error = "missing calibration rising widths in saved group"
-    elif row["status"] == L.MALFORMED:
-        error = row.get("error")
-    else:
-        return row
+            error = "missing calibration rising widths in saved group"
+        except L.LockTimingError as e:
+            error = str(e)
     return dict(L.empty_row(row["coord"], L.MALFORMED, error), reason=row.get("reason"))
 
 
