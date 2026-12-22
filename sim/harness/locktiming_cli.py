@@ -328,7 +328,14 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
         if resume and done:
             log(f"  {key}: already recorded ({done['_stem']}); skipped")
             jobs.append(done["job"])
-            by_uid.setdefault(item["cand"]["uid"], []).extend(done["rows"])
+            rows = by_uid.setdefault(item["cand"]["uid"], [])
+            calibration = "calibration" in item["cand"]["manifest"]["measurement"]
+            for row in done["rows"]:
+                # Older calibration groups could retain measurements after rejection.
+                if calibration and row["status"] == L.MALFORMED:
+                    row = dict(L.empty_row(row["coord"], L.MALFORMED, row["error"]),
+                               reason=row["reason"])
+                rows.append(row)
             continue
         if (only and not re.search(only, key)) or (
                 max_groups is not None and submitted >= max_groups):
@@ -350,7 +357,7 @@ def execute(cands, points, *, klt, runner, work, retries=30, wait_s=120.0,
     results, out = [], []
     for c in cands:
         rows = by_uid.get(c["uid"], [])
-        r = L.grade_candidate(c["manifest"], rows)
+        r = C.grade_candidate(c["manifest"], rows)
         results.append(r)
         r = dict(r, failed=[{"coord": list(k), "status": v} for k, v in r["failed"].items()])
         out.append({k: c[k] for k in ("manifest_path", "netlist_path", "manifest_sha256",

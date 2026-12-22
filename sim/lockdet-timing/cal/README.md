@@ -63,8 +63,10 @@ for entry in d70:nominal d30:cal-probe; do
 done
 ```
 
-The phase result uses the `w_acq` and `w_rel` fields and the two
-cross-window limits. The runner's generic `tick` and `raw` fields observe
-REF here. At 25 MHz their period is 40 ns, giving a `tick` MISS against the
-separate watchdog band even at nominal. Read the individual width verdicts.
+The batch result grades `w_acq`, `w_rel` and both cross-window limits over
+every normal rising width in `calibration.outputs` on both REF and FBCLK.
+The scalar row fields `w_acq_s` and `w_rel_s` report the first REF edge.
+The runner's generic `tick` and `raw` fields observe REF here. At 25 MHz
+their period is 40 ns, giving a `tick` MISS against the separate watchdog
+band even at nominal. Read the individual width verdicts.
 A subset inside the phase bands gives `INCONCLUSIVE` for those bands.

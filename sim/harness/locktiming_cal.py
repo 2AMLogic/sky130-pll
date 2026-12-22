@@ -93,7 +93,10 @@ def observe(m, point):
                     not a <= b < c for a, b, c in zip(inputs, outputs, inputs[1:] + [end])):
                 raise L.LockTimingError(f"{out} has no unique rising edge per normal input")
             values = [read_at(*samples[node], read) for node in bank_nodes(arm, tap, spec["taps"])]
-            observations[out] = dict(**thermometer(values, point["coord"]["vdd_v"]),
+            code = thermometer(values, point["coord"]["vdd_v"])
+            if code["tap"] is None:
+                raise L.LockTimingError(f"invalid thermometer code at readout on {out}: {code['code']}")
+            observations[out] = dict(**code,
                                      rising_widths_s=[b - a for a, b in zip(inputs, outputs)])
     return dict(intervals_s=intervals, mode_exit_s=mode_end, outputs=observations)
 
@@ -103,8 +106,37 @@ def reduce_row(manifest, point):
     if "calibration" in manifest["measurement"] and row["status"] == L.OK:
         try:
             row["calibration"] = observe(manifest, point)
-            if any(o["tap"] is None for o in row["calibration"]["outputs"].values()):
-                raise L.LockTimingError("invalid thermometer code at readout")
         except L.LockTimingError as e:
-            row.update(status=L.MALFORMED, error=str(e))
+            row = L.empty_row(row["coord"], L.MALFORMED, str(e))
     return dict(row, reason=point["reason"])
+
+
+def grade_candidate(manifest, rows):
+    """Grade both ends of each calibration width range with the shared grader."""
+    spec = manifest["measurement"].get("calibration")
+    if spec is None:
+        return L.grade_candidate(manifest, rows)
+
+    # The closest endpoints also test max(acq) < min(rel) across coordinates.
+    # The opposite endpoints cover the acquisition floor and release ceiling.
+    closest, farthest = [], []
+    for row in rows:
+        if row["status"] != L.OK:
+            closest.append(row)
+            farthest.append(row)
+            continue
+        outputs = row["calibration"]["outputs"]
+        widths = {tap: [width for arm in spec["arms"]
+                        for width in outputs[f"{arm}_{tap}"]["rising_widths_s"]]
+                  for tap in ("acq", "rel")}
+        closest.append(dict(row, w_acq_s=max(widths["acq"]), w_rel_s=min(widths["rel"])))
+        farthest.append(dict(row, w_acq_s=min(widths["acq"]), w_rel_s=max(widths["rel"])))
+
+    result = L.grade_candidate(manifest, closest)
+    other = L.grade_candidate(manifest, farthest)
+    for check, verdict in other["verdicts"].items():
+        if verdict == L.MISS:
+            result["verdicts"][check] = L.MISS
+    if other["verdict"] == L.MISS:
+        result["verdict"] = L.MISS
+    return result
