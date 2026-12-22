@@ -1,18 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the PVT-tracking phase-window prototype `trk` (issue #831, DR-017).
+"""Generate the reference-calibrated DR-017 phase window `trkcal` (#831).
 
-Same fixed stimulus, loads, threshold and windows as the #275 fixed-chain
-campaign (`gen_phase_windows.py`), so the reducer records are directly
-comparable. The candidate replaces the dedicated delay cells with a skewed,
-self-loaded chain of unit buffers whose delay is carried by the less
-supply-sensitive standard-Vt NMOS pull-down (see
-`sim/lockdet-timing/phase/README.md`, "Tracking prototype `trk`").
-
-Writes the schematic, the DUT netlist, the self-contained runner decks and the
-runner manifests. Pure text generation; the PDK is only read to inline the
-cell subcircuits verbatim (so a batch worker needs no local path).
-
-    python3 design/lock-detector/timing/gen_phase_track.py [--pdk-spice FILE]
+A calibration edge and two sample clocks select taps of the shared delay
+line. The same line and balanced mux trees then delay the measurement input.
+The calibration intervals, rather than fixed tap counts, set the widths.
 """
 import argparse
 import hashlib
@@ -26,96 +17,147 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness import locktiming as L  # noqa: E402
 from gen_phase_windows import CELLS, DELAY, LOAD_F, PERIOD, SLEW_S, THR_V, WIDTH, WIN  # noqa: E402
 
-# DR-017 selected tracking prototype: one cell type, two self-loaded chains.
-CANDIDATES = {"trk": ("buf_4", 38, "buf_4", 100)}
-INDEX_SCHEMA = "sky130-pll.lockdet-timing.phase-track-index/1"
+CID = "trkcal"
+TAPS = 16
+STAGES_PER_TAP = 8
+CAL_START = 30e-9
+CAL_END = 60e-9
+CAL_MODE_END = 75e-9
+# Allow for the input mux, flop setup and four output mux stages.
+SAMPLE_OFFSETS = {"ACQ": 1.8e-9, "REL": 5.5e-9}
+PORTS = "IN CAL CAL_MODE CAL_ACQ CAL_REL RSTB ACQ REL VDD GND"
+
+# Signal pin coordinates of the pinned xschem symbols, in SPICE pin order
+# (power and bulk pins are set through symbol attributes).
+PIN_OFFSETS = {
+    "buf_4": ((-40, 0), (40, 0)),
+    "dfrtp_1": ((-90, -20), (-90, 0), (-90, 20), (90, -20)),
+    "mux2_1": ((-40, -20), (-40, 20), (-40, 60), (40, 0)),
+}
 
 
-def dut(cid):
-    ac, na, rc, nr = CANDIDATES[cid]
-    out = [f".subckt phase_win_{cid} IN ACQ REL VDD GND"]
-    for tap, cell, n in (("ACQ", ac, na), ("REL", rc, nr)):
-        prev = "IN"
-        for i in range(1, n + 1):
-            nxt = tap if i == n else f"{tap.lower()}{i}"
-            out.append(f"X{tap}{i} {prev} GND GND VDD VDD {nxt} {CELLS}{cell}")
-            prev = nxt
+def instances():
+    """Return the common cell connectivity for the DUT and xschem schematic."""
+    cells = [("XINPUT", "mux2_1", ("IN", "CAL", "CAL_MODE", "tap0"))]
+    previous = "tap0"
+    for i in range(1, TAPS):
+        for j in range(1, STAGES_PER_TAP + 1):
+            node = f"tap{i}" if j == STAGES_PER_TAP else f"d{i}_{j}"
+            cells.append((f"XD{i}_{j}", "buf_4", (previous, node)))
+            previous = node
+
+    for tap in SAMPLE_OFFSETS:
+        # A rising calibration edge produces a thermometer code. The reset
+        # flops retain it after CAL is removed. tap0 is the zero-delay choice.
+        for i in range(1, TAPS):
+            cells.append((f"X{tap}FF{i}", "dfrtp_1",
+                          (f"CAL_{tap}", f"tap{i}", "RSTB", f"q{tap}{i}")))
+        # At each split, q[mid] selects the half containing the latest tap
+        # reached before sampling. Every leaf traverses the same mux depth.
+        nodes = [f"tap{i}" for i in range(TAPS)]
+        stride = 1
+        while len(nodes) > 1:
+            next_nodes = []
+            for j in range(0, len(nodes), 2):
+                mid = (j + 1) * stride
+                node = tap if len(nodes) == 2 else f"m{tap}{stride}_{j}"
+                cells.append((f"X{tap}MUX{stride}_{j}", "mux2_1",
+                              (nodes[j], nodes[j + 1], f"q{tap}{mid}", node)))
+                next_nodes.append(node)
+            nodes = next_nodes
+            stride *= 2
+    return cells
+
+
+def dut():
+    out = [f".subckt phase_win_{CID} {PORTS}"]
+    for name, cell, pins in instances():
+        inputs = " ".join(pins[:-1])
+        out.append(f"{name} {inputs} GND GND VDD VDD {pins[-1]} {CELLS}{cell}")
     return "\n".join(out + [".ends", ""])
 
 
-def deck(cid, pdk_text, *, control=False):
-    amp = "0.6" if control else "@VDD@"  # control: input never reaches the 0.9 V threshold
-    cell = CANDIDATES[cid][0]
+def deck(pdk_text, *, control=False):
+    amp = "0.6" if control else "@VDD@"
+    # IN is unchanged from #275; the calibration inputs are independent of
+    # the measurement stimulus and use the same absolute times at every PVT.
     return "\n".join([
-        f"* phase-window tracking candidate {cid}{' NEGATIVE CONTROL (input peaks at 0.6 V)' if control else ''}",
+        f"* phase-window calibrated candidate {CID}{' NEGATIVE CONTROL (IN peaks at 0.6 V)' if control else ''}",
         "* cells inlined verbatim from sky130_fd_sc_hd.spice (open_pdks pin in sim/pdk.json)",
-        L.extract_subckt(pdk_text, CELLS, cell), dut(cid),
+        *[L.extract_subckt(pdk_text, CELLS, cell) for cell in sorted(PIN_OFFSETS)],
+        dut(),
         "VDD VDD 0 @VDD@",
         f"VIN IN 0 PULSE(0 {amp} {DELAY:g} {SLEW_S:g} {SLEW_S:g} {WIDTH:g} {PERIOD:g})",
         f"VRSTB RSTB 0 {L.step_pwl(WIN['enable_s'], SLEW_S, '@VDD@')}",
-        f"XDUT IN ACQ REL VDD 0 phase_win_{cid}",
+        f"VCAL CAL 0 PWL(0 0 {CAL_START:g} 0 {CAL_START + SLEW_S:g} @VDD@ "
+        f"{CAL_END:g} @VDD@ {CAL_END + SLEW_S:g} 0)",
+        f"VMODE CAL_MODE 0 PWL(0 @VDD@ {CAL_MODE_END:g} @VDD@ {CAL_MODE_END + SLEW_S:g} 0)",
+        *[f"V{tap} CAL_{tap} 0 {L.step_pwl(CAL_START + offset, SLEW_S, '@VDD@')}"
+          for tap, offset in SAMPLE_OFFSETS.items()],
+        f"XDUT IN CAL CAL_MODE CAL_ACQ CAL_REL RSTB ACQ REL VDD 0 phase_win_{CID}",
         f"CACQ ACQ 0 {LOAD_F:g}", f"CREL REL 0 {LOAD_F:g}", ""])
 
 
-def manifest(cid, edge):
-    ac, na, rc, nr = CANDIDATES[cid]
+def manifest(edge):
     pr = lambda tap: dict(input="in", tap=tap, threshold_v=THR_V, input_edge=edge, tap_edge=edge)
-    sig = lambda s, e="rising": dict(signal=s, threshold_v=THR_V, edge=e)
-    inv = {"cells": [{"name": CELLS + ac, "drive": "4", "stage": f"acq x{na}"},
-                     {"name": CELLS + rc, "drive": "4", "stage": f"rel x{nr}"}],
+    sig = lambda s: dict(signal=s, threshold_v=THR_V, edge="rising")
+    cells = instances()
+    inv = {"cells": [{"name": CELLS + cell, "drive": cell.rsplit("_", 1)[-1],
+                      "stage": f"{sum(c == cell for _, c, _ in cells)} instances"}
+                     for cell in sorted(PIN_OFFSETS)],
            "taps": ["acq", "rel"], "dividers": ["none: tick is the stimulus"]}
-    return L.base_manifest("phase-windows", f"{cid}-{edge}", inventory=inv,
+    return L.base_manifest("phase-windows", f"{CID}-{edge}", inventory=inv,
                            measurement={"load_f": LOAD_F, "slew_s": SLEW_S, "acq": pr("acq"), "rel": pr("rel"),
                                         "tick": sig("in"), "raw": sig("in"), "startup": sig("rstb")},
                            windows=dict(WIN))
 
 
 def schematic():
-    """xschem schematic: per candidate, two chains from net IN to taps ACQ/REL."""
-    o = L.xschem_header("phase_track tracking prototype (generated)")
-    for row, (tap, cell, n) in enumerate(
-            (t, cc, nn) for c, (ac, na, rc, nr) in CANDIDATES.items()
-            for t, cc, nn in (("ACQ", ac, na), ("REL", rc, nr))):
-        y = row * 200
-        o.append(f"C {{devices/lab_pin.sym}} -40 {y} 0 0 {{name=pin{tap}i lab=IN}}")
-        for i in range(n):
-            x = i * 100
-            o.append(f"C {{sky130_stdcells/{cell}.sym}} {x} {y} 0 0 {{name=X{tap}TRK{i + 1} "
-                     "VGND=GND VNB=GND VPB=VDD VPWR=VDD prefix=sky130_fd_sc_hd__}")
-            if i:
-                o.append(f"N {x - 60} {y} {x - 40} {y} {{}}")
-        o.append(f"C {{devices/lab_pin.sym}} {n * 100 - 60} {y} 0 0 {{name=pin{tap}o lab={tap}_trk}}")
-    return "\n".join(o) + "\n"
+    """Label every connected pin; the same instance list generates SPICE."""
+    out = L.xschem_header("phase_track_calibrated: reference-calibrated selectable taps (generated)")
+    for index, (name, cell, pins) in enumerate(instances()):
+        x, y = (index % 5) * 400, (index // 5 + 1) * 200
+        out.append(L.xschem_instance(f"sky130_stdcells/{cell}.sym", x, y,
+                                     f"name={name} VGND=GND VNB=GND VPB=VDD VPWR=VDD prefix={CELLS}"))
+        for pin, (dx, dy) in zip(pins, PIN_OFFSETS[cell], strict=True):
+            out.append(L.xschem_instance("devices/lab_pin.sym", x + dx, y + dy,
+                                         f"name=p{index}_{dx}_{dy} lab={pin}"))
+    for index, port in enumerate(PORTS.split()):
+        symbol = "opin" if port in SAMPLE_OFFSETS else "ipin"
+        out.append(L.xschem_instance(f"devices/{symbol}.sym", index * 200, 0,
+                                     f"name=port{index} lab={port}"))
+    return "\n".join(out) + "\n"
 
 
 def main():
     ap = argparse.ArgumentParser()
     L.add_pdk_arg(ap)
     pdk = Path(ap.parse_args().pdk_spice).read_text()
-    out = ROOT / "sim/lockdet-timing/phase/candidates"
-    out.mkdir(parents=True, exist_ok=True)
-    (ROOT / "design/lock-detector/timing/netlist").mkdir(parents=True, exist_ok=True)
-    (ROOT / "design/lock-detector/timing/netlist/phase_track.spice").write_text(
-        "* generated by gen_phase_track.py; DUT subcircuits only\n"
-        + "\n".join(dut(c) for c in CANDIDATES))
-    for cid in CANDIDATES:
-        (out / f"{cid}.spice").write_text(deck(cid, pdk))
-        for edge in ("rising", "falling"):
-            (out / f"{cid}-{edge}.json").write_text(
-                json.dumps(manifest(cid, edge), indent=1, sort_keys=True) + "\n")
-    (out / "control-track.spice").write_text(deck("trk", pdk, control=True))
-    (ROOT / "design/lock-detector/timing/phase_track.sch").write_text(schematic())
+    timing = ROOT / "design/lock-detector/timing"
+    phase = ROOT / "sim/lockdet-timing/phase"
+    out = phase / "candidates"
+    (timing / "netlist/phase_track_calibrated.spice").write_text(
+        "* generated by gen_phase_track.py; DUT subcircuit only\n" + dut())
+    (timing / "phase_track_calibrated.sch").write_text(schematic())
+    (out / f"{CID}.spice").write_text(deck(pdk))
+    (out / "control-track-calibrated.spice").write_text(deck(pdk, control=True))
+    for edge in ("rising", "falling"):
+        (out / f"{CID}-{edge}.json").write_text(json.dumps(manifest(edge), indent=1, sort_keys=True) + "\n")
     h = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
-    idx = L.index_header(INDEX_SCHEMA, "design/lock-detector/timing/gen_phase_track.py",
+    idx = L.index_header("sky130-pll.lockdet-timing.phase-track-calibrated-index/1",
+                         "design/lock-detector/timing/gen_phase_track.py",
                          {"load_f": LOAD_F, "slew_s": SLEW_S, "threshold_v": THR_V, **WIN,
-                          "input_period_s": PERIOD, "input_first_rise_s": DELAY, "input_width_s": WIDTH},
-                         candidates={f"{c}-{e}": {"netlist": f"candidates/{c}.spice", "manifest": f"candidates/{c}-{e}.json",
-                                                  "acq": f"{v[1]}x {CELLS}{v[0]}", "rel": f"{v[3]}x {CELLS}{v[2]}",
-                                                  "manifest_sha256": h(out / f"{c}-{e}.json"),
-                                                  "netlist_sha256": h(out / f"{c}.spice")}
-                                      for c, v in CANDIDATES.items() for e in ("rising", "falling")})
-    (ROOT / "sim/lockdet-timing/phase/manifest-track.json").write_text(json.dumps(idx, indent=1, sort_keys=True) + "\n")
-    print("generated", ", ".join(CANDIDATES))
+                          "input_period_s": PERIOD, "input_first_rise_s": DELAY, "input_width_s": WIDTH,
+                          "cal_start_s": CAL_START, "cal_end_s": CAL_END, "cal_mode_end_s": CAL_MODE_END,
+                          "cal_sample_offsets_s": SAMPLE_OFFSETS},
+                         candidates={f"{CID}-{edge}": {"netlist": f"candidates/{CID}.spice",
+                            "manifest": f"candidates/{CID}-{edge}.json", "taps": TAPS,
+                            "stages_per_tap": STAGES_PER_TAP,
+                            "manifest_sha256": h(out / f"{CID}-{edge}.json"),
+                            "netlist_sha256": h(out / f"{CID}.spice")}
+                            for edge in ("rising", "falling")})
+    (phase / "manifest-track-calibrated.json").write_text(json.dumps(idx, indent=1, sort_keys=True) + "\n")
+    print("generated", CID)
 
 
 if __name__ == "__main__":

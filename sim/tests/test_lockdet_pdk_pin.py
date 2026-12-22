@@ -14,10 +14,11 @@ exactly that staleness in the headless lane.
 
 Pins, over the committed files (no PDK, no generator run, stdlib only):
 
-- every `sim/lockdet-timing/**/manifest.json` that carries a `pdk_pin` equals
+- every `sim/lockdet-timing/**/manifest.json` or sibling `manifest-*.json`
+  that carries a `pdk_pin` equals
   `sim/pdk.json`'s `open_pdks_commit`;
 - the manifests are found by glob, so a future index is covered without
-  editing this file, and the sweep is checked to still reach both live
+  editing this file, and the sweep is checked to still reach all live
   indexes (an empty or mis-rooted glob cannot pass vacuously);
 - `sim/lockdet-timing/watchdog/rejected-dlygate/manifest.json` is exempt by
   explicit path: an archived, rejected candidate frozen at the pin it was
@@ -38,9 +39,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SIM_DIR = REPO_ROOT / "sim"
 
-#: Both live indexes as of #719; the sweep must still reach them.
+#: All live indexes, including both #831 candidates; the sweep must reach them.
 LIVE_INDEXES = (
     "sim/lockdet-timing/phase/manifest.json",
+    "sim/lockdet-timing/phase/manifest-track.json",
+    "sim/lockdet-timing/phase/manifest-track-calibrated.json",
     "sim/lockdet-timing/watchdog/manifest.json",
 )
 
@@ -124,7 +127,7 @@ class CommittedIndexes(unittest.TestCase):
             "result (never hand-edit a live index or sim/pdk.json to match)",
         )
 
-    def test_sweep_reaches_both_live_indexes(self):
+    def test_sweep_reaches_all_live_indexes(self):
         """Guards against a vacuous pass: the glob must resolve the two live
         indexes, so an empty or mis-rooted sweep fails loudly instead of
         reporting no offenders."""

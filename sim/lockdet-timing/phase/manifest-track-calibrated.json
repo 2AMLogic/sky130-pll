@@ -1,0 +1,45 @@
+{
+ "candidates": {
+  "trkcal-falling": {
+   "manifest": "candidates/trkcal-falling.json",
+   "manifest_sha256": "d04c2347ffb5220c4a1504c3c09611eea5b51204069b426699002447a33f551a",
+   "netlist": "candidates/trkcal.spice",
+   "netlist_sha256": "f638e5551e84c0bfe59086b70c0cda28cf56a19cef615b777096ae74f4bdc125",
+   "stages_per_tap": 8,
+   "taps": 16
+  },
+  "trkcal-rising": {
+   "manifest": "candidates/trkcal-rising.json",
+   "manifest_sha256": "3953bedcf44d784b1dbe3c9be65b55c9dd5cac8e63d2b99a43d22853f8de7cb5",
+   "netlist": "candidates/trkcal.spice",
+   "netlist_sha256": "f638e5551e84c0bfe59086b70c0cda28cf56a19cef615b777096ae74f4bdc125",
+   "stages_per_tap": 8,
+   "taps": 16
+  }
+ },
+ "generator": "design/lock-detector/timing/gen_phase_track.py",
+ "grid": "tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V (45 per candidate)",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "schema": "sky130-pll.lockdet-timing.phase-track-calibrated-index/1",
+ "stimulus": {
+  "cal_end_s": 6e-08,
+  "cal_mode_end_s": 7.5e-08,
+  "cal_sample_offsets_s": {
+   "ACQ": 1.8e-09,
+   "REL": 5.5e-09
+  },
+  "cal_start_s": 3e-08,
+  "enable_s": 2e-08,
+  "input_first_rise_s": 1.5e-07,
+  "input_period_s": 2.5e-07,
+  "input_width_s": 1e-07,
+  "load_f": 1e-14,
+  "settle_s": 6e-08,
+  "slew_s": 1e-10,
+  "step_s": 2e-11,
+  "threshold_v": 0.9,
+  "timeout_s": 3600,
+  "window_start_s": 1e-07,
+  "window_stop_s": 8e-07
+ }
+}

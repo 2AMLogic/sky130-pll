@@ -17,7 +17,7 @@
    "rel": "100x sky130_fd_sc_hd__buf_4"
   }
  },
- "generator": "design/lock-detector/timing/gen_phase_track.py",
+ "generator": "design/lock-detector/timing/gen_phase_fixed_probe.py",
  "grid": "tt/ff/ss/fs/sf x -40/27/125 C x 1.62/1.8/1.98 V (45 per candidate)",
  "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
  "schema": "sky130-pll.lockdet-timing.phase-track-index/1",

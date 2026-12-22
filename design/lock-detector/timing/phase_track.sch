@@ -1,5 +1,5 @@
 v {xschem version=3.4.7 file_version=1.2
-* phase_track tracking prototype (generated)
+* phase_track fixed-chain comparison (generated)
 }
 G {}
 K {}
