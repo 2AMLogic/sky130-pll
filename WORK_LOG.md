@@ -9,6 +9,10 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-23
+
+- **PR #839**: Bump Repo Skills 0.29.20 -> 0.29.29
+
 ### 2026-12-22
 
 - **PR #851**: Measure and grade LOCK calibration waveforms
@@ -508,13 +512,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #383**: chore: bump klayout-tools pin to 0.8.0 and re-render tier report
 - **Issue #382** (closed): Bump klayout-tools pin 0.6.0, 0.7.0 → 0.8.0
-
-### 2026-10-23
-
-- **PR #377**: feat: route LOCK timing group bytes through the artifact store
-- **PR #376**: feat: store PLL layout flow outputs in the artifact store
-- **Issue #373** (closed): Route run_locktiming.py evidence bytes through the artifact store
-- **Issue #371** (closed): Route layout flow reports through the artifact store (manifest in git, bytes via klt artifact)
-- **PR #372**: feat: store run evidence bytes in the artifact store, commit manifest and record
-- **Issue #370** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
 
