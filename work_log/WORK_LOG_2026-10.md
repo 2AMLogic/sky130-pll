@@ -2,6 +2,15 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-23
+
+- **PR #377**: feat: route LOCK timing group bytes through the artifact store
+- **PR #376**: feat: store PLL layout flow outputs in the artifact store
+- **Issue #373** (closed): Route run_locktiming.py evidence bytes through the artifact store
+- **Issue #371** (closed): Route layout flow reports through the artifact store (manifest in git, bytes via klt artifact)
+- **PR #372**: feat: store run evidence bytes in the artifact store, commit manifest and record
+- **Issue #370** (closed): Adopt the common artifact store for sim evidence (manifests in git, bytes via klt artifact)
+
 ### 2026-10-22
 
 - **PR #366**: feat(sim): route transient measure campaigns through the batch decks[] executor
