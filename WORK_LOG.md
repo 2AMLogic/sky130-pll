@@ -9,6 +9,10 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-24
+
+- **Issue #830** (closed): Requirement from sky130-usb2-phy: 12 MHz ±0.25 % reference, 144 MHz and 30 MHz outputs from one VCO, jitter < 4.17 ns
+
 ### 2026-12-23
 
 - **PR #839**: Bump Repo Skills 0.29.20 -> 0.29.29
