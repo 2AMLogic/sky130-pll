@@ -666,6 +666,25 @@ class MintProvenanceTests(unittest.TestCase):
         mri.assert_not_called()
 
 
+class CarryForwardTests(unittest.TestCase):
+    """`--carry` takes an unchanged block from the earlier run (issue #855)."""
+
+    def test_carried_block_reproduces_the_earlier_stage_values(self):
+        reference = json.loads(mint_mod.CONTROL_REDUCED.read_text())
+        data = mint_mod.carry_block("pfd-cp", reference)
+        self.assertEqual(len(data), 45)
+        old = reference["pfd-cp"]["tt/27C/1.80V"]["stages"]["1m_lock"]["i_a"]
+        self.assertEqual(mint_mod.stage_i(data, mint_mod.TYPICAL, "1m_lock"), old)
+
+    def test_a_changed_netlist_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(POWER_DIR / "testbench", Path(td) / "testbench")
+            (Path(td) / "testbench" / "pfd-cp.body.spice").write_text("changed\n")
+            with mock.patch.object(mint_mod, "HERE", Path(td)):
+                with self.assertRaises(SystemExit):
+                    mint_mod.carry_block("pfd-cp", {})
+
+
 class MintSupersedesTests(unittest.TestCase):
     """`mint.main`'s `--supersedes` is validated against `records/<id>.md`
     before anything is written and rendered in the form the shared readers

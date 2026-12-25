@@ -61,6 +61,10 @@ CLK_STAGE = "f100m"
 CONTROL_RECORD = "20261221-065515-23e807a"
 # 23e807a is a re-render of this run; its stage measurements live here.
 CONTROL_REDUCED = HERE / "reports" / "20261221-062409-3d1ce82" / "reduced.json"
+CARRY_SNAPSHOT = HERE / "netlist-snapshots" / "20261221-062409-3d1ce82"
+# Blocks whose netlist and stimulus this campaign did not change, so their
+# measurements may be carried forward (`--carry`) instead of re-simulated.
+CARRIABLE = ["divider-n4", "divider-n64", "pfd-cp"]
 CONTROL_CORNERS = [TYPICAL, ("ff", 1.62, 125.0), ("fs", 1.98, -40.0)]
 CONTROL_TOL = 0.01  # relative, on supply current and on frequency
 ROLLUPS = [
@@ -147,6 +151,29 @@ def reduce_block(block: str, report: dict, stages_doc: dict) -> dict:
             except (R.PowerError, KeyError, ValueError) as exc:
                 entry["errors"].append(f"waveform reduction failed: {exc}")
         out[key] = entry
+    return out
+
+
+def carry_block(block: str, reference: dict) -> dict:
+    """`reduce_block`'s result for a block taken from the earlier run's stage
+    measurements. Refused unless the netlist, stage table and request are
+    byte-identical to what that run simulated."""
+    for suffix in ("body.spice", "stages.json", "request.json"):
+        name = f"{block}.{suffix}"
+        if (HERE / "testbench" / name).read_bytes() != (CARRY_SNAPSHOT / name).read_bytes():
+            raise SystemExit(f"--carry {block}: {name} differs from the simulated snapshot")
+    out = {}
+    for e in reference[block].values():
+        stages = {
+            sid: R.StageResult(
+                sid, "idle" if sid == "idle" else "active", sid, v["ok"],
+                reason=v["reason"], i_a=v["i_a"], p_w=v["p_w"], f_hz=v["f_hz"],
+                window=tuple(v["window_s"]) if v["window_s"] else None,
+                cycles=v["cycles"], edges_in_window=v["edges"])
+            for sid, v in e["stages"].items()
+        }
+        out[(e["process"], round(float(e["vdd"]), 3), float(e["temp_c"]))] = {
+            "status": None, "stages": stages, "errors": e["errors"], "xchk": {}}
     return out
 
 
@@ -428,7 +455,7 @@ def stage_class_lines(data: dict, stage_ids: list) -> list:
     return lines
 
 
-def control_check(all_data: dict, reference: dict) -> dict:
+def control_check(all_data: dict, reference: dict, carried: tuple = ()) -> dict:
     """Compare every stage shared with `reference` (a reduced.json document) at
     CONTROL_CORNERS. {"rows": [...], "ok": bool}; a corner with nothing to
     compare fails the control."""
@@ -436,6 +463,8 @@ def control_check(all_data: dict, reference: dict) -> dict:
     for key in CONTROL_CORNERS:
         n, di, df = 0, (0.0, "-"), (0.0, "-")
         for b in BLOCKS:
+            if b in carried:  # identical by construction: not a control
+                continue
             old = reference.get(b, {}).get(key_label(key), {}).get("stages", {})
             new = all_data[b].get(key, {}).get("stages", {})
             for sid, o in old.items():
@@ -520,7 +549,8 @@ def combined_netlist_sha(digests: dict) -> str:
 
 
 def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
-           supersedes: str | None, subset_reason: str | None) -> str:
+           supersedes: str | None, subset_reason: str | None,
+           carried: tuple = ()) -> str:
     keys_by_block = {b: sorted(all_data[b]) for b in BLOCKS}
     grid = sorted(set().union(*[set(v) for v in keys_by_block.values()]))
     procs = sorted({k[0] for k in grid})
@@ -534,7 +564,7 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
     remote = {b: envs[b].get("remote_jobs") or ([envs[b]["remote"]] if envs[b].get("remote") else [])
               for b in BLOCKS}
     prov = {b: (reports[b].get("provenance") or {}) for b in BLOCKS}
-    klt_versions = sorted({str(prov[b].get("klt_version")) for b in BLOCKS})
+    klt_versions = sorted({str(prov[b].get("klt_version")) for b in BLOCKS if b not in carried})
     git = report_mod.git_info(
         REPO_ROOT,
         ignore_prefixes=(
@@ -576,13 +606,21 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
         L.append(f"  - PDK: {json.dumps(pdk, sort_keys=True)}")
     L.append(f"  - Repo commit: `{git['sha']}`" + (" (dirty)" if git["dirty"] else ""))
     for b in BLOCKS:
+        if b in carried:
+            L.append(
+                f"  - `{b}`: NOT re-simulated. Stage measurements carried forward from "
+                f"`{CONTROL_REDUCED.relative_to(REPO_ROOT)}` (record `{CONTROL_RECORD}`), "
+                "whose netlist, stage table and request are byte-identical to this one's; "
+                "its fleet jobs are listed in that record"
+            )
+            continue
         for r in remote[b]:
             L.append(
                 f"  - `{b}` ran on the batch fleet: job `{r.get('job_id')}`, "
                 f"`{r.get('instance_type')}`, lifecycle `{r.get('lifecycle')}`, "
                 f"{r.get('elapsed_seconds')} s elapsed"
             )
-        if not remote[b]:
+        if b not in carried and not remote[b]:
             L.append(f"  - `{b}`: no `environment.remote` in the report (ran locally)")
     L.append("- **Corner matrix run**:")
     L.append(f"  - Process corners: {', '.join(procs)}")
@@ -619,7 +657,7 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
     unrolled = sum(1 for rows in rollups.values() for row in rows.values() if not row["ok"])
     vco_ids = [s["id"] for s in stages_docs["vco"]["stages"]]
     n_dead = len(stage_classes(all_data["vco"], vco_ids)[0])
-    control = control_check(all_data, json.loads(CONTROL_REDUCED.read_text()))
+    control = control_check(all_data, json.loads(CONTROL_REDUCED.read_text()), carried)
     verdict = ("PASS" if n_total and not n_incomplete and not unrolled and control["ok"]
                else "FAIL")
     L.append(
@@ -760,21 +798,29 @@ def main(argv=None) -> int:
     ap.add_argument("--record-id")
     ap.add_argument("--supersedes")
     ap.add_argument("--subset-reason")
+    ap.add_argument("--carry", action="append", default=[], choices=CARRIABLE,
+                    help="take this unchanged block from the earlier run instead of a report")
     ap.add_argument("--dry-run", action="store_true", help="print the record, write nothing")
     args = ap.parse_args(argv)
     supersedes = resolve_supersedes(args.supersedes, HERE / "records")
 
     reports, stages_docs, all_data, report_files = {}, {}, {}, {}
     for b in BLOCKS:
-        reports[b], report_files[b] = load_block_reports(args.reports_dir, b)
         stages_docs[b] = json.loads((HERE / "testbench" / f"{b}.stages.json").read_text())
+        if b in args.carry:
+            reference = json.loads(CONTROL_REDUCED.read_text())
+            reports[b], report_files[b] = {}, []
+            all_data[b] = carry_block(b, reference)
+            continue
+        reports[b], report_files[b] = load_block_reports(args.reports_dir, b)
         all_data[b] = reduce_block(b, reports[b], stages_docs[b])
 
     record_id = args.record_id or report_mod.make_record_id(REPO_ROOT)
     rec_path = HERE / "records" / f"{record_id}.md"
     if rec_path.exists():
         raise SystemExit(f"{rec_path} exists; records are append-only (mint a new id)")
-    text = render(record_id, reports, all_data, stages_docs, supersedes, args.subset_reason)
+    text = render(record_id, reports, all_data, stages_docs, supersedes, args.subset_reason,
+                  tuple(args.carry))
     if args.dry_run:
         print(text)
         return 0
