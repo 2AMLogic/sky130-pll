@@ -62,6 +62,7 @@ class Library:
     dbu_um: float
     cells: dict[str, Cell]
     _cache: dict = field(default_factory=dict)
+    _visiting: set = field(default_factory=set)
 
     def cell(self, name: str) -> Cell:
         if name not in self.cells:
@@ -75,8 +76,10 @@ class Library:
         cell draws nothing that qualifies.
         """
         key = (name, layer)
+        if key in self._visiting:
+            raise GdsError(f"recursive hierarchy through cell {name!r}")
         if key not in self._cache:
-            self._cache[key] = None  # guards against a recursive hierarchy
+            self._visiting.add(key)
             cell = self.cell(name)
             boxes = [b for l, d, b in cell.shapes if layer is None or (l, d) == layer]
             for ref in cell.refs:
@@ -84,6 +87,7 @@ class Library:
                 if child is not None:
                     boxes.extend(ref.place(child, o) for o in ref.origins)
             self._cache[key] = _union(boxes)
+            self._visiting.discard(key)
         return self._cache[key]
 
 

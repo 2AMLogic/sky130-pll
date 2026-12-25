@@ -390,7 +390,7 @@ report as pinned:
   cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
   record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
-- **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
+- **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 19 and 20.
 - Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
   loaded-pin record, a PASS against DRAFT bounds. The 45-corner PEX record adds
   schematic-to-extracted startup comparisons for CLK period (row 2), whole-PLL

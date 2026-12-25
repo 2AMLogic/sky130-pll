@@ -145,6 +145,16 @@ class FixtureAreaTests(unittest.TestCase):
         with self.assertRaises(gds_area.GdsError):
             gds_area.read(data)
 
+    def test_recursive_hierarchy_is_refused(self):
+        data = library(
+            {
+                "a": rect(0, 0, 1, 1) + sref("b", 0, 0),
+                "b": rect(0, 0, 9, 9) + sref("a", 0, 0),
+            }
+        )
+        lib = gds_area.read(data)
+        with self.assertRaisesRegex(gds_area.GdsError, "recursive hierarchy"):
+            lib.bbox("a")
 
 class CommittedRecordTests(unittest.TestCase):
     """The committed record still says what its committed streams measure."""

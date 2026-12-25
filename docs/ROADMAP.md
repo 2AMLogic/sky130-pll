@@ -52,7 +52,8 @@ integrated LOCK detector exists (#260).
 - Row 12: the post-layout startup record passes (`sim/pll-pex`, 45 corners,
   PR #818); the per-block power record of 2026-12-21 is FAIL on coverage (166
   of 180 block-corners fully reduced, PR #827). Row 12 has no numeric budget.
-- Rows 10, 16 and 18 have no evidence. `sim/pfd-cp`, `sim/loop-ripple` and
+- Rows 10 and 16 have no evidence. Row 18 has drawn-area evidence
+  (`layout/area`) and no budget. `sim/pfd-cp`, `sim/loop-ripple` and
   `sim/pll-lock-mc-negative-control` hold zero records.
 
 **T1 checklist** (`klayout-tools==0.10.0`, eleven items, two partitions): 10 of
