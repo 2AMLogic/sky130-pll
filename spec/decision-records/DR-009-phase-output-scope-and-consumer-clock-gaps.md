@@ -1,6 +1,7 @@
 # DR-009: scope disposition of a phase-shifted / multiplied clock output, and two related consumer clock-interface gaps
 
-- **Status**: proposed. This record does **not** ratify or edit any spec row;
+- **Status**: proposed. The gap 1 default below is replaced by `DR-010`'s
+  adoption (#332); the gap 2 and gap 3 dispositions remain in effect. This record does **not** ratify or edit any spec row;
   row 2 stays **DRAFT**. See "Status notes".
 - **Date**: 2026-10-17
 - **Author**: Builder agent (issue #332)
@@ -90,3 +91,10 @@ proposal for an additional phase or multiplied-clock output rather than
 accepting the single-output default above. That proposal is `DR-010`
 (`DR-010-phase-or-multiplied-output-proposal.md`, proposed). The gap 1 default
 in this record is not accepted by that response and is kept here as history.
+
+**Follow-on (2026-12-06, recorded 2026-12-25).** The operator adopted `DR-010`
+(#332). Its adoption replaces the gap 1 default above: the adopted interface is
+`CLK` plus `CLK90`, not a single `CLK` with a consumer-side delay element. The
+original gap 1 reasoning is kept as history. Gaps 2 and 3 are separate
+dispositions that the adoption does not replace; they remain in effect, and row
+2 stays DRAFT.

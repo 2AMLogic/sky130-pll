@@ -1,4 +1,4 @@
-# design/divider-iq — I/Q divide-by-2 (DR-010 topology, Proposed)
+# design/divider-iq — I/Q divide-by-2 (DR-010 topology, adopted)
 
 Issue #422. Two `sky130_fd_sc_hd` flops on the 2x clock `CLK2X`, async
 active-low `RESETB` forcing both outputs to 0:

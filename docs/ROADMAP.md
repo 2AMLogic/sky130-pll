@@ -20,9 +20,10 @@ gap to T1. Where this file and those disagree, they are right.
 [`spec/target-spec.md`](../spec/target-spec.md) are ratified (DR-001, DR-002,
 DR-003, DR-006). Rows 10 and 13 are DRAFT by explicit decision (DR-006). Every
 other numeric row is DRAFT. DR-007 (lock detector), DR-008 (CLK buffer),
-DR-009, DR-010 (phase outputs) and DR-011 (500 MHz plan) are `proposed`; the
-operator ruled `adopt` on DR-010 on 2026-12-06, a ruling that authorizes no
-implementation, campaign or ratification (#332). DR-017 is ratified: the LOCK
+DR-009 (consumer clock gaps) and DR-011 (500 MHz plan) are `proposed`. DR-010
+is ratified: the operator adopted the `CLK` / `CLK90` interface on 2026-12-06
+(#332), which replaces DR-009's gap 1 default; rows 2, 14 and 15 stay DRAFT, and
+adoption starts no implementation or campaign. DR-017 is ratified: the LOCK
 phase windows missed the DR-007 bands, the bands stay, and a PVT-tracking
 window is the selected response (#823).
 
@@ -129,8 +130,9 @@ start is filing what the record already asks for.
   still names `20261020-164647-ba142d6`. This waits on a credential-free
   verification path supported by both the repository's guard and the pinned
   `klt signoff`; #379 waits on the same thing.
-- **DR-010 follow-on (#332).** Adopted in principle; the follow-on proposal,
-  the DR reconciliation and the next disposition are with the operator.
+- **DR-010 follow-ups.** The interface is adopted. The 100 MHz stretch point
+  (#858) and the closed-loop / real-output-load check (#859) are unproven; filing
+  them authorized no simulation spend.
 - **500 MHz Stage A screening (#584, #595, parent #333).** Authorized on
   2026-11-26 up to 300 Spot job-hours. Parked since 2026-11-27 on recovering
   the job ledger, which needs a worker that can read the fleet's job receipts.
@@ -151,7 +153,7 @@ start is filing what the record already asks for.
 2. #584 / #595: is the 300 Spot job-hour authorization still in force while the
    ledger from the 2026-11-27 session is unreconciled, or should Stage A wait
    for a fresh authorization?
-3. #332: is the DR-010 follow-on proposal (CLK / CLK90) wanted now, or only
-   after cold-start lock (#98) is fixed on the single-CLK loop?
+3. DR-010: should CLK / CLK90 implementation start now, or only after
+   cold-start lock (#98) is fixed on the single-CLK loop?
 4. Item 5: which DRAFT rows should be argued for ratification first, given
    rows 2, 4, 5, 6 and 7 have PASS records and no decision record is drafted?

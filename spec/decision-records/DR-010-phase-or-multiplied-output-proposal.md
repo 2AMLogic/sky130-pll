@@ -1,14 +1,17 @@
 # DR-010: proposal for a quarter-cycle phase output (2x VCO + I/Q ÷2) versus a multiplied-clock output
 
-- **Status**: proposed. This record does **not** ratify or edit any spec row;
-  rows 2, 14 and 15 stay **DRAFT**. See "Status notes".
+- **Status**: ratified (interface only). The operator chose `adopt` on
+  2026-12-06 (#332); the approval and merge of the ratification PR that records
+  it here is the ratifying action. This record does **not** ratify or edit any
+  spec row; rows 2, 14 and 15 stay **DRAFT**. See "Status notes".
 - **Date**: 2026-10-19
 - **Author**: Builder agent (issue #339)
-- **Ratifies against / input to**: #339; input to the operator's ruling on
-  #332 and to the eventual ratification of row 2 (output band)
+- **Ratifies against / input to**: #339 and the operator's ruling on #332;
+  input to the eventual ratification of row 2 (output band)
 - **Supersedes**: none (`DR-009` is preserved as history; see "Context")
 - **Amended**: 2026-10-20, issue #344 (corrections marked *[corrected by #344]*;
-  status unchanged, still proposed)
+  status unchanged by that amendment). 2026-12-25, issue #332: the 2026-12-06
+  `adopt` ruling and the later evidence are recorded
 
 One decision per record. The decision here is **which interface, if any, v1
 should add for a clock at a quarter-cycle offset from `CLK`**: a direct
@@ -25,14 +28,15 @@ default. `DR-009` is not edited to say otherwise: its default is the option
 the operator declined to accept, and it remains the record of the original
 reasoning. This record is the follow-on `DR-009` called for.
 
-This record does not select a topology on the operator's behalf, ratify a
+As filed, this record did not select a topology on the operator's behalf; the
+operator has since adopted the one below (see "Decision"). It does not ratify a
 numeric target, approve implementation, authorize simulation spend, or fold in
 #333 (the 500 MHz consumer request, which is a separate decision). The buffered
 output and its validation remain owned by `DR-008`, #232, #303 and #304.
 
 ## Decision
 
-**Recommended (proposed):** add a quarter-cycle phase interface, `CLK` plus
+**Adopted (operator ruling, 2026-12-06, #332):** add a quarter-cycle phase interface, `CLK` plus
 `CLK90`, produced by running the existing 5-stage ring at 2x the output
 frequency and deriving both outputs from a reset-defined I/Q ÷2, with the
 feedback counter taking its input from `CLK`. No multiplied clock is exported
@@ -42,10 +46,13 @@ exact by construction. CLK90 lags CLK by 180·D degrees of the output period
 difference δ: 90° only at 50 % input duty with matched paths. The interface
 therefore depends on a consumer phase window that is not recorded in `DR-009`
 (see the study's budget section). The study does not select this option.]*
+*[2026-12-25: a consumer window has since been recorded on #332. It is a DRAFT,
+unratified requirement; see "Evidence after this record was written".]*
 
-This record is `proposed`; it takes effect only if the operator accepts it,
-and even then it authorizes only the separately scoped issues listed in
-`docs/phase-output-proposal.md` §6.
+Adoption selects the interface. It takes effect through the approval and merge
+of the ratification PR, and by itself starts no implementation or simulation
+spend: each further step needs its own scoped issue
+(`docs/phase-output-proposal.md` §6).
 
 ## Alternatives considered
 
@@ -69,7 +76,7 @@ and even then it authorizes only the separately scoped issues listed in
 
 ## Consequences
 
-- If accepted: the VCO must cover 2x the output band, so the row-2 tuning-range
+- On adoption: the VCO must cover 2x the output band, so the row-2 tuning-range
   campaign scope doubles at the top; a `CLK90` output, a matched buffer and an
   I/Q ÷2 cell are added; every `design/top`-dependent record from before the
   change describes a different circuit and any new record must say so.
@@ -97,9 +104,37 @@ Its recommendation for #332 and the bounded next validation request are in
 `docs/phase-output-proposal.md` §10.3. No result selects a topology or changes
 a spec row.
 
+## Evidence after this record was written
+
+All of it is **simulated**, not measured silicon. The sections above are the
+reasoning as of the proposal and the #344 study.
+
+- #387 (PR #398): 2x-VCO duty at one corner (tt / 27 °C / 1.80 V), 50.3 - 50.6 %,
+  oscillating up to 400 MHz. No ÷2 stage was simulated.
+- #422 (PR #423): transistor-level I/Q ÷2 (`design/divider-iq/`) driven by the
+  2x VCO over the DR-003 PVT set. Records
+  `sim/vco-2x-iq-25mhz/records/20261110-182507-04538e4.md` and
+  `sim/vco-2x-iq-50mhz/records/20261110-183741-04538e4.md`: 45/45 pass each.
+  CLK-to-CLK90 offset 89.1 - 94.4 deg (25 MHz) and 89.5 - 96.0 deg (50 MHz).
+  Limits: open-loop VCO, 10 fF stand-in load on each output, and DRAFT
+  thresholds (consumer window 90 ± 81 deg and ± 72 deg before pad, skew and
+  jitter terms; spec row 14 duty 45 - 55 %).
+
+**Still unproven:**
+
+- The 100 MHz output stretch point (200 MHz VCO) is not graded (#858).
+- Closed-loop behaviour, and behaviour with a real output load, are not shown
+  (#859).
+
 ## Status notes
 
-Stays `proposed` until the operator rules on #332 after reviewing the
-proposal PR for #339. Merging this record is not an approval of the interface
-or of any implementation. No `sim/` record, schematic, netlist or layout is
-added or changed by it.
+History: the record was filed `proposed`. On 2026-11-10 the operator asked for
+PVT-corner and simulated ÷2 evidence before adoption (#422). After that
+evidence passed, the operator chose `adopt` on 2026-12-06 (attended
+`/fleet:decide` round `20261206-r27`, on #332), with rows 2, 14 and 15 staying
+DRAFT and the two unproven items above as follow-ups.
+
+Ratification applies at a PR head carrying a current EE-key approval, and a
+market-key approval where the procedure requires it. The approval and merge of
+that PR is the ratifying action. No `sim/` record, schematic, netlist or layout
+is added or changed by it.
