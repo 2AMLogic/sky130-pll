@@ -196,6 +196,129 @@ class ReduceStageTests(unittest.TestCase):
         self.assertEqual([r.stage_id for r in out], ["idle", "s"])
 
 
+class VariableWindowTests(unittest.TestCase):
+    """A slow VCO stage and the not-oscillating class (issue #855)."""
+
+    PERIOD = 100e-9  # 10 MHz
+
+    def stage(self, length, settle, **kw):
+        return {"id": "v0700", "kind": "active", "label": "slow", "t0": 0.0,
+                "t1": length, "settle": settle, "cycles": 3,
+                "may_not_oscillate": True, **kw}
+
+    def reduce(self, wave, stage):
+        return reduce_mod.reduce_stage(wave, stage, align_node="v(clk)", supply_v=VDD)
+
+    def flat(self, level, t_end=6.5e-6):
+        times = [i * 1e-9 for i in range(int(round(t_end / 1e-9)) + 1)]
+        return {"time": times, "v(clk)": [level] * len(times),
+                "i(v1)": [-7e-6] * len(times)}
+
+    def test_slow_trace_rejected_by_the_old_window_is_measured_in_a_sized_one(self):
+        wave = wave_with_current(self.PERIOD, 1e-6, lambda t: 30e-6)
+        old = self.reduce(wave, self.stage(250e-9, 100e-9))
+        self.assertFalse(old.ok)
+        self.assertFalse(old.not_oscillating)
+        self.assertIn("rising edges", old.reason)
+        length_ns, settle_ns = build_mod.stage_window_ns(1 / self.PERIOD, True)
+        new = self.reduce(wave, self.stage(length_ns * 1e-9, settle_ns * 1e-9))
+        self.assertTrue(new.ok, new.reason)
+        self.assertAlmostEqual(new.f_hz, 10e6, delta=0.05e6)
+        self.assertAlmostEqual(new.i_a, 30e-6)
+
+    def test_fast_stage_keeps_the_original_window(self):
+        self.assertEqual(build_mod.stage_window_ns(100e6, True), (250.0, 100.0))
+
+    def test_flat_node_over_a_long_window_is_not_oscillating(self):
+        res = self.reduce(self.flat(VDD), self.stage(6.5e-6, 1e-6))
+        self.assertTrue(res.ok, res.reason)
+        self.assertTrue(res.not_oscillating)
+        self.assertIsNone(res.f_hz)
+        self.assertEqual(res.edges_in_window, 0)
+        self.assertAlmostEqual(res.swing_v, 0.0)
+        self.assertAlmostEqual(res.i_a, 7e-6)
+        self.assertAlmostEqual(res.window[1] - res.window[0], 5.5e-6)
+
+    def test_short_window_or_swinging_node_stays_unresolved(self):
+        short = self.reduce(self.flat(0.0), self.stage(1e-6, 100e-9))
+        # edgeless, but the node creeps by 0.4 V: not flat
+        wave = self.flat(0.0)
+        wave["v(clk)"] = [0.4 * t / 6.5e-6 for t in wave["time"]]
+        creeping = self.reduce(wave, self.stage(6.5e-6, 0.0))
+        not_vco = self.reduce(self.flat(0.0), self.stage(6.5e-6, 1e-6, may_not_oscillate=False))
+        for res in (short, creeping, not_vco):
+            self.assertFalse(res.ok)
+            self.assertFalse(res.not_oscillating)
+
+    def test_too_few_edges_is_not_classed_as_not_oscillating(self):
+        wave = wave_with_current(2e-6, 7e-6, lambda t: 1e-6)
+        res = self.reduce(wave, self.stage(7e-6, 1e-6))
+        self.assertFalse(res.ok)
+        self.assertFalse(res.not_oscillating)
+
+    def test_group_netlists_differ_only_in_the_stimulus_card(self):
+        tb = POWER_DIR / "testbench"
+        doc = json.loads((tb / "vco.stages.json").read_text())
+        self.assertEqual(len(doc["groups"]), 15)
+
+        def strip(name):
+            lines = (tb / name).read_text().splitlines()
+            start = next(i for i, ln in enumerate(lines) if ln.startswith("V2 "))
+            end = start + 1
+            while lines[end].startswith("+"):
+                end += 1
+            return lines[:start] + lines[end:]
+
+        for group in doc["groups"]:
+            self.assertEqual(strip(f"vco.{group}.body.spice"), strip("vco.body.spice"), group)
+
+
+class GeneratedWindowTests(unittest.TestCase):
+    """The committed tables must be able to satisfy the reducer (issue #855)."""
+
+    TABLE = POWER_DIR / "testbench" / "vco.stages.json"
+
+    def tables(self):
+        doc = json.loads(self.TABLE.read_text())
+        yield "envelope", doc["stages"]
+        for name, group in doc["groups"].items():
+            yield name, group
+
+    def test_every_may_not_oscillate_stage_can_reach_the_floor(self):
+        for name, stages in self.tables():
+            marked = [s for s in stages if s.get("may_not_oscillate")]
+            self.assertTrue(marked, name)
+            for s in marked:
+                window = s["t1"] - (s["t0"] + s["settle"])
+                self.assertGreaterEqual(window, reduce_mod.DEAD_MIN_WINDOW_S,
+                                        f"{name} {s['id']}")
+
+    def test_a_dead_ring_is_classed_in_every_generated_marked_stage(self):
+        for name, stages in self.tables():
+            for s in (s for s in stages if s.get("may_not_oscillate")):
+                mid = (s["t0"] + s["settle"] + s["t1"]) / 2  # a sample in the window
+                wave = {"time": [s["t0"], mid, s["t1"]], "v(clk)": [VDD] * 3,
+                        "i(v1)": [-1e-6] * 3}
+                res = reduce_mod.reduce_stage(wave, s, align_node="v(clk)", supply_v=VDD)
+                self.assertTrue(res.not_oscillating, f"{name} {s['id']}: {res.reason}")
+
+    def test_only_stages_the_sizing_record_never_measured_are_marked(self):
+        points = json.loads(build_mod.SIZING_REDUCED.read_text())["vco"].values()
+        for name, steps in build_mod.vco_windows().items():
+            mine = [p["stages"] for p in points
+                    if build_mod.group_name(p["process"], p["temp_c"]) == name]
+            for v, (_length, _settle, dead) in zip(build_mod.VCO_LADDER, steps):
+                self.assertEqual(
+                    dead,
+                    any(v not in build_mod.measured_frequencies(st) for st in mine),
+                    f"{name} {v}")
+
+    def test_sizing_a_point_with_one_measured_stage_names_the_problem(self):
+        stages = {"v1000": {"ok": True, "f_hz": 1e8, "edges": 4}}
+        with self.assertRaisesRegex(ValueError, "0.650 V: 1 measured"):
+            build_mod.estimate_frequency(stages, 0.65)
+
+
 class InterpolationTests(unittest.TestCase):
     def test_interpolates_between_bracketing_stages(self):
         pts = [(50e6, 10e-6), (150e6, 30e-6), (300e6, 60e-6)]
@@ -301,7 +424,9 @@ class RollupTests(unittest.TestCase):
         }
         div = {"idle": _stage("idle", 1e-6, "idle"), "f100m": _stage("f100m", 10e-6)}
         pfd = {"idle": _stage("idle", 3e-6, "idle"), "25m_lock": _stage("25m_lock", 14e-6)}
+        buf = {"idle": _stage("idle", 4e-6, "idle"), "f100m": _stage("f100m", 200e-6)}
         d = {
+            "clk-buf": {self.KEY: {"stages": buf, "errors": [], "xchk": {}}},
             "vco": {self.KEY: {"stages": vco, "errors": [], "xchk": {}}},
             "divider-n4": {self.KEY: {"stages": div, "errors": [], "xchk": {}}},
             "pfd-cp": {self.KEY: {"stages": pfd, "errors": [], "xchk": {}}},
@@ -313,11 +438,12 @@ class RollupTests(unittest.TestCase):
         rows = mint_mod.rollup(self.data(), [self.KEY], 100e6, mint_mod.ROLLUPS[0])
         r = rows[self.KEY]
         self.assertTrue(r["ok"])
-        # vco interpolated to 100 MHz = 40 uA; + 10 uA divider + 14 uA pfd
-        self.assertAlmostEqual(r["i_total_a"], 64e-6)
-        self.assertAlmostEqual(r["i_static_a"], 6e-6)  # 2 + 1 + 3
-        self.assertAlmostEqual(r["i_dynamic_a"], 58e-6)
-        self.assertAlmostEqual(r["p_total_w"], 64e-6 * 1.8)
+        # vco interpolated to 100 MHz = 40 uA; + 10 divider + 14 pfd + 200 clk_buf
+        self.assertAlmostEqual(r["i_total_a"], 264e-6)
+        self.assertAlmostEqual(r["i_static_a"], 10e-6)  # 2 + 1 + 3 + 4
+        self.assertAlmostEqual(r["i_dynamic_a"], 254e-6)
+        self.assertAlmostEqual(r["p_total_w"], 264e-6 * 1.8)
+        self.assertEqual(r["bracket_hz"], (50e6, 150e6))
         self.assertAlmostEqual(r["p_static_w"] + r["p_dynamic_w"], r["p_total_w"])
 
     def test_unbracketed_target_is_not_rolled_up(self):
@@ -340,13 +466,18 @@ class RollupTests(unittest.TestCase):
         rows = mint_mod.rollup(self.data(), [self.KEY], 100e6, mint_mod.ROLLUPS[0])
         self.assertEqual(mint_mod.negative_dynamic_lines(rows), [])
         d = self.data()
-        d["vco"][self.KEY]["stages"]["idle"] = _stage("idle", 80e-6, "idle")
+        d["vco"][self.KEY]["stages"]["idle"] = _stage("idle", 280e-6, "idle")
         rows = mint_mod.rollup(d, [self.KEY], 100e6, mint_mod.ROLLUPS[0])
         self.assertLess(rows[self.KEY]["i_dynamic_a"], 0)
-        self.assertEqual(rows[self.KEY]["i_total_a"], 64e-6)  # the total is the active sum
+        self.assertAlmostEqual(rows[self.KEY]["i_total_a"], 264e-6)  # the total is the active sum
         text = "\n".join(mint_mod.negative_dynamic_lines(rows))
         self.assertIn("1 corner(s) above show a NEGATIVE derived dynamic power (tt/27C/1.80V)", text)
         self.assertIn("I_total and P_total columns", text)
+
+    def test_bracket_reports_a_missing_side_as_none(self):
+        pts = [(150e6, 1e-6), (None, 2e-6)]
+        self.assertEqual(mint_mod.bracket(pts, 100e6), (None, 150e6))
+        self.assertEqual(mint_mod.bracket(pts, 200e6), (150e6, None))
 
     def test_failed_stage_blocks_rollup(self):
         d = self.data()
@@ -372,7 +503,8 @@ class ShardTests(unittest.TestCase):
             pts = [shard_mod.grid_points(r) for r in shards]
             self.assertEqual(sum(len(p) for p in pts), 45, block)
             self.assertEqual(set().union(*pts), shard_mod.grid_points(full), block)
-            self.assertEqual(len(shards), 15 if block == "divider-n64" else 5, block)
+            expected = {"vco": 45, "divider-n64": 15}.get(block, 5)
+            self.assertEqual(len(shards), expected, block)
             self.assertLessEqual(max(len(p) for p in pts), 9, block)
 
     def test_serial_bound_fits_the_fleet_ceiling(self):
@@ -390,6 +522,32 @@ class ShardTests(unittest.TestCase):
                              {k: v for k, v in full.items() if k not in ("corners", "options")})
             self.assertEqual({k: v for k, v in r["options"].items() if k != "timeout_s"},
                              {k: v for k, v in full["options"].items() if k != "timeout_s"})
+
+
+class WindowGroupTableTests(unittest.TestCase):
+    """A corner is only ever reduced with the windows of the netlist it ran."""
+
+    KEY = ("fs", 1.8, -40.0)
+    DOC = {"stages": ["envelope"], "groups": {"fs_m40": ["fs_m40"]}}
+
+    def stages(self, netlist, key=KEY, doc=DOC):
+        return mint_mod.corner_stages_doc("vco", netlist, key, doc)["stages"]
+
+    def test_group_and_envelope_netlists_pick_their_own_table(self):
+        self.assertEqual(self.stages("vco.fs_m40.body.spice"), ["fs_m40"])
+        self.assertEqual(self.stages("vco.body.spice"), ["envelope"])
+
+    def test_a_netlist_without_a_matching_table_stops_the_mint(self):
+        cases = {
+            "unknown group": ("vco.fs_27.body.spice", (self.KEY[0], 1.8, 27.0)),
+            "another corner's group": ("vco.fs_m40.body.spice", ("tt", 1.8, 27.0)),
+            "no netlist recorded": ("", self.KEY),
+            "foreign netlist": ("other.body.spice", self.KEY),
+        }
+        for label, (netlist, key) in cases.items():
+            with self.subTest(label), self.assertRaises(SystemExit) as caught:
+                self.stages(netlist, key)
+            self.assertIn("vco", str(caught.exception))
 
 
 class MergeShardReportsTests(unittest.TestCase):
@@ -457,6 +615,8 @@ class MintProvenanceTests(unittest.TestCase):
                        ("1m_lock", 13e-6, "active", None)],
         }
         specs_by_block["divider-n64"] = specs_by_block["divider-n4"]
+        specs_by_block["clk-buf"] = [("idle", 4e-6, "idle", None),
+                                     ("f100m", 200e-6, "active", None)]
 
         def stages(specs):
             return {sid: _stage(sid, i_a, kind, f_hz=f_hz)
@@ -511,7 +671,7 @@ class MintProvenanceTests(unittest.TestCase):
                     data["vco"][self.KEY]["stages"]["slow"] = _stage("slow", None, ok=False)
                 text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
                 self.assertIn("| vco | 1 | 1 | 1 |", text)
-                self.assertIn("**Overall: FAIL** (4 block-corners executed, 3 fully reduced", text)
+                self.assertIn("**Overall: FAIL** (5 block-corners executed, 4 fully reduced", text)
                 self.assertIn("0 of 2 roll-up corners unavailable", text)
 
     def test_total_points_counts_union_of_unequal_grids(self):
@@ -521,19 +681,19 @@ class MintProvenanceTests(unittest.TestCase):
         text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
         self.assertIn("Total points: 2\n", text)
         self.assertIn("union of the block grids", text)
-        self.assertIn("vco: 1, divider-n4: 1, divider-n64: 1, pfd-cp: 1", text)
+        self.assertIn("vco: 1, divider-n4: 1, divider-n64: 1, pfd-cp: 1, clk-buf: 1", text)
         self.assertNotIn("same grid for each block", text)
 
-    def test_rollup_exclusion_names_the_top_level_blocks_not_simulated(self):
-        """The block sum must say it excludes `clk_buf` (in the design) and the
-        lock detector, never that no output buffer exists."""
+    def test_rollup_includes_clk_buf_and_names_what_is_excluded(self):
+        """`clk_buf` is in the sum (issue #855); the lock detector is named as
+        excluded and the sum is called open-loop and schematic-level."""
         text, _gi = self._render({"sha": "a" * 40, "dirty": False})
-        self.assertIn("Excluded: the top-level output buffer `clk_buf`", text)
-        self.assertIn("the lock detector (outside these power testbenches)", text)
-        self.assertNotIn("behavioral reference only", text)
+        self.assertIn("output buffer `clk_buf`", text)
+        self.assertIn("Excluded: the lock detector", text)
+        self.assertNotIn("Excluded: the top-level output buffer", text)
+        self.assertIn("SUM OF OPEN-LOOP BLOCKS", text)
+        self.assertIn("at schematic level", text)
         self.assertNotIn("none exist in the design", text)
-        self.assertNotIn("is not in the design and is not counted", text)
-        self.assertIn("`clk_buf` (`design/clk-buf`, `XBUF` in `design/top`)", text)
 
     def test_rendered_record_parses_with_the_shared_records_guard(self):
         """test_records_guard replays every committed sim/*/records/*.md through
@@ -541,7 +701,9 @@ class MintProvenanceTests(unittest.TestCase):
         `Total points` and a SHA-256 on its **Netlist provenance** line."""
         text, _gi = self._render({"sha": "a" * 40, "dirty": False})
         self.assertIn("\n  - Total points: 1\n", text)
-        self.assertIn("**Overall: PASS** (4 block-corners executed, 4 fully reduced", text)
+        # the synthetic campaign shares no plausible values with the control
+        self.assertIn("(5 block-corners executed, 5 fully reduced", text)
+        self.assertIn("control FAILED", text)
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / f"{self.RECORD_ID}.md"
             path.write_text(text)
@@ -580,6 +742,25 @@ class MintProvenanceTests(unittest.TestCase):
             rc = self._run_main(["--dry-run", "--record-id", "unittest-record"])
         self.assertEqual(rc, 0)
         mri.assert_not_called()
+
+
+class CarryForwardTests(unittest.TestCase):
+    """`--carry` takes an unchanged block from the earlier run (issue #855)."""
+
+    def test_carried_block_reproduces_the_earlier_stage_values(self):
+        reference = json.loads(mint_mod.CONTROL_REDUCED.read_text())
+        data = mint_mod.carry_block("pfd-cp", reference)
+        self.assertEqual(len(data), 45)
+        old = reference["pfd-cp"]["tt/27C/1.80V"]["stages"]["1m_lock"]["i_a"]
+        self.assertEqual(mint_mod.stage_i(data, mint_mod.TYPICAL, "1m_lock"), old)
+
+    def test_a_changed_netlist_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(POWER_DIR / "testbench", Path(td) / "testbench")
+            (Path(td) / "testbench" / "pfd-cp.body.spice").write_text("changed\n")
+            with mock.patch.object(mint_mod, "HERE", Path(td)):
+                with self.assertRaises(SystemExit):
+                    mint_mod.carry_block("pfd-cp", {})
 
 
 class MintSupersedesTests(unittest.TestCase):

@@ -318,14 +318,14 @@
         "role": "testbench",
         "path": "sim/power/testbench/tb_power_vco.sch",
         "passed": true,
-        "content_hash": "sha256:4f1800cb5801cb78a3b4e7ab81e26c73874ca3da2a60f7bbc4f36cdfda0b6b7b"
+        "content_hash": "sha256:96052fad03ef01458de5b283bf4c7c745a76917697190ee491e5ab0917151b9c"
       },
       {
         "check": "present",
         "role": "testbench",
         "path": "sim/power/testbench/vco.request.json",
         "passed": true,
-        "content_hash": "sha256:05d195b2a7fd7f83d81a05df98880258a86170166b4b84654cd9497fae677382"
+        "content_hash": "sha256:0fa0179950ec507a0e8afd75d33bba74138440789336a299eff00f0f03660a20"
       },
       {
         "check": "present",

@@ -1,4 +1,4 @@
-# sim/power/ -- supply-current / power campaign (issue #233)
+# sim/power/ -- supply-current / power campaign (issues #233, #855)
 
 Measures the sky130 supply current and power of the open-loop blocks over the
 ratified PVT grid, so `spec/target-spec.md` row 12 (Power, DRAFT) has measured
@@ -6,7 +6,8 @@ data a future decision record can argue a budget from. It ratifies nothing and
 proposes no number.
 
 Blocks: `vco_ring5`, `divider_intN` (N = 4 and N = 64), `pfd_cp` (1 MHz and
-25 MHz reference, the row 3 range extremes). The loop filter is passive and
+25 MHz reference, the row 3 range extremes), `clk_buf` (100 MHz into the 1 pF
+`CLK` load of DR-008). The lock detector is not measured. The loop filter is passive and
 draws no supply current. The totals are **sums of separately simulated
 open-loop blocks, not a loop measurement** (the closed loop still does not
 lock, #98).
@@ -36,6 +37,8 @@ sim/power/
     <block>.body.spice       klt circuit body (generated)
     <block>.stages.json      stage table the reducer reads (generated)
     <block>.request.json     the klt sim request: 45-point grid (generated)
+    vco.<group>.body.spice   per process x temperature window group (generated)
+    vco.<group>.request.json   its 3-supply request
   records/<id>.md            evidence records (append-only)
   reports/<id>/              klt reports (verbatim) + reduced.json
   netlist-snapshots/<id>/    the inputs that were simulated
@@ -54,17 +57,41 @@ off, PFD inputs low) followed by **active** stages at stated operating points.
 alignment node. **Static** power is the idle stage; **dynamic** is derived as
 active minus idle (a difference, not a separate simulation).
 
+**VCO windows.** A slow ring needs a longer stage, and a request has one
+netlist and one `tran` length, so `build.py` writes one `vco.<group>` netlist
+and request per process x temperature group. Stage lengths come from the
+frequencies measured or bounded by the record named in `build.py`
+(`SIZING_REDUCED`): at least 250 ns with 100 ns settling. `vco.request.json`
+takes each stage at its longest over all groups. A stage may be classed not
+oscillating only if that record measured no frequency for it at some supply of
+the group; `build.py` then lengthens it until the settled window meets
+`reduce.py`'s `DEAD_MIN_WINDOW_S`. Such a VCO stage with no `v(clk)`
+edge and a flat node over a window of at least 5 us is classed **not
+oscillating** and reported with its static current; too few edges is
+**unresolved**, never that class.
+
+`mint.py` also compares three named corners with an earlier record
+(`CONTROL_RECORD`) and fails the verdict if a shared stage moved by more than
+1 %.
+
 ## Running (do not hand-launch ngspice grids on the shared host)
 
 The batch fleet kills a whole job at 3600 s and its capacity is shared with
 other sweeps (instances and vCPUs are budgeted fleet-wide), and `klt sim
 --hosts` only shards the local backends, so each 45-point request
 is split client-side into shards that partition the grid (`shard.py`; measured
-serial cost per point on a shared worker: vco 64 s, divider-n4 95 s, pfd-cp
-86 s, divider-n64 300 s -> 5 shards per block by process corner, 15 for
-divider-n64 by process x supply). The grid, stimulus and averaging windows are
-unchanged; only `options.timeout_s` is lowered per shard so klt's serial bound
-fits the ceiling.
+serial cost per point on a shared worker: divider-n4 95 s, pfd-cp 86 s,
+divider-n64 300 s -> 5 shards per block by process corner, 15 for divider-n64
+by process x supply, and 45 for vco, one per window group x supply). The
+grid, stimulus and averaging windows are unchanged by the split; only
+`options.timeout_s` is lowered per shard so klt's serial bound fits the
+ceiling.
+
+The vco per-point cost has not been measured at the new transient lengths.
+Scaling the earlier 64 s at 3.35 us linearly gives 260 to 930 s, the top being
+`fs_m40` (48.65 us). Verify an `fs_m40` shard first. At the 50 ps step its
+trace is about 1 M points per saved vector, roughly 15x the earlier one, and
+`reduce.py` loads it whole.
 
 ```sh
 S=/path/to/scratch
