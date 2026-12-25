@@ -406,7 +406,8 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
          store=None) -> int:
     ap = argparse.ArgumentParser(prog="run_locktiming.py", description=__doc__.split("\n")[0])
     ap.add_argument("--candidate", action="append", required=True, metavar="MANIFEST=NETLIST")
-    ap.add_argument("--points", default="nominal", choices=("nominal", "all"))
+    ap.add_argument("--points", default="nominal", choices=("nominal", "cal-probe", "all"),
+                    help="cal-probe selects ff/-40/1.98, tt/27/1.8 and ss/-40/1.62")
     ap.add_argument("--required-products", help="exactly three comma-separated product ids")
     ap.add_argument("--dry-run", action="store_true", help="print the plan; no PDK, no job")
     ap.add_argument("--fixture", action="store_true",
@@ -438,7 +439,9 @@ def main(argv=None, *, runner=subprocess.run, sleep=time.sleep, now=None,
                                      or len(set(required)) != len(required)):
             raise RunnerError(f"--required-products must name "
                               f"{L.REQUIRED_PRODUCT_COUNT} distinct ids")
-        points = [("tt", 27.0, 1.8)] if args.points == "nominal" else list(L.GRID)
+        points = {"nominal": [("tt", 27.0, 1.8)],
+                  "cal-probe": [("ff", -40.0, 1.98), ("tt", 27.0, 1.8), ("ss", -40.0, 1.62)],
+                  "all": list(L.GRID)}[args.points]
         groups = plan(cands, points, args.split_temps)
         if args.dry_run:
             print(json.dumps({"points_label": scope(points, args.points),

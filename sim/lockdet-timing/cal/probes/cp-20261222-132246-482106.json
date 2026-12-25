@@ -1,0 +1,274 @@
+{
+ "record_id": "cp-20261222-132246-482106",
+ "supersedes": null,
+ "evidence_class": "local-engineering-probe",
+ "pdk_pin": "f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7",
+ "model_library": "libs.tech/combined/sky130.lib.spice",
+ "simulator": "ngspice-47",
+ "step_s": 2e-11,
+ "stop_s": 1.05e-07,
+ "threshold_v": 0.9,
+ "initialization": "sim/spiceinit; set num_threads=1",
+ "rows": [
+  {
+   "duty_percent": 30,
+   "netlist_sha256": "a36c0060b0cc6b17eb160b215864a62b57253e9f47b9eae9e86be7879d018a90",
+   "manifest_sha256": "4fd14a0dd933d876d924acc0efb646d969b04ac984dfa81d06980959c2f92a73",
+   "row": {
+    "coord": {
+     "process": "ff",
+     "temp_c": -40,
+     "vdd_v": 1.98
+    },
+    "status": "OK",
+    "error": null,
+    "w_acq_s": 1.5396189366587705e-09,
+    "w_rel_s": 3.913436822294632e-09,
+    "tick_s": 4e-08,
+    "raw_period_s": 4e-08,
+    "startup_latency_s": 4.545454545454522e-11,
+    "calibration": {
+     "intervals_s": {
+      "acq": 1.343010722352757e-09,
+      "rel": 3.86489632431063e-09
+     },
+     "mode_exit_s": 2.2241260617645742e-08,
+     "outputs": {
+      "fb_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        1.5396332718393406e-09,
+        1.5396338131806846e-09
+       ]
+      },
+      "fb_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        3.9165787828814635e-09,
+        3.9165795243237335e-09
+       ]
+      },
+      "ref_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        1.5396189366587705e-09,
+        1.5396154850062007e-09
+       ]
+      },
+      "ref_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        3.913436822294632e-09,
+        3.913436421589272e-09
+       ]
+      }
+     }
+    },
+    "reason": null
+   }
+  },
+  {
+   "duty_percent": 30,
+   "netlist_sha256": "a36c0060b0cc6b17eb160b215864a62b57253e9f47b9eae9e86be7879d018a90",
+   "manifest_sha256": "4fd14a0dd933d876d924acc0efb646d969b04ac984dfa81d06980959c2f92a73",
+   "row": {
+    "coord": {
+     "process": "tt",
+     "temp_c": 27,
+     "vdd_v": 1.8
+    },
+    "status": "OK",
+    "error": null,
+    "w_acq_s": 2.110786593572555e-09,
+    "w_rel_s": 5.358811662554311e-09,
+    "tick_s": 4.000000000000001e-08,
+    "raw_period_s": 4.000000000000001e-08,
+    "startup_latency_s": 5.0000000000000034e-11,
+    "calibration": {
+     "intervals_s": {
+      "acq": 1.8603969282943222e-09,
+      "rel": 5.395961900345098e-09
+     },
+     "mode_exit_s": 2.231191210386212e-08,
+     "outputs": {
+      "fb_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        2.1115825961500717e-09,
+        2.1115828943343293e-09
+       ]
+      },
+      "fb_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        5.3610673679106556e-09,
+        5.361067804293341e-09
+       ]
+      },
+      "ref_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        2.110786593572555e-09,
+        2.110787572379847e-09
+       ]
+      },
+      "ref_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        5.358811662554311e-09,
+        5.3588127256288745e-09
+       ]
+      }
+     }
+    },
+    "reason": null
+   }
+  },
+  {
+   "duty_percent": 70,
+   "netlist_sha256": "64440013252200f4dea7cc9129a2460fec4ba3b8dd6001a3ac3e7e6a968a3e1c",
+   "manifest_sha256": "3e0354799cc2bbec2cb3c577e98b7ddc9f6a2df46e2a0365830b39fb3fefb513",
+   "row": {
+    "coord": {
+     "process": "tt",
+     "temp_c": 27,
+     "vdd_v": 1.8
+    },
+    "status": "OK",
+    "error": null,
+    "w_acq_s": 2.110733958118945e-09,
+    "w_rel_s": 5.358749143644034e-09,
+    "tick_s": 4.000000000000001e-08,
+    "raw_period_s": 4.000000000000001e-08,
+    "startup_latency_s": 5.0000000000000034e-11,
+    "calibration": {
+     "intervals_s": {
+      "acq": 1.8603969282943222e-09,
+      "rel": 5.395961900345098e-09
+     },
+     "mode_exit_s": 3.831191594849482e-08,
+     "outputs": {
+      "fb_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        2.1115321331510935e-09,
+        2.1115326301487142e-09
+       ]
+      },
+      "fb_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        5.360965347741637e-09,
+        5.3609661238102235e-09
+       ]
+      },
+      "ref_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        2.110733958118945e-09,
+        2.110735477941295e-09
+       ]
+      },
+      "ref_rel": {
+       "code": "111111111000000",
+       "tap": 9,
+       "saturated": false,
+       "rising_widths_s": [
+        5.358749143644034e-09,
+        5.358750935601923e-09
+       ]
+      }
+     }
+    },
+    "reason": null
+   }
+  },
+  {
+   "duty_percent": 30,
+   "netlist_sha256": "a36c0060b0cc6b17eb160b215864a62b57253e9f47b9eae9e86be7879d018a90",
+   "manifest_sha256": "4fd14a0dd933d876d924acc0efb646d969b04ac984dfa81d06980959c2f92a73",
+   "row": {
+    "coord": {
+     "process": "ss",
+     "temp_c": -40,
+     "vdd_v": 1.62
+    },
+    "status": "OK",
+    "error": null,
+    "w_acq_s": 3.124759987756052e-09,
+    "w_rel_s": 9.359507328453255e-09,
+    "tick_s": 4e-08,
+    "raw_period_s": 4e-08,
+    "startup_latency_s": 5.55555555555555e-11,
+    "calibration": {
+     "intervals_s": {
+      "acq": 3.0879193199465605e-09,
+      "rel": 8.973195714487593e-09
+     },
+     "mode_exit_s": 2.246015700940063e-08,
+     "outputs": {
+      "fb_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        3.1247980509602467e-09,
+        3.1247982676850744e-09
+       ]
+      },
+      "fb_rel": {
+       "code": "111111111110000",
+       "tap": 11,
+       "saturated": false,
+       "rising_widths_s": [
+        9.359554958611065e-09,
+        9.35953352104075e-09
+       ]
+      },
+      "ref_acq": {
+       "code": "111000000000000",
+       "tap": 3,
+       "saturated": false,
+       "rising_widths_s": [
+        3.124759987756052e-09,
+        3.124784997874342e-09
+       ]
+      },
+      "ref_rel": {
+       "code": "111111111110000",
+       "tap": 11,
+       "saturated": false,
+       "rising_widths_s": [
+        9.359507328453255e-09,
+        9.359529167741268e-09
+       ]
+      }
+     }
+    },
+    "reason": null
+   }
+  }
+ ]
+}
