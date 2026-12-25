@@ -62,7 +62,10 @@ netlist and one `tran` length, so `build.py` writes one `vco.<group>` netlist
 and request per process x temperature group. Stage lengths come from the
 frequencies measured or bounded by the record named in `build.py`
 (`SIZING_REDUCED`): at least 250 ns with 100 ns settling. `vco.request.json`
-takes each stage at its longest over all groups. A VCO stage with no `v(clk)`
+takes each stage at its longest over all groups. A stage may be classed not
+oscillating only if that record measured no frequency for it at some supply of
+the group; `build.py` then lengthens it until the settled window meets
+`reduce.py`'s `DEAD_MIN_WINDOW_S`. Such a VCO stage with no `v(clk)`
 edge and a flat node over a window of at least 5 us is classed **not
 oscillating** and reported with its static current; too few edges is
 **unresolved**, never that class.

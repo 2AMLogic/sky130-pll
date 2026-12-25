@@ -54,6 +54,7 @@ if str(REPO_ROOT / "sim") not in sys.path:  # `harness` is a sibling package, no
     sys.path.insert(0, str(REPO_ROOT / "sim"))
 
 from harness import pdk as pdk_mod, runner as runner_mod  # noqa: E402
+from power.reduce import DEAD_MIN_WINDOW_S  # noqa: E402  (the reducer owns the floor)
 
 PROCESS_CORNERS = ["tt", "ff", "ss", "sf", "fs"]
 TEMPS_C = [-40, 27, 125]
@@ -93,6 +94,12 @@ def group_name(process: str, temp_c: float) -> str:
     return f"{process}_{'m' if temp_c < 0 else ''}{abs(int(temp_c))}"
 
 
+def measured_frequencies(stages: dict) -> dict:
+    """{vctrl: f_hz} of the ladder stages the sizing record reduced."""
+    return {int(sid[1:]) / 1000: s["f_hz"] for sid, s in stages.items()
+            if sid.startswith("v") and s["ok"] and s["f_hz"]}
+
+
 def estimate_frequency(stages: dict, vctrl: float) -> tuple:
     """(f_est_hz, measured) of one PVT point at `vctrl`, from the sizing record.
 
@@ -102,10 +109,13 @@ def estimate_frequency(stages: dict, vctrl: float) -> tuple:
     the edge-count bound where the record saw the stage but could not reduce it.
     This sizes a WINDOW only; no reported figure comes from it.
     """
-    known = {int(sid[1:]) / 1000: s["f_hz"] for sid, s in stages.items()
-             if sid.startswith("v") and s["ok"] and s["f_hz"]}
+    known = measured_frequencies(stages)
     if vctrl in known:
         return known[vctrl], True
+    if len(known) < 2:
+        raise ValueError(
+            f"cannot size VCTRL={vctrl:.3f} V: {len(known)} measured stage(s) in "
+            "the sizing record, two are needed to extrapolate")
     lo1, lo2 = sorted(known)[:2]
     ratio = (known[lo2] / known[lo1]) ** (0.025 / (lo2 - lo1))
     f = known[lo1]
@@ -128,9 +138,20 @@ def stage_window_ns(f_est_hz: float, measured: bool) -> tuple:
     return 50.0 * math.ceil(length / 50.0), round(settle, 1)
 
 
+def with_dead_floor(length: float, settle: float) -> tuple:
+    """Lengthen a stage that may be classed not oscillating until its settled
+    window meets the reducer's floor (1 ns spare against float rounding)."""
+    floor_ns = DEAD_MIN_WINDOW_S * 1e9 + 1.0
+    return max(length, 50.0 * math.ceil((settle + floor_ns) / 50.0)), settle
+
+
 def vco_windows() -> dict:
-    """{group: [(length_ns, settle_ns) per ladder step]}, sized at the slowest
-    supply of each process x temperature group."""
+    """{group: [(length_ns, settle_ns, may_not_oscillate) per ladder step]},
+    sized at the slowest supply of each process x temperature group.
+
+    A step may be classed not oscillating only if the sizing record measured no
+    frequency for it at some supply of the group; its window then meets the
+    reducer's floor for that class."""
     points = json.loads(SIZING_REDUCED.read_text())["vco"].values()
     out = {}
     for proc in PROCESS_CORNERS:
@@ -138,10 +159,15 @@ def vco_windows() -> dict:
             mine = [p["stages"] for p in points
                     if p["process"] == proc and p["temp_c"] == temp]
             assert len(mine) == len(SUPPLIES_V), (proc, temp)
-            out[group_name(proc, temp)] = [
-                max(stage_window_ns(*estimate_frequency(st, v)) for st in mine)
-                for v in VCO_LADDER
-            ]
+            steps = []
+            for v in VCO_LADDER:
+                length, settle = max(
+                    stage_window_ns(*estimate_frequency(st, v)) for st in mine)
+                dead = any(v not in measured_frequencies(st) for st in mine)
+                if dead:
+                    length, settle = with_dead_floor(length, settle)
+                steps.append((length, settle, dead))
+            out[group_name(proc, temp)] = steps
     return out
 
 
@@ -155,14 +181,14 @@ def vco_stimulus(windows: list) -> tuple:
     t = idle_len
     pwl = [(0.0, 0.0)]
     prev = 0.0
-    for v, (length, settle) in zip(VCO_LADDER, windows):
+    for v, (length, settle, dead) in zip(VCO_LADDER, windows):
         pwl.append((t, prev))
         pwl.append((t + 2.0, v))
         stages.append({
             "id": f"v{int(round(v * 1000)):04d}", "kind": "active",
             "label": f"VCTRL={v:.3f}V", "vctrl": v,
             "t0": ns(t), "t1": ns(t + length), "settle": ns(settle),
-            "cycles": VCO_CYCLES, "may_not_oscillate": True,
+            "cycles": VCO_CYCLES, "may_not_oscillate": dead,
         })
         prev = v
         t += length
@@ -180,7 +206,13 @@ def vco_block() -> dict:
     carries the envelope (each stage at its longest), so `vco.request.json`
     remains a runnable 45-point request."""
     windows = vco_windows()
-    envelope = [max(w[i] for w in windows.values()) for i in range(len(VCO_LADDER))]
+    envelope = []
+    for steps in zip(*windows.values()):
+        length, settle, _ = max(steps)
+        dead = any(d for _l, _s, d in steps)
+        if dead:
+            length, settle = with_dead_floor(length, settle)
+        envelope.append((length, settle, dead))
     stages, pwl_text, tran_stop = vco_stimulus(envelope)
     code = ".ic v(xxxvco.ring0)=0\n"
     block = {
@@ -377,7 +409,7 @@ def clk_buf_block() -> dict:
     ]
     sources = [
         ("v", "VCK100", "CK100", "pulse(0 1 0 100p 100p 4.9n 10n)"),
-        ("v", "VEN", "EN", f"pwl(0 0 107n 0 107.1n 1)"),
+        ("v", "VEN", "EN", "pwl(0 0 107n 0 107.1n 1)"),
         ("b", "BCLKIN", "CLKIN", "v(VDD)*v(CK100)*v(EN)"),
     ]
     return {

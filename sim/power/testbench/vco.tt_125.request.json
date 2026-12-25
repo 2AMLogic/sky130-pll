@@ -22,7 +22,7 @@
   },
   "analysis": {
     "kind": "tran",
-    "args": "50p 4750n uic"
+    "args": "50p 13650n uic"
   },
   "measurements": [
     {
@@ -32,77 +32,77 @@
     },
     {
       "name": "i_xchk_v0650",
-      "spice": ".meas tran i_xchk_v0650 AVG i(v1) FROM=525n TO=950n",
+      "spice": ".meas tran i_xchk_v0650 AVG i(v1) FROM=2675n TO=5250n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0675",
-      "spice": ".meas tran i_xchk_v0675 AVG i(v1) FROM=1225n TO=1500n",
+      "spice": ".meas tran i_xchk_v0675 AVG i(v1) FROM=7825n TO=10400n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0700",
-      "spice": ".meas tran i_xchk_v0700 AVG i(v1) FROM=1625n TO=1750n",
+      "spice": ".meas tran i_xchk_v0700 AVG i(v1) FROM=10525n TO=10650n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0725",
-      "spice": ".meas tran i_xchk_v0725 AVG i(v1) FROM=1875n TO=2000n",
+      "spice": ".meas tran i_xchk_v0725 AVG i(v1) FROM=10775n TO=10900n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0750",
-      "spice": ".meas tran i_xchk_v0750 AVG i(v1) FROM=2125n TO=2250n",
+      "spice": ".meas tran i_xchk_v0750 AVG i(v1) FROM=11025n TO=11150n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0775",
-      "spice": ".meas tran i_xchk_v0775 AVG i(v1) FROM=2375n TO=2500n",
+      "spice": ".meas tran i_xchk_v0775 AVG i(v1) FROM=11275n TO=11400n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0800",
-      "spice": ".meas tran i_xchk_v0800 AVG i(v1) FROM=2625n TO=2750n",
+      "spice": ".meas tran i_xchk_v0800 AVG i(v1) FROM=11525n TO=11650n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0825",
-      "spice": ".meas tran i_xchk_v0825 AVG i(v1) FROM=2875n TO=3000n",
+      "spice": ".meas tran i_xchk_v0825 AVG i(v1) FROM=11775n TO=11900n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0850",
-      "spice": ".meas tran i_xchk_v0850 AVG i(v1) FROM=3125n TO=3250n",
+      "spice": ".meas tran i_xchk_v0850 AVG i(v1) FROM=12025n TO=12150n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0875",
-      "spice": ".meas tran i_xchk_v0875 AVG i(v1) FROM=3375n TO=3500n",
+      "spice": ".meas tran i_xchk_v0875 AVG i(v1) FROM=12275n TO=12400n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0900",
-      "spice": ".meas tran i_xchk_v0900 AVG i(v1) FROM=3625n TO=3750n",
+      "spice": ".meas tran i_xchk_v0900 AVG i(v1) FROM=12525n TO=12650n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v0950",
-      "spice": ".meas tran i_xchk_v0950 AVG i(v1) FROM=3875n TO=4000n",
+      "spice": ".meas tran i_xchk_v0950 AVG i(v1) FROM=12775n TO=12900n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v1000",
-      "spice": ".meas tran i_xchk_v1000 AVG i(v1) FROM=4125n TO=4250n",
+      "spice": ".meas tran i_xchk_v1000 AVG i(v1) FROM=13025n TO=13150n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v1200",
-      "spice": ".meas tran i_xchk_v1200 AVG i(v1) FROM=4375n TO=4500n",
+      "spice": ".meas tran i_xchk_v1200 AVG i(v1) FROM=13275n TO=13400n",
       "unit": "A"
     },
     {
       "name": "i_xchk_v1600",
-      "spice": ".meas tran i_xchk_v1600 AVG i(v1) FROM=4625n TO=4750n",
+      "spice": ".meas tran i_xchk_v1600 AVG i(v1) FROM=13525n TO=13650n",
       "unit": "A"
     }
   ],

@@ -273,6 +273,52 @@ class VariableWindowTests(unittest.TestCase):
             self.assertEqual(strip(f"vco.{group}.body.spice"), strip("vco.body.spice"), group)
 
 
+class GeneratedWindowTests(unittest.TestCase):
+    """The committed tables must be able to satisfy the reducer (issue #855)."""
+
+    TABLE = POWER_DIR / "testbench" / "vco.stages.json"
+
+    def tables(self):
+        doc = json.loads(self.TABLE.read_text())
+        yield "envelope", doc["stages"]
+        for name, group in doc["groups"].items():
+            yield name, group
+
+    def test_every_may_not_oscillate_stage_can_reach_the_floor(self):
+        for name, stages in self.tables():
+            marked = [s for s in stages if s.get("may_not_oscillate")]
+            self.assertTrue(marked, name)
+            for s in marked:
+                window = s["t1"] - (s["t0"] + s["settle"])
+                self.assertGreaterEqual(window, reduce_mod.DEAD_MIN_WINDOW_S,
+                                        f"{name} {s['id']}")
+
+    def test_a_dead_ring_is_classed_in_every_generated_marked_stage(self):
+        for name, stages in self.tables():
+            for s in (s for s in stages if s.get("may_not_oscillate")):
+                mid = (s["t0"] + s["settle"] + s["t1"]) / 2  # a sample in the window
+                wave = {"time": [s["t0"], mid, s["t1"]], "v(clk)": [VDD] * 3,
+                        "i(v1)": [-1e-6] * 3}
+                res = reduce_mod.reduce_stage(wave, s, align_node="v(clk)", supply_v=VDD)
+                self.assertTrue(res.not_oscillating, f"{name} {s['id']}: {res.reason}")
+
+    def test_only_stages_the_sizing_record_never_measured_are_marked(self):
+        points = json.loads(build_mod.SIZING_REDUCED.read_text())["vco"].values()
+        for name, steps in build_mod.vco_windows().items():
+            mine = [p["stages"] for p in points
+                    if build_mod.group_name(p["process"], p["temp_c"]) == name]
+            for v, (_length, _settle, dead) in zip(build_mod.VCO_LADDER, steps):
+                self.assertEqual(
+                    dead,
+                    any(v not in build_mod.measured_frequencies(st) for st in mine),
+                    f"{name} {v}")
+
+    def test_sizing_a_point_with_one_measured_stage_names_the_problem(self):
+        stages = {"v1000": {"ok": True, "f_hz": 1e8, "edges": 4}}
+        with self.assertRaisesRegex(ValueError, "0.650 V: 1 measured"):
+            build_mod.estimate_frequency(stages, 0.65)
+
+
 class InterpolationTests(unittest.TestCase):
     def test_interpolates_between_bracketing_stages(self):
         pts = [(50e6, 10e-6), (150e6, 30e-6), (300e6, 60e-6)]
@@ -427,6 +473,11 @@ class RollupTests(unittest.TestCase):
         text = "\n".join(mint_mod.negative_dynamic_lines(rows))
         self.assertIn("1 corner(s) above show a NEGATIVE derived dynamic power (tt/27C/1.80V)", text)
         self.assertIn("I_total and P_total columns", text)
+
+    def test_bracket_reports_a_missing_side_as_none(self):
+        pts = [(150e6, 1e-6), (None, 2e-6)]
+        self.assertEqual(mint_mod.bracket(pts, 100e6), (None, 150e6))
+        self.assertEqual(mint_mod.bracket(pts, 200e6), (150e6, None))
 
     def test_failed_stage_blocks_rollup(self):
         d = self.data()

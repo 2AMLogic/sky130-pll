@@ -2,7 +2,7 @@
   "schema": "sky130-pll.power.stages/1",
   "block": "vco",
   "align_node": "v(clk)",
-  "tran_stop_s": 3.93e-05,
+  "tran_stop_s": 4.8650000000000003e-05,
   "stages": [
     {
       "id": "idle",
@@ -41,7 +41,7 @@
       "label": "VCTRL=0.700V",
       "vctrl": 0.7,
       "t0": 3.0350000000000002e-05,
-      "t1": 3.4e-05,
+      "t1": 3.57e-05,
       "settle": 3.3100000000000004e-07,
       "cycles": 3,
       "may_not_oscillate": true
@@ -51,8 +51,8 @@
       "kind": "active",
       "label": "VCTRL=0.725V",
       "vctrl": 0.725,
-      "t0": 3.4e-05,
-      "t1": 3.575e-05,
+      "t0": 3.57e-05,
+      "t1": 4.0900000000000005e-05,
       "settle": 1.5640000000000002e-07,
       "cycles": 3,
       "may_not_oscillate": true
@@ -62,8 +62,8 @@
       "kind": "active",
       "label": "VCTRL=0.750V",
       "vctrl": 0.75,
-      "t0": 3.575e-05,
-      "t1": 3.6700000000000004e-05,
+      "t0": 4.0900000000000005e-05,
+      "t1": 4.605e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
       "may_not_oscillate": true
@@ -73,110 +73,110 @@
       "kind": "active",
       "label": "VCTRL=0.775V",
       "vctrl": 0.775,
-      "t0": 3.6700000000000004e-05,
-      "t1": 3.705e-05,
+      "t0": 4.605e-05,
+      "t1": 4.64e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0800",
       "kind": "active",
       "label": "VCTRL=0.800V",
       "vctrl": 0.8,
-      "t0": 3.705e-05,
-      "t1": 3.7300000000000005e-05,
+      "t0": 4.64e-05,
+      "t1": 4.665e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0825",
       "kind": "active",
       "label": "VCTRL=0.825V",
       "vctrl": 0.825,
-      "t0": 3.7300000000000005e-05,
-      "t1": 3.7550000000000005e-05,
+      "t0": 4.665e-05,
+      "t1": 4.69e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0850",
       "kind": "active",
       "label": "VCTRL=0.850V",
       "vctrl": 0.85,
-      "t0": 3.7550000000000005e-05,
-      "t1": 3.7800000000000004e-05,
+      "t0": 4.69e-05,
+      "t1": 4.715e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0875",
       "kind": "active",
       "label": "VCTRL=0.875V",
       "vctrl": 0.875,
-      "t0": 3.7800000000000004e-05,
-      "t1": 3.805e-05,
+      "t0": 4.715e-05,
+      "t1": 4.74e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0900",
       "kind": "active",
       "label": "VCTRL=0.900V",
       "vctrl": 0.9,
-      "t0": 3.805e-05,
-      "t1": 3.83e-05,
+      "t0": 4.74e-05,
+      "t1": 4.7650000000000006e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v0950",
       "kind": "active",
       "label": "VCTRL=0.950V",
       "vctrl": 0.95,
-      "t0": 3.83e-05,
-      "t1": 3.855e-05,
+      "t0": 4.7650000000000006e-05,
+      "t1": 4.7900000000000006e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v1000",
       "kind": "active",
       "label": "VCTRL=1.000V",
       "vctrl": 1.0,
-      "t0": 3.855e-05,
-      "t1": 3.88e-05,
+      "t0": 4.7900000000000006e-05,
+      "t1": 4.8150000000000005e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v1200",
       "kind": "active",
       "label": "VCTRL=1.200V",
       "vctrl": 1.2,
-      "t0": 3.88e-05,
-      "t1": 3.905e-05,
+      "t0": 4.8150000000000005e-05,
+      "t1": 4.8400000000000004e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     },
     {
       "id": "v1600",
       "kind": "active",
       "label": "VCTRL=1.600V",
       "vctrl": 1.6,
-      "t0": 3.905e-05,
-      "t1": 3.93e-05,
+      "t0": 4.8400000000000004e-05,
+      "t1": 4.8650000000000003e-05,
       "settle": 1.0000000000000001e-07,
       "cycles": 3,
-      "may_not_oscillate": true
+      "may_not_oscillate": false
     }
   ],
   "note": "design/vco/vco_ring5.sch driven open-loop by a staged VCTRL ladder; i(V1) is the VCO's own VDD current (VCTRL source, .ic card and the absent CLK load draw nothing from V1)",
@@ -197,7 +197,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 4.9000000000000005e-06,
+        "t1": 5.55e-06,
         "settle": 4.337e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -207,8 +207,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 4.9000000000000005e-06,
-        "t1": 7.100000000000001e-06,
+        "t0": 5.55e-06,
+        "t1": 1.075e-05,
         "settle": 1.987e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -218,8 +218,8 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 7.100000000000001e-06,
-        "t1": 8.25e-06,
+        "t0": 1.075e-05,
+        "t1": 1.59e-05,
         "settle": 1.001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -229,132 +229,132 @@
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 8.25e-06,
-        "t1": 8.65e-06,
+        "t0": 1.59e-05,
+        "t1": 1.63e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 8.65e-06,
-        "t1": 8.95e-06,
+        "t0": 1.63e-05,
+        "t1": 1.66e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 8.95e-06,
-        "t1": 9.2e-06,
+        "t0": 1.66e-05,
+        "t1": 1.685e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 9.2e-06,
-        "t1": 9.450000000000001e-06,
+        "t0": 1.685e-05,
+        "t1": 1.7100000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 9.450000000000001e-06,
-        "t1": 9.7e-06,
+        "t0": 1.7100000000000002e-05,
+        "t1": 1.735e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 9.7e-06,
-        "t1": 9.950000000000001e-06,
+        "t0": 1.735e-05,
+        "t1": 1.76e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 9.950000000000001e-06,
-        "t1": 1.02e-05,
+        "t0": 1.76e-05,
+        "t1": 1.785e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 1.02e-05,
-        "t1": 1.045e-05,
+        "t0": 1.785e-05,
+        "t1": 1.81e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 1.045e-05,
-        "t1": 1.0700000000000001e-05,
+        "t0": 1.81e-05,
+        "t1": 1.8350000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 1.0700000000000001e-05,
-        "t1": 1.095e-05,
+        "t0": 1.8350000000000002e-05,
+        "t1": 1.86e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 1.095e-05,
-        "t1": 1.1200000000000001e-05,
+        "t0": 1.86e-05,
+        "t1": 1.885e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 1.1200000000000001e-05,
-        "t1": 1.145e-05,
+        "t0": 1.885e-05,
+        "t1": 1.91e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "tt_27": [
@@ -373,7 +373,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 1.7e-06,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.4500000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -383,8 +383,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 1.7e-06,
-        "t1": 2.6e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -394,143 +394,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 2.6e-06,
-        "t1": 2.95e-06,
+        "t0": 1.04e-05,
+        "t1": 1.075e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 2.95e-06,
-        "t1": 3.2500000000000002e-06,
+        "t0": 1.075e-05,
+        "t1": 1.1050000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 3.2500000000000002e-06,
-        "t1": 3.5000000000000004e-06,
+        "t0": 1.1050000000000001e-05,
+        "t1": 1.13e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 3.5000000000000004e-06,
-        "t1": 3.75e-06,
+        "t0": 1.13e-05,
+        "t1": 1.1550000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 3.75e-06,
-        "t1": 4.000000000000001e-06,
+        "t0": 1.1550000000000001e-05,
+        "t1": 1.18e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 4.000000000000001e-06,
-        "t1": 4.25e-06,
+        "t0": 1.18e-05,
+        "t1": 1.2050000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 4.25e-06,
-        "t1": 4.5e-06,
+        "t0": 1.2050000000000002e-05,
+        "t1": 1.23e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 4.5e-06,
-        "t1": 4.75e-06,
+        "t0": 1.23e-05,
+        "t1": 1.255e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 4.75e-06,
-        "t1": 5e-06,
+        "t0": 1.255e-05,
+        "t1": 1.2800000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 5e-06,
-        "t1": 5.2500000000000006e-06,
+        "t0": 1.2800000000000001e-05,
+        "t1": 1.305e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 5.2500000000000006e-06,
-        "t1": 5.500000000000001e-06,
+        "t0": 1.305e-05,
+        "t1": 1.3300000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 5.500000000000001e-06,
-        "t1": 5.75e-06,
+        "t0": 1.3300000000000001e-05,
+        "t1": 1.355e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 5.75e-06,
-        "t1": 6e-06,
+        "t0": 1.355e-05,
+        "t1": 1.3800000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "tt_125": [
@@ -549,7 +549,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 9.5e-07,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -559,8 +559,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 9.5e-07,
-        "t1": 1.5e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -570,143 +570,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 1.5e-06,
-        "t1": 1.7500000000000002e-06,
+        "t0": 1.04e-05,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.7500000000000002e-06,
-        "t1": 2.0000000000000003e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.09e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 2.0000000000000003e-06,
-        "t1": 2.25e-06,
+        "t0": 1.09e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 2.25e-06,
-        "t1": 2.5e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 2.5e-06,
-        "t1": 2.7500000000000004e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.7500000000000004e-06,
-        "t1": 3e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 3e-06,
-        "t1": 3.2500000000000002e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 3.2500000000000002e-06,
-        "t1": 3.5000000000000004e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 3.5000000000000004e-06,
-        "t1": 3.75e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.75e-06,
-        "t1": 4.000000000000001e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 4.000000000000001e-06,
-        "t1": 4.25e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 4.25e-06,
-        "t1": 4.5e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 4.5e-06,
-        "t1": 4.75e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ff_m40": [
@@ -725,7 +725,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 2.2e-06,
+        "t1": 5.3e-06,
         "settle": 1.881e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -735,8 +735,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 2.2e-06,
-        "t1": 3.2500000000000002e-06,
+        "t0": 5.3e-06,
+        "t1": 1.045e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -746,143 +746,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 3.2500000000000002e-06,
-        "t1": 3.65e-06,
+        "t0": 1.045e-05,
+        "t1": 1.0850000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 3.65e-06,
-        "t1": 3.95e-06,
+        "t0": 1.0850000000000001e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 3.95e-06,
-        "t1": 4.2000000000000004e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 4.2000000000000004e-06,
-        "t1": 4.450000000000001e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 4.450000000000001e-06,
-        "t1": 4.7e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 4.7e-06,
-        "t1": 4.95e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 4.95e-06,
-        "t1": 5.2e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 5.2e-06,
-        "t1": 5.45e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 5.45e-06,
-        "t1": 5.7000000000000005e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 5.7000000000000005e-06,
-        "t1": 5.950000000000001e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 5.950000000000001e-06,
-        "t1": 6.200000000000001e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 6.200000000000001e-06,
-        "t1": 6.45e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 6.45e-06,
-        "t1": 6.7e-06,
+        "t0": 1.3650000000000001e-05,
+        "t1": 1.39e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ff_27": [
@@ -901,7 +901,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 1.0500000000000001e-06,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -911,8 +911,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 1.0500000000000001e-06,
-        "t1": 1.65e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -922,143 +922,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 1.65e-06,
-        "t1": 1.9e-06,
+        "t0": 1.04e-05,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.9e-06,
-        "t1": 2.15e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.09e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 2.15e-06,
-        "t1": 2.4000000000000003e-06,
+        "t0": 1.09e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 2.4000000000000003e-06,
-        "t1": 2.65e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 2.65e-06,
-        "t1": 2.9e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.9e-06,
-        "t1": 3.1500000000000003e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 3.1500000000000003e-06,
-        "t1": 3.4e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 3.4e-06,
-        "t1": 3.65e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 3.65e-06,
-        "t1": 3.9e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.9e-06,
-        "t1": 4.15e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 4.15e-06,
-        "t1": 4.4e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 4.4e-06,
-        "t1": 4.65e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 4.65e-06,
-        "t1": 4.9000000000000005e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ff_125": [
@@ -1077,7 +1077,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 7.000000000000001e-07,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1087,8 +1087,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 7.000000000000001e-07,
-        "t1": 1.1e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1098,143 +1098,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 1.1e-06,
-        "t1": 1.35e-06,
+        "t0": 1.04e-05,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.35e-06,
-        "t1": 1.6000000000000001e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.09e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 1.6000000000000001e-06,
-        "t1": 1.85e-06,
+        "t0": 1.09e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 1.85e-06,
-        "t1": 2.1000000000000002e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 2.1000000000000002e-06,
-        "t1": 2.35e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.35e-06,
-        "t1": 2.6e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 2.6e-06,
-        "t1": 2.8500000000000002e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 2.8500000000000002e-06,
-        "t1": 3.1000000000000004e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 3.1000000000000004e-06,
-        "t1": 3.35e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.35e-06,
-        "t1": 3.6000000000000003e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 3.6000000000000003e-06,
-        "t1": 3.85e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 3.85e-06,
-        "t1": 4.1000000000000006e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 4.1000000000000006e-06,
-        "t1": 4.35e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ss_m40": [
@@ -1264,7 +1264,7 @@
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
         "t0": 1.215e-05,
-        "t1": 1.7250000000000003e-05,
+        "t1": 1.7650000000000002e-05,
         "settle": 4.6230000000000006e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1274,8 +1274,8 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 1.7250000000000003e-05,
-        "t1": 1.965e-05,
+        "t0": 1.7650000000000002e-05,
+        "t1": 2.29e-05,
         "settle": 2.147e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1285,8 +1285,8 @@
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.965e-05,
-        "t1": 2.09e-05,
+        "t0": 2.29e-05,
+        "t1": 2.805e-05,
         "settle": 1.0970000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1296,121 +1296,121 @@
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 2.09e-05,
-        "t1": 2.135e-05,
+        "t0": 2.805e-05,
+        "t1": 2.85e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 2.135e-05,
-        "t1": 2.165e-05,
+        "t0": 2.85e-05,
+        "t1": 2.8800000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 2.165e-05,
-        "t1": 2.19e-05,
+        "t0": 2.8800000000000002e-05,
+        "t1": 2.905e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.19e-05,
-        "t1": 2.215e-05,
+        "t0": 2.905e-05,
+        "t1": 2.93e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 2.215e-05,
-        "t1": 2.2400000000000002e-05,
+        "t0": 2.93e-05,
+        "t1": 2.9550000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 2.2400000000000002e-05,
-        "t1": 2.265e-05,
+        "t0": 2.9550000000000003e-05,
+        "t1": 2.9800000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 2.265e-05,
-        "t1": 2.29e-05,
+        "t0": 2.9800000000000003e-05,
+        "t1": 3.0050000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 2.29e-05,
-        "t1": 2.315e-05,
+        "t0": 3.0050000000000002e-05,
+        "t1": 3.03e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 2.315e-05,
-        "t1": 2.3400000000000003e-05,
+        "t0": 3.03e-05,
+        "t1": 3.0550000000000004e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 2.3400000000000003e-05,
-        "t1": 2.3650000000000002e-05,
+        "t0": 3.0550000000000004e-05,
+        "t1": 3.08e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 2.3650000000000002e-05,
-        "t1": 2.39e-05,
+        "t0": 3.08e-05,
+        "t1": 3.105e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ss_27": [
@@ -1429,7 +1429,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 3.5500000000000003e-06,
+        "t1": 5.45e-06,
         "settle": 3.1e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1439,8 +1439,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 3.5500000000000003e-06,
-        "t1": 5.3e-06,
+        "t0": 5.45e-06,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.5530000000000002e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1450,8 +1450,8 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 5.3e-06,
-        "t1": 6.300000000000001e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.58e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1461,132 +1461,132 @@
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 6.300000000000001e-06,
-        "t1": 6.7e-06,
+        "t0": 1.58e-05,
+        "t1": 1.62e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 6.7e-06,
-        "t1": 7.000000000000001e-06,
+        "t0": 1.62e-05,
+        "t1": 1.65e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 7.000000000000001e-06,
-        "t1": 7.25e-06,
+        "t0": 1.65e-05,
+        "t1": 1.675e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 7.25e-06,
-        "t1": 7.5e-06,
+        "t0": 1.675e-05,
+        "t1": 1.7e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 7.5e-06,
-        "t1": 7.75e-06,
+        "t0": 1.7e-05,
+        "t1": 1.7250000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 7.75e-06,
-        "t1": 8.000000000000001e-06,
+        "t0": 1.7250000000000003e-05,
+        "t1": 1.7500000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 8.000000000000001e-06,
-        "t1": 8.25e-06,
+        "t0": 1.7500000000000002e-05,
+        "t1": 1.775e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 8.25e-06,
-        "t1": 8.5e-06,
+        "t0": 1.775e-05,
+        "t1": 1.8e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 8.5e-06,
-        "t1": 8.750000000000001e-06,
+        "t0": 1.8e-05,
+        "t1": 1.825e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 8.750000000000001e-06,
-        "t1": 9e-06,
+        "t0": 1.825e-05,
+        "t1": 1.8500000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 9e-06,
-        "t1": 9.250000000000001e-06,
+        "t0": 1.8500000000000002e-05,
+        "t1": 1.8750000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 9.250000000000001e-06,
-        "t1": 9.5e-06,
+        "t0": 1.8750000000000002e-05,
+        "t1": 1.9e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "ss_125": [
@@ -1605,7 +1605,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 1.45e-06,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.211e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1615,8 +1615,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 1.45e-06,
-        "t1": 2.3e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1626,143 +1626,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 2.3e-06,
-        "t1": 2.65e-06,
+        "t0": 1.04e-05,
+        "t1": 1.075e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 2.65e-06,
-        "t1": 2.95e-06,
+        "t0": 1.075e-05,
+        "t1": 1.1050000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 2.95e-06,
-        "t1": 3.2000000000000003e-06,
+        "t0": 1.1050000000000001e-05,
+        "t1": 1.13e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 3.2000000000000003e-06,
-        "t1": 3.4500000000000004e-06,
+        "t0": 1.13e-05,
+        "t1": 1.1550000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 3.4500000000000004e-06,
-        "t1": 3.7e-06,
+        "t0": 1.1550000000000001e-05,
+        "t1": 1.18e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 3.7e-06,
-        "t1": 3.95e-06,
+        "t0": 1.18e-05,
+        "t1": 1.2050000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 3.95e-06,
-        "t1": 4.2000000000000004e-06,
+        "t0": 1.2050000000000002e-05,
+        "t1": 1.23e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 4.2000000000000004e-06,
-        "t1": 4.450000000000001e-06,
+        "t0": 1.23e-05,
+        "t1": 1.255e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 4.450000000000001e-06,
-        "t1": 4.7e-06,
+        "t0": 1.255e-05,
+        "t1": 1.2800000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 4.7e-06,
-        "t1": 4.95e-06,
+        "t0": 1.2800000000000001e-05,
+        "t1": 1.305e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 4.95e-06,
-        "t1": 5.2e-06,
+        "t0": 1.305e-05,
+        "t1": 1.3300000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 5.2e-06,
-        "t1": 5.45e-06,
+        "t0": 1.3300000000000001e-05,
+        "t1": 1.355e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 5.45e-06,
-        "t1": 5.7000000000000005e-06,
+        "t0": 1.355e-05,
+        "t1": 1.3800000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "sf_m40": [
@@ -1781,7 +1781,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 1.7500000000000002e-06,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.461e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1791,8 +1791,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 1.7500000000000002e-06,
-        "t1": 2.65e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1802,143 +1802,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 2.65e-06,
-        "t1": 3e-06,
+        "t0": 1.04e-05,
+        "t1": 1.075e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 3e-06,
-        "t1": 3.2500000000000002e-06,
+        "t0": 1.075e-05,
+        "t1": 1.1000000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 3.2500000000000002e-06,
-        "t1": 3.5000000000000004e-06,
+        "t0": 1.1000000000000001e-05,
+        "t1": 1.125e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 3.5000000000000004e-06,
-        "t1": 3.75e-06,
+        "t0": 1.125e-05,
+        "t1": 1.15e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 3.75e-06,
-        "t1": 4.000000000000001e-06,
+        "t0": 1.15e-05,
+        "t1": 1.1750000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 4.000000000000001e-06,
-        "t1": 4.25e-06,
+        "t0": 1.1750000000000001e-05,
+        "t1": 1.2e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 4.25e-06,
-        "t1": 4.5e-06,
+        "t0": 1.2e-05,
+        "t1": 1.2250000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 4.5e-06,
-        "t1": 4.75e-06,
+        "t0": 1.2250000000000001e-05,
+        "t1": 1.25e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 4.75e-06,
-        "t1": 5e-06,
+        "t0": 1.25e-05,
+        "t1": 1.2750000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 5e-06,
-        "t1": 5.2500000000000006e-06,
+        "t0": 1.2750000000000002e-05,
+        "t1": 1.3000000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 5.2500000000000006e-06,
-        "t1": 5.500000000000001e-06,
+        "t0": 1.3000000000000001e-05,
+        "t1": 1.325e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 5.500000000000001e-06,
-        "t1": 5.75e-06,
+        "t0": 1.325e-05,
+        "t1": 1.3500000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 5.75e-06,
-        "t1": 6e-06,
+        "t0": 1.3500000000000001e-05,
+        "t1": 1.375e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "sf_27": [
@@ -1957,7 +1957,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 8.5e-07,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1967,8 +1967,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 8.5e-07,
-        "t1": 1.35e-06,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -1978,143 +1978,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 1.35e-06,
-        "t1": 1.6000000000000001e-06,
+        "t0": 1.04e-05,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.6000000000000001e-06,
-        "t1": 1.85e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.09e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 1.85e-06,
-        "t1": 2.1000000000000002e-06,
+        "t0": 1.09e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 2.1000000000000002e-06,
-        "t1": 2.35e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 2.35e-06,
-        "t1": 2.6e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.6e-06,
-        "t1": 2.8500000000000002e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 2.8500000000000002e-06,
-        "t1": 3.1000000000000004e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 3.1000000000000004e-06,
-        "t1": 3.35e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 3.35e-06,
-        "t1": 3.6000000000000003e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.6000000000000003e-06,
-        "t1": 3.85e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 3.85e-06,
-        "t1": 4.1000000000000006e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 4.1000000000000006e-06,
-        "t1": 4.35e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 4.35e-06,
-        "t1": 4.6e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "sf_125": [
@@ -2133,7 +2133,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 6.000000000000001e-07,
+        "t1": 5.2500000000000006e-06,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2143,8 +2143,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 6.000000000000001e-07,
-        "t1": 9.5e-07,
+        "t0": 5.2500000000000006e-06,
+        "t1": 1.04e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2154,143 +2154,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 9.5e-07,
-        "t1": 1.2000000000000002e-06,
+        "t0": 1.04e-05,
+        "t1": 1.0650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.2000000000000002e-06,
-        "t1": 1.45e-06,
+        "t0": 1.0650000000000001e-05,
+        "t1": 1.09e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 1.45e-06,
-        "t1": 1.7e-06,
+        "t0": 1.09e-05,
+        "t1": 1.115e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 1.7e-06,
-        "t1": 1.95e-06,
+        "t0": 1.115e-05,
+        "t1": 1.1400000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 1.95e-06,
-        "t1": 2.2e-06,
+        "t0": 1.1400000000000001e-05,
+        "t1": 1.165e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 2.2e-06,
-        "t1": 2.4500000000000003e-06,
+        "t0": 1.165e-05,
+        "t1": 1.1900000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 2.4500000000000003e-06,
-        "t1": 2.7e-06,
+        "t0": 1.1900000000000001e-05,
+        "t1": 1.215e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 2.7e-06,
-        "t1": 2.95e-06,
+        "t0": 1.215e-05,
+        "t1": 1.2400000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 2.95e-06,
-        "t1": 3.2000000000000003e-06,
+        "t0": 1.2400000000000002e-05,
+        "t1": 1.2650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.2000000000000003e-06,
-        "t1": 3.4500000000000004e-06,
+        "t0": 1.2650000000000001e-05,
+        "t1": 1.29e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 3.4500000000000004e-06,
-        "t1": 3.7e-06,
+        "t0": 1.29e-05,
+        "t1": 1.3150000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 3.7e-06,
-        "t1": 3.95e-06,
+        "t0": 1.3150000000000001e-05,
+        "t1": 1.34e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 3.95e-06,
-        "t1": 4.2000000000000004e-06,
+        "t0": 1.34e-05,
+        "t1": 1.3650000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "fs_m40": [
@@ -2331,7 +2331,7 @@
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
         "t0": 3.0350000000000002e-05,
-        "t1": 3.4e-05,
+        "t1": 3.57e-05,
         "settle": 3.3100000000000004e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2341,8 +2341,8 @@
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 3.4e-05,
-        "t1": 3.575e-05,
+        "t0": 3.57e-05,
+        "t1": 4.0900000000000005e-05,
         "settle": 1.5640000000000002e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2352,8 +2352,8 @@
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 3.575e-05,
-        "t1": 3.6700000000000004e-05,
+        "t0": 4.0900000000000005e-05,
+        "t1": 4.605e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2363,110 +2363,110 @@
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 3.6700000000000004e-05,
-        "t1": 3.705e-05,
+        "t0": 4.605e-05,
+        "t1": 4.64e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 3.705e-05,
-        "t1": 3.7300000000000005e-05,
+        "t0": 4.64e-05,
+        "t1": 4.665e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 3.7300000000000005e-05,
-        "t1": 3.7550000000000005e-05,
+        "t0": 4.665e-05,
+        "t1": 4.69e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 3.7550000000000005e-05,
-        "t1": 3.7800000000000004e-05,
+        "t0": 4.69e-05,
+        "t1": 4.715e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 3.7800000000000004e-05,
-        "t1": 3.805e-05,
+        "t0": 4.715e-05,
+        "t1": 4.74e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 3.805e-05,
-        "t1": 3.83e-05,
+        "t0": 4.74e-05,
+        "t1": 4.7650000000000006e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 3.83e-05,
-        "t1": 3.855e-05,
+        "t0": 4.7650000000000006e-05,
+        "t1": 4.7900000000000006e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 3.855e-05,
-        "t1": 3.88e-05,
+        "t0": 4.7900000000000006e-05,
+        "t1": 4.8150000000000005e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 3.88e-05,
-        "t1": 3.905e-05,
+        "t0": 4.8150000000000005e-05,
+        "t1": 4.8400000000000004e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 3.905e-05,
-        "t1": 3.93e-05,
+        "t0": 4.8400000000000004e-05,
+        "t1": 4.8650000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "fs_27": [
@@ -2496,7 +2496,7 @@
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
         "t0": 6.0500000000000005e-06,
-        "t1": 8.8e-06,
+        "t1": 1.13e-05,
         "settle": 2.4780000000000004e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2506,8 +2506,8 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 8.8e-06,
-        "t1": 1.02e-05,
+        "t0": 1.13e-05,
+        "t1": 1.645e-05,
         "settle": 1.256e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2517,8 +2517,8 @@
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 1.02e-05,
-        "t1": 1.1050000000000001e-05,
+        "t0": 1.645e-05,
+        "t1": 2.16e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2528,121 +2528,121 @@
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 1.1050000000000001e-05,
-        "t1": 1.1400000000000001e-05,
+        "t0": 2.16e-05,
+        "t1": 2.195e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 1.1400000000000001e-05,
-        "t1": 1.165e-05,
+        "t0": 2.195e-05,
+        "t1": 2.22e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 1.165e-05,
-        "t1": 1.1900000000000001e-05,
+        "t0": 2.22e-05,
+        "t1": 2.245e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 1.1900000000000001e-05,
-        "t1": 1.215e-05,
+        "t0": 2.245e-05,
+        "t1": 2.2700000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 1.215e-05,
-        "t1": 1.2400000000000002e-05,
+        "t0": 2.2700000000000003e-05,
+        "t1": 2.2950000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 1.2400000000000002e-05,
-        "t1": 1.2650000000000001e-05,
+        "t0": 2.2950000000000002e-05,
+        "t1": 2.32e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 1.2650000000000001e-05,
-        "t1": 1.29e-05,
+        "t0": 2.32e-05,
+        "t1": 2.345e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 1.29e-05,
-        "t1": 1.3150000000000001e-05,
+        "t0": 2.345e-05,
+        "t1": 2.37e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 1.3150000000000001e-05,
-        "t1": 1.34e-05,
+        "t0": 2.37e-05,
+        "t1": 2.3950000000000003e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 1.34e-05,
-        "t1": 1.3650000000000001e-05,
+        "t0": 2.3950000000000003e-05,
+        "t1": 2.4200000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 1.3650000000000001e-05,
-        "t1": 1.39e-05,
+        "t0": 2.4200000000000002e-05,
+        "t1": 2.445e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ],
     "fs_125": [
@@ -2661,7 +2661,7 @@
         "label": "VCTRL=0.650V",
         "vctrl": 0.65,
         "t0": 1.0000000000000001e-07,
-        "t1": 1.7500000000000002e-06,
+        "t1": 5.3e-06,
         "settle": 1.4980000000000003e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2671,8 +2671,8 @@
         "kind": "active",
         "label": "VCTRL=0.675V",
         "vctrl": 0.675,
-        "t0": 1.7500000000000002e-06,
-        "t1": 2.7500000000000004e-06,
+        "t0": 5.3e-06,
+        "t1": 1.045e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
         "may_not_oscillate": true
@@ -2682,143 +2682,143 @@
         "kind": "active",
         "label": "VCTRL=0.700V",
         "vctrl": 0.7,
-        "t0": 2.7500000000000004e-06,
-        "t1": 3.1500000000000003e-06,
+        "t0": 1.045e-05,
+        "t1": 1.0850000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0725",
         "kind": "active",
         "label": "VCTRL=0.725V",
         "vctrl": 0.725,
-        "t0": 3.1500000000000003e-06,
-        "t1": 3.5000000000000004e-06,
+        "t0": 1.0850000000000001e-05,
+        "t1": 1.1200000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0750",
         "kind": "active",
         "label": "VCTRL=0.750V",
         "vctrl": 0.75,
-        "t0": 3.5000000000000004e-06,
-        "t1": 3.75e-06,
+        "t0": 1.1200000000000001e-05,
+        "t1": 1.145e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0775",
         "kind": "active",
         "label": "VCTRL=0.775V",
         "vctrl": 0.775,
-        "t0": 3.75e-06,
-        "t1": 4.000000000000001e-06,
+        "t0": 1.145e-05,
+        "t1": 1.1700000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0800",
         "kind": "active",
         "label": "VCTRL=0.800V",
         "vctrl": 0.8,
-        "t0": 4.000000000000001e-06,
-        "t1": 4.25e-06,
+        "t0": 1.1700000000000001e-05,
+        "t1": 1.195e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0825",
         "kind": "active",
         "label": "VCTRL=0.825V",
         "vctrl": 0.825,
-        "t0": 4.25e-06,
-        "t1": 4.5e-06,
+        "t0": 1.195e-05,
+        "t1": 1.22e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0850",
         "kind": "active",
         "label": "VCTRL=0.850V",
         "vctrl": 0.85,
-        "t0": 4.5e-06,
-        "t1": 4.75e-06,
+        "t0": 1.22e-05,
+        "t1": 1.2450000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0875",
         "kind": "active",
         "label": "VCTRL=0.875V",
         "vctrl": 0.875,
-        "t0": 4.75e-06,
-        "t1": 5e-06,
+        "t0": 1.2450000000000001e-05,
+        "t1": 1.27e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0900",
         "kind": "active",
         "label": "VCTRL=0.900V",
         "vctrl": 0.9,
-        "t0": 5e-06,
-        "t1": 5.2500000000000006e-06,
+        "t0": 1.27e-05,
+        "t1": 1.2950000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v0950",
         "kind": "active",
         "label": "VCTRL=0.950V",
         "vctrl": 0.95,
-        "t0": 5.2500000000000006e-06,
-        "t1": 5.500000000000001e-06,
+        "t0": 1.2950000000000001e-05,
+        "t1": 1.32e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1000",
         "kind": "active",
         "label": "VCTRL=1.000V",
         "vctrl": 1.0,
-        "t0": 5.500000000000001e-06,
-        "t1": 5.75e-06,
+        "t0": 1.32e-05,
+        "t1": 1.3450000000000002e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1200",
         "kind": "active",
         "label": "VCTRL=1.200V",
         "vctrl": 1.2,
-        "t0": 5.75e-06,
-        "t1": 6e-06,
+        "t0": 1.3450000000000002e-05,
+        "t1": 1.3700000000000001e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       },
       {
         "id": "v1600",
         "kind": "active",
         "label": "VCTRL=1.600V",
         "vctrl": 1.6,
-        "t0": 6e-06,
-        "t1": 6.25e-06,
+        "t0": 1.3700000000000001e-05,
+        "t1": 1.395e-05,
         "settle": 1.0000000000000001e-07,
         "cycles": 3,
-        "may_not_oscillate": true
+        "may_not_oscillate": false
       }
     ]
   }

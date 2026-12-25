@@ -234,9 +234,11 @@ def rollup(all_data: dict, keys: list, f_out: float, spec: tuple) -> dict:
 
 
 def bracket(points: list, f_target: float) -> tuple:
-    """The two measured VCO frequencies on either side of `f_target`."""
+    """The two measured VCO frequencies on either side of `f_target`; None for
+    a side with no measured stage."""
     fs = [f for f, _i in points if f is not None]
-    return (max(f for f in fs if f <= f_target), min(f for f in fs if f >= f_target))
+    return (max((f for f in fs if f <= f_target), default=None),
+            min((f for f in fs if f >= f_target), default=None))
 
 
 def negative_dynamic_lines(rows: dict) -> list:
@@ -333,7 +335,7 @@ def rollup_tables(title: str, rows: dict, full: bool = True) -> list:
                 b = v["blocks_a"]
                 lines.append(
                     f"  | {key_label(k)} | {k[1]:.2f} "
-                    f"| {v['bracket_hz'][0] / 1e6:.1f} / {v['bracket_hz'][1] / 1e6:.1f} "
+                    f"| {' / '.join('-' if f is None else f'{f / 1e6:.1f}' for f in v['bracket_hz'])} "
                     f"| {fmt_i(b['vco'])} | {fmt_i(b['divider'])} | {fmt_i(b['pfd'])} "
                     f"| {fmt_i(b['clk_buf'])} | {fmt_p(v['p_static_w'])} "
                     f"| {fmt_p(v['p_dynamic_w'])} | {fmt_p(v['p_total_w'])} |"
@@ -748,8 +750,9 @@ METHOD_LINES = [
     "settling are sized per process x temperature group (one netlist each, at the group's "
     "slowest supply) from the frequencies record 20261221-065515-23e807a measured or "
     "bounded there: at least 250 ns with 100 ns settling, longer for slow stages "
-    "(`sim/power/testbench/vco.stages.json`, `groups`). The sizing estimate sets window "
-    "length only. CLK buffer -- CLKIN low (idle), then a rail-to-rail 100 MHz CLKIN with "
+    "(`sim/power/testbench/vco.stages.json`, `groups`). A stage that record measured no "
+    "frequency for is lengthened to meet the not-oscillating window floor. The sizing "
+    "estimate sets window length only. CLK buffer -- CLKIN low (idle), then a rail-to-rail 100 MHz CLKIN with "
     "100 ps edges, 20 whole cycles averaged, 1 pF on CLKOUT. Divider -- "
     "RESETB released, input clock gated off (idle), then a rail-to-rail 100 MHz and a "
     "250 MHz input clock; one whole divider output period averaged after one warm-up "
