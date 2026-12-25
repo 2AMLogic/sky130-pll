@@ -1,0 +1,176 @@
+{
+  "schema": "sky130-pll.layout.area/1",
+  "record_id": "20261225-145343-96eec83",
+  "definitions": {
+    "bbox": "Bounding-box area: width x height of the smallest axis-aligned rectangle enclosing every BOUNDARY, BOX and PATH element of the cell and everything it instantiates, on all layers. TEXT labels are not geometry. Includes empty space.",
+    "cell": "Standard-cell / device area: for a block, the sum over the block cell's direct instances of each instance's footprint -- the `areaid.standardc` (81/4) outline for a sky130 standard cell, the drawn bounding box of the generated cell (including any guard ring or well it draws) for a device. Shapes drawn directly in the block cell (routing) are not counted. For the top cell, the sum of the five blocks. It is a sum, not a geometric union."
+  },
+  "streams": [
+    {
+      "state": "placed only",
+      "sha256": "5133a0ac0340a28a736414a3f6664a036b6a3361498ddfbbf2ba5ca8583abeb4",
+      "blocks": {
+        "vco_ring5": {
+          "cell": "pll_vco_ring5__pll_vco_ring5",
+          "bbox_um": {
+            "x0": 0.0,
+            "y0": -0.15,
+            "x1": 40.71,
+            "y1": 16.97
+          },
+          "bbox_area_um2": 696.955,
+          "cell_area_um2": 185.234,
+          "instances": 6
+        },
+        "pfd_cp": {
+          "cell": "pll_pfd_cp__pll_pfd_cp",
+          "bbox_um": {
+            "x0": 0.0,
+            "y0": -0.15,
+            "x1": 300.84,
+            "y1": 26.12
+          },
+          "bbox_area_um2": 7903.067,
+          "cell_area_um2": 625.73,
+          "instances": 17
+        },
+        "loop_filter": {
+          "cell": "pll_loop_filter__pll_loop_filter",
+          "bbox_um": {
+            "x0": 0.0,
+            "y0": 0.0,
+            "x1": 322.4,
+            "y1": 403.8
+          },
+          "bbox_area_um2": 130185.12,
+          "cell_area_um2": 110824.89,
+          "instances": 5
+        },
+        "divider_intN": {
+          "cell": "pll_divider_intN__pll_divider_intN",
+          "bbox_um": {
+            "x0": -0.19,
+            "y0": -0.24,
+            "x1": 203.97,
+            "y1": 2.96
+          },
+          "bbox_area_um2": 653.312,
+          "cell_area_um2": 554.287,
+          "instances": 42
+        },
+        "clk_buf": {
+          "cell": "pll_clk_buf__pll_clk_buf",
+          "bbox_um": {
+            "x0": 0.0,
+            "y0": -0.15,
+            "x1": 16.81,
+            "y1": 24.97
+          },
+          "bbox_area_um2": 422.267,
+          "cell_area_um2": 55.212,
+          "instances": 4
+        },
+        "pll_top": {
+          "cell": "pll_top",
+          "bbox_um": {
+            "x0": -0.19,
+            "y0": -0.15,
+            "x1": 703.95,
+            "y1": 448.77
+          },
+          "bbox_area_um2": 316102.529,
+          "cell_area_um2": 112245.353,
+          "instances": 74
+        }
+      },
+      "label": "placed",
+      "source": "layout/pll/reports/20261020-164647-ba142d6/pll_top.gds"
+    },
+    {
+      "state": "routed",
+      "sha256": "c89a3ce3c4fdfa7a75642e2ea7bfa2c09fb4b3cdfad7ec7a243d667640ed6210",
+      "blocks": {
+        "vco_ring5": {
+          "cell": "pll_vco_ring5__pll_vco_ring5",
+          "bbox_um": {
+            "x0": -2.29,
+            "y0": -18.115,
+            "x1": 69.275,
+            "y1": 32.235
+          },
+          "bbox_area_um2": 3603.298,
+          "cell_area_um2": 543.466,
+          "instances": 6
+        },
+        "pfd_cp": {
+          "cell": "pll_pfd_cp__pll_pfd_cp",
+          "bbox_um": {
+            "x0": -22.59,
+            "y0": -35.115,
+            "x1": 304.57,
+            "y1": 55.305
+          },
+          "bbox_area_um2": 29581.807,
+          "cell_area_um2": 1884.627,
+          "instances": 17
+        },
+        "loop_filter": {
+          "cell": "pll_loop_filter__pll_loop_filter",
+          "bbox_um": {
+            "x0": -4.15,
+            "y0": -3.15,
+            "x1": 322.4,
+            "y1": 405.4
+          },
+          "bbox_area_um2": 133412.003,
+          "cell_area_um2": 110860.322,
+          "instances": 5
+        },
+        "divider_intN": {
+          "cell": "pll_divider_intN__pll_divider_intN",
+          "bbox_um": {
+            "x0": -23.945,
+            "y0": -48.445,
+            "x1": 204.43,
+            "y1": 30.145
+          },
+          "bbox_area_um2": 17947.991,
+          "cell_area_um2": 555.538,
+          "instances": 43
+        },
+        "clk_buf": {
+          "cell": "pll_clk_buf__pll_clk_buf",
+          "bbox_um": {
+            "x0": -2.29,
+            "y0": -6.115,
+            "x1": 26.795,
+            "y1": 29.235
+          },
+          "bbox_area_um2": 1028.155,
+          "cell_area_um2": 190.622,
+          "instances": 4
+        },
+        "pll_top": {
+          "cell": "pll_top",
+          "bbox_um": {
+            "x0": -23.945,
+            "y0": -51.15,
+            "x1": 744.15,
+            "y1": 469.8
+          },
+          "bbox_area_um2": 400139.09,
+          "cell_area_um2": 114034.575,
+          "instances": 75
+        }
+      },
+      "label": "routed spot-check",
+      "source": "layout/pll/reports/20261211-235758-ff0aeb16/route-spot-check/pll_top.gds"
+    }
+  ],
+  "checks": [
+    "Divider bounding box of the placed stream equals `layout/pll/reports/20261020-164647-ba142d6/compose.divider_intN.response.json`",
+    "Routed stream SHA-256 matches its entry in `manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json`",
+    "Top cell and all five blocks measured in every stream"
+  ],
+  "command": "klt artifact get 'manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json#layout/pll/reports/20261211-235758-ff0aeb16/route-spot-check/pll_top.gds' -o <dir>/pll_top.gds\npython3 layout/bin/measure_area.py --placed layout/pll/reports/20261020-164647-ba142d6/pll_top.gds \\\n  --routed <dir>/pll_top.gds \\\n  --routed-manifest manifests/artifacts/layout-pll-20261211-235758-ff0aeb16.manifest.json \\\n  --compose-response layout/pll/reports/20261020-164647-ba142d6/compose.divider_intN.response.json \\\n  --record-id 20261225-145343-96eec83"
+}

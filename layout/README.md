@@ -208,6 +208,16 @@ directory excluded from that check (a run always creates it). Unlike `sim/`, thi
 way `sim/harness/pdk.py` does — `record.md` surfaces the resolved PDK version
 as a manual cross-check against `sim/pdk.json` instead.
 
+## Area records (`layout/area/`)
+
+`layout/bin/measure_area.py` reads committed `pll_top.gds` streams (standard
+library only, via `layout/bin/gds_area.py`; no `klt`, PDK, place or route) and
+mints `layout/area/reports/<record-id>/` with `record.md` and `area.json`:
+per-block and top-cell bounding-box and standard-cell/device area, against spec
+row 18. It has its own `reports/LATEST`, so a new area record moves no layout
+flow's pointer. The record states its definitions and the command that
+reproduces it.
+
 ## Friction protocol: what was found
 
 Standing this flow up in this sandbox surfaced no new `klt` gap: `gen`,

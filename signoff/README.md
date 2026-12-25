@@ -6,10 +6,9 @@ and re-checked in CI. Nothing in this repository hand-maintains a parallel
 met/unmet checklist; if a sentence anywhere claims this block does or does not
 clear a T1 item, the report is what settles it.
 
-Today the verdict is **9 of 22 T1 rows met** — items 1 (design sources), 3
+Today the verdict is **10 of 22 T1 rows met** — items 1 (design sources), 3
 (DRC clean), 9 (testbenches shipped) and 10 (repo hygiene), once per
-partition, and item 8 (characterization report) for the analog partition
-only — and `tier: null`. Every other row is `unmet` with `reason:
+partition, and item 8 (characterization report), once per partition — and `tier: null`. Every other row is `unmet` with `reason:
 "no_evidence"`. That is the correct, expected result for a block at this
 repo's stated maturity (see the root `README.md`'s status section), and an
 almost-entirely-`unmet` report is an honest machine-readable statement of the
@@ -320,12 +319,12 @@ Two further disclosures that belong with the claim:
 - `coverage.voltage_domain_warnings` is empty, which is the expected result
   for a 1.8 V core-device-only design (DR-001).
 
-## Item 8 (met, analog partition only), and what it does and does not say
+## Item 8 (met, both partitions), and what it does and does not say
 
-Item 8 is cited under the key `"8.analog"` at
+Item 8 is cited under the keys `"8.analog"` and `"8.digital"`, both at
 `signoff/evidence/characterization-report.json`, a `"kind": "generic"`
 envelope — the only kind item 8 accepts at the pinned `klt` — whose
-`provenance.input.content_hash` and the manifest's `8.analog` pin are the
+`provenance.input.content_hash` and the manifest's two item-8 pins are the
 same value: the SHA-256 of the committed `measurements/report.md`. This
 README deliberately does not restate that value — the manifest and the
 envelope are its authoritative holders, and a restated copy goes stale on
@@ -347,22 +346,31 @@ cites are this repo's PVT campaigns, so the records carry "across
 conditions". The report itself carries verdicts and citations, not numeric
 figures; the numbers are in the records it points to.
 
-**Why the digital partition is not cited.** Item 8 adds, for a mixed-signal
-digital partition, "Fmax, area, and power across the corner set, not just
-functional pass/fail". The report's Fmax section now holds committed Fmax
-records for modulus 4 (`sim/divider-fmax/records/20261116-065229-beef805.md`,
-which supersedes the 2026-11-14 record via a resumed re-run that reproduced
-its per-cell table exactly), modulus 5
-(`sim/divider-fmax/records/20261118-194915-d81bccb.md`), modulus 25
-(`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), modulus 63
-(`sim/divider-fmax/records/20261208-001114-45e830a.md`) and modulus 64
-(`sim/divider-fmax/records/20261207-175245-9510d00.md`). The divider still
-needs area results across the corner set; the divider power it now has
-(`sim/power`, below) is an open-loop measurement of `divider_intN` alone
-under an ideal input clock. Row 12 cites a whole-PLL supply-current
-measurement and the per-block `sim/power` record, and row 18 (area) has
-`No evidence`.
-Item `8.digital` stays `unmet` / `no_evidence`.
+**Why the digital partition is cited, and its limits.** Item 8 adds, for a
+mixed-signal digital partition, "Fmax, area, and power across the corner set,
+not just functional pass/fail". The report carries all three for
+`divider_intN`:
+
+- **Fmax.** Its Fmax section holds 45-corner records for moduli 4
+  (`sim/divider-fmax/records/20261116-065229-beef805.md`, which supersedes the
+  2026-11-14 record via a resumed re-run that reproduced its per-cell table
+  exactly), 5 (`sim/divider-fmax/records/20261118-194915-d81bccb.md`), 25
+  (`sim/divider-fmax/records/20261120-113813-afcb8cb.md`), 63
+  (`sim/divider-fmax/records/20261208-001114-45e830a.md`) and 64
+  (`sim/divider-fmax/records/20261207-175245-9510d00.md`). Other moduli were
+  not run, some cells are censored or non-monotonic, and each result is for an
+  ideal input clock.
+- **Power.** Row 12 cites `sim/power`, an open-loop measurement of
+  `divider_intN` alone under an ideal input clock, at N=4 and N=64 only.
+- **Area.** Row 18 cites `layout/area/`, drawn area read from committed GDS.
+  It does not vary with process, voltage or temperature, so one value per
+  layout covers the corner set. The `LATEST` divider is placed only; the routed
+  value comes from a spot-check stream that is not the `LATEST` layout
+  ([#459](https://github.com/2AMLogic/sky130-pll/issues/459)). No area budget
+  exists.
+
+`signoff/tests/test_generic_envelope_guard.py` fails if the report loses any
+of the three while `8.digital` is cited.
 
 **What `status: "pass"` asserts, and what it does not.** It asserts only that
 the report is the artifact item 8 names. It does **not** assert that any spec
@@ -382,7 +390,7 @@ report as pinned:
   cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
   record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
   PASS).
-- **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 18, 19 and 20.
+- **No-evidence rows.** Rows 0, 1, 10, 11, 16, 17, 19 and 20.
 - Row 15 (output levels and drive) cites the 45-point `sim/clk-output`
   loaded-pin record, a PASS against DRAFT bounds. The 45-corner PEX record adds
   schematic-to-extracted startup comparisons for CLK period (row 2), whole-PLL
@@ -419,7 +427,7 @@ summary.
 
 ## Why every other row is `unmet`
 
-All 13 remaining T1 rows (22 less the 9 met) render `reason: "no_evidence"`
+All 12 remaining T1 rows (22 less the 10 met) render `reason: "no_evidence"`
 — the manifest cites nothing for them. That single machine code covers six
 materially different situations, and the difference is the point of this
 section.
@@ -478,9 +486,7 @@ also blocks the item 2 citation
 ([#379](https://github.com/2AMLogic/sky130-pll/issues/379), point 3 below).
 The routed ERC evidence on that same stream is point 4 below.
 
-Item 8's digital partition has Fmax records and open-loop divider power
-measurements across the corner set. Divider area characterization is still
-missing (see "Item 8" above). Item 5 additionally needs a ratified
+Item 5 additionally needs a ratified
 spec: `spec/target-spec.md` ratifies only rows 0, 1, 9, 19 and 20, so a corner
 verdict against any other row is provisional by construction.
 

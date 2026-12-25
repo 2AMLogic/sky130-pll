@@ -111,7 +111,7 @@ ratified** until its own decision record closes.
 | 15 | [Output levels and drive](#output-levels-and-drive) | rail-to-rail CMOS, V_OH ≥ 0.9·VDD / V_OL ≤ 0.1·VDD into a stated load | gf180-pll row 14 | confirm the load and rail for the ratified supply |
 | 16 | [Lock detector](#lock-detector) | digital `lock` output; assert window + hysteresis criteria | gf180-pll row 16 | port the behavioral contract; re-verify the window on sky130. A **proposed** (not ratified) numeric contract is in `DR-007` (#237); the row stays DRAFT |
 | 17 | [Standby / power-down](#standby) | no power-down mode in v1 (always-on) | gf180-pll row 11 | confirm the same v1 scope call |
-| 18 | [Area](#area) | a budget, not a result (no layout exists) | gf180-pll row 15 | sky130 area differs from gf180 — set a sky130 budget at ratification |
+| 18 | [Area](#area) | a budget, not a result (no budget set; drawn layout extent is recorded, see `layout/area/`) | gf180-pll row 15 | sky130 area differs from gf180 — set a sky130 budget at ratification |
 | 19 | [Process corners](#process-corners) | sky130's five standard MOS/BJT process corners: `tt`, `ff`, `ss`, `sf`, `fs` — **RATIFIED 2026-08-27 (DR-003, #77)** | `sky130.lib.spice`'s own `.lib` corner sections (`sim/pdk.json`'s provenance note); re-derived for this PLL's PFD/charge-pump topology in `DR-003`, not ported from gf180-pll or silently inherited from `tb.json`'s prior `tt`/`ss`/`ff`-only convention | **Settled.** The mixed-skew corners `sf`/`fs` — absent from the prior harness convention — are included because they stress this design's un-cascoded PFD/charge-pump `UP`/`DN` current mirror; interconnect R/C skew corners (`ll`/`hh`) and mismatch Monte Carlo (`_mm`) are separate axes, out of scope here (`DR-003` *Alternatives considered*) |
 | 20 | [Operating temperature range](#operating-temperature-range) | −40 °C to 125 °C, sampled at −40 / 27 / 125 °C — **RATIFIED 2026-08-27 (DR-003, #77)** | industrial temperature-range convention; independently adopted by `2AMLogic/sky130-bandgap`'s own ratified target spec for the same sky130 PDK, not silently inherited from this repo's own `tb.json` | **Settled.** Crossed with the ratified row 19 process-corner set and row 1 supply range to form the full PVT grid every future per-corner row is verified against once that row is itself ratified |
 
@@ -376,7 +376,10 @@ are up (gf180-pll row 11). Confirm the same v1 scope call.
 
 ## Area
 
-**DRAFT — to be ratified.** A budget, not a result — no layout exists. Set a
+**DRAFT — to be ratified.** A budget, not a result. No budget is set. Drawn
+layout exists, and its extent is recorded under `layout/area/reports/` (per
+block and for the top cell, each value labelled placed only or routed; see
+`DR-019`). Those are measurements, not a target or a bound. Set a
 sky130-specific area budget at ratification; gf180-pll's 0.15 mm² is a 180 nm
 figure and is not portable to sky130's 130 nm geometry.
 

@@ -26,6 +26,7 @@
     "spec/decision-records/DR-016-resumed-run-dedupes-with-pointer.md",
     "spec/decision-records/DR-017-phase-window-miss-response.md",
     "spec/decision-records/DR-018-usb2-phy-consumer-clock-scope.md",
+    "spec/decision-records/DR-019-row18-drawn-layout-exists.md",
     "spec/decision-records/README.md",
     "spec/decision-records/TEMPLATE.md",
     "spec/target-spec.md"
