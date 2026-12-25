@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-24T12:31:05Z (snapshot; compare against live labels)_
+_Generated: 2026-12-25T03:31:15Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -25,12 +25,13 @@ _None._
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(held)*
 - **#844**: design: generate and safely update the LOCK phase-window calibration on chip
+- **#856**: Record divider and per-block layout area for row 18 and the digital half of item 8
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-_None._
+- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -73,6 +74,8 @@ Issues carrying `loom:curated`.
 - **#625**: sim: run one cp PVT point as several decks of one batch job so a whole pfd-cp point fits the fleet's whole-job ceiling *(curated)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
 - **#844**: design: generate and safely update the LOCK phase-window calibration on chip *(curated)*
+- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(curated)*
+- **#856**: Record divider and per-block layout area for row 18 and the digital half of item 8 *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -89,13 +92,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 7 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
+| Important | 8 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
 | In Progress (`loom:building`) | 1 |
-| Held, no other bucket | 12 |
+| Held, no other bucket | 11 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 1 |
-| Curated | 13 |
+| Curated | 15 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->

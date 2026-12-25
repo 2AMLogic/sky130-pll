@@ -101,14 +101,14 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-009-phase-output-scope-and-consumer-clock-gaps.md",
         "passed": true,
-        "content_hash": "sha256:9259dbf6ca407fd0fad32cde076013e923e33a75e8ce01e08833df665de7bf7a"
+        "content_hash": "sha256:22e6d60c59443d129cbf3c9066ed7ed3e135112276f578f86066fb02367cb3c0"
       },
       {
         "check": "present",
         "role": "hygiene",
         "path": "spec/decision-records/DR-010-phase-or-multiplied-output-proposal.md",
         "passed": true,
-        "content_hash": "sha256:547606edbe5f20ddf9026f6e96b92f02a9ae581057c3ed88fde845b62a02230e"
+        "content_hash": "sha256:35e7a186995595025852e8961393642985612d29610ae04998640b40666302d8"
       },
       {
         "check": "present",
@@ -178,7 +178,7 @@
         "role": "hygiene",
         "path": "spec/decision-records/README.md",
         "passed": true,
-        "content_hash": "sha256:4542ece7dd6a882995a92ae53051c1cebd6c23e047addb2ea1091026b17332f2"
+        "content_hash": "sha256:b17dfae3745a2d7a0895a3614bb4fd8190367b7513f1caab07a684a0ee739936"
       },
       {
         "check": "present",

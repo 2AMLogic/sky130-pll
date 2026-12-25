@@ -14,8 +14,8 @@ One file per decision, DR-NNN-<slug>.md. See CLAUDE.md.
 | [DR-006](DR-006-statistical-rows-ratification.md) | Statistical rows ratification | see record |
 | [DR-007](DR-007-lock-detector-provisional-contract.md) | Provisional `LOCK` detector contract (row 16 stays DRAFT) | proposed |
 | [DR-008](DR-008-clk-output-load-and-buffer-scope.md) | Provisional 1 pF `CLK` characterization load and buffered-output regression scope (rows 14/15 stay DRAFT) | proposed |
-| [DR-009](DR-009-phase-output-scope-and-consumer-clock-gaps.md) | Scope disposition of a phase-shifted / multiplied clock output and related consumer clock gaps (row 2 stays DRAFT) | proposed |
-| [DR-010](DR-010-phase-or-multiplied-output-proposal.md) | Proposal: quarter-cycle phase output (2x VCO + I/Q ÷2) vs. multiplied-clock output; follow-on to DR-009 on the operator's #332 response (rows 2/14/15 stay DRAFT) | proposed |
+| [DR-009](DR-009-phase-output-scope-and-consumer-clock-gaps.md) | Scope disposition of a phase-shifted / multiplied clock output and related consumer clock gaps (gap 1 default replaced by DR-010; gaps 2 and 3 remain; row 2 stays DRAFT) | proposed |
+| [DR-010](DR-010-phase-or-multiplied-output-proposal.md) | Adopted: quarter-cycle phase output (2x VCO + I/Q ÷2) vs. multiplied-clock output; follow-on to DR-009 on the operator's #332 response (rows 2/14/15 stay DRAFT) | ratified |
 | [DR-011](DR-011-500mhz-feasibility-plan.md) | Bounded feasibility plan for a proposed 500 MHz clock output (rows 2/14 stay DRAFT, row 9 unchanged; no stage authorized) | proposed |
 | [DR-012](DR-012-evidence-bytes-in-artifact-store.md) | Raw run evidence goes to the artifact store; git keeps the manifest and the Markdown record (no spec row touched) | ratified |
 | [DR-013](DR-013-locktiming-evidence-in-artifact-store.md) | The LOCK timing runner stores its group bytes in the artifact store; git keeps manifests and the JSON records (supersedes one sentence of DR-012; no spec row touched) | ratified |

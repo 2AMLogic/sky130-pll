@@ -1,7 +1,9 @@
 # Proposal: quarter-cycle phase output vs. multiplied-clock output for v1
 
-- **Status**: proposal, for operator review. Not approved, not ratified. No
-  design, simulation or spec-number change accompanies it.
+- **Status**: the recommended interface (P2) was adopted by the operator on
+  2026-12-06 (#332) and is recorded in `DR-010`; no spec number is ratified.
+  The text below is the proposal as written for that decision, with no design,
+  simulation or spec-number change of its own.
 - **Issue**: #339 (follow-on to #332, option 2 of the operator's 2026-10-19
   response). Decision record: `spec/decision-records/DR-010-phase-or-multiplied-output-proposal.md`.
 - **Scope of the ruling this answers**: a request for this proposal. It does not
@@ -231,6 +233,9 @@ with measured numbers once the per-point times above are known.
 
 #332 stays open and blocked until the operator rules on this.
 
+*[2026-12-25: the operator ruled on 2026-12-06. Choice 1 is P2 (`DR-010`); the
+ruling does not decide choices 2 - 4.]*
+
 ## 10. Behavioral study of the I/Q ÷2 (issue #344)
 
 Model and record: `sim/phase-quadrature-model/` (`sim/phase-quadrature-model/records/20261020-001830-e786d18.md`). PDK-free, SPICE-free,
@@ -304,3 +309,8 @@ modelled; the recorded row-9 miss is not used as an input).
   interface disposition. This is a behavioral result only; it does not claim
   physical readiness and does not close the buffer/characterization work
   (#232, #303, #304) or change rows 2/9/14/15.
+
+*[2026-12-25: this subsection is the study's recommendation as of 2026-10-20.
+Since then the consumer requirement was recorded (DRAFT), #387 and #422 were
+run, and the operator adopted `DR-010` on 2026-12-06. See `DR-010`, "Evidence
+after this record was written"; #858 and #859 track what is still unproven.]*
