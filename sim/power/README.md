@@ -80,11 +80,18 @@ The batch fleet kills a whole job at 3600 s and its capacity is shared with
 other sweeps (instances and vCPUs are budgeted fleet-wide), and `klt sim
 --hosts` only shards the local backends, so each 45-point request
 is split client-side into shards that partition the grid (`shard.py`; measured
-serial cost per point on a shared worker: vco 64 s, divider-n4 95 s, pfd-cp
-86 s, divider-n64 300 s -> 5 shards per block by process corner, 15 for
-divider-n64 by process x supply, and 15 for vco, one per window group). The
-grid, stimulus and averaging windows are unchanged by the split; only `options.timeout_s` is lowered per shard so klt's serial bound
-fits the ceiling.
+serial cost per point on a shared worker: divider-n4 95 s, pfd-cp 86 s,
+divider-n64 300 s -> 5 shards per block by process corner, 15 for divider-n64
+by process x supply, and 45 for vco, one per window group x supply). The
+grid, stimulus and averaging windows are unchanged by the split; only
+`options.timeout_s` is lowered per shard so klt's serial bound fits the
+ceiling.
+
+The vco per-point cost has not been measured at the new transient lengths.
+Scaling the earlier 64 s at 3.35 us linearly gives 260 to 930 s, the top being
+`fs_m40` (48.65 us). Verify an `fs_m40` shard first. At the 50 ps step its
+trace is about 1 M points per saved vector, roughly 15x the earlier one, and
+`reduce.py` loads it whole.
 
 ```sh
 S=/path/to/scratch

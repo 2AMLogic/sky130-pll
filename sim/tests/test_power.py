@@ -503,7 +503,8 @@ class ShardTests(unittest.TestCase):
             pts = [shard_mod.grid_points(r) for r in shards]
             self.assertEqual(sum(len(p) for p in pts), 45, block)
             self.assertEqual(set().union(*pts), shard_mod.grid_points(full), block)
-            self.assertEqual(len(shards), 15 if block in ("divider-n64", "vco") else 5, block)
+            expected = {"vco": 45, "divider-n64": 15}.get(block, 5)
+            self.assertEqual(len(shards), expected, block)
             self.assertLessEqual(max(len(p) for p in pts), 9, block)
 
     def test_serial_bound_fits_the_fleet_ceiling(self):
@@ -521,6 +522,32 @@ class ShardTests(unittest.TestCase):
                              {k: v for k, v in full.items() if k not in ("corners", "options")})
             self.assertEqual({k: v for k, v in r["options"].items() if k != "timeout_s"},
                              {k: v for k, v in full["options"].items() if k != "timeout_s"})
+
+
+class WindowGroupTableTests(unittest.TestCase):
+    """A corner is only ever reduced with the windows of the netlist it ran."""
+
+    KEY = ("fs", 1.8, -40.0)
+    DOC = {"stages": ["envelope"], "groups": {"fs_m40": ["fs_m40"]}}
+
+    def stages(self, netlist, key=KEY, doc=DOC):
+        return mint_mod.corner_stages_doc("vco", netlist, key, doc)["stages"]
+
+    def test_group_and_envelope_netlists_pick_their_own_table(self):
+        self.assertEqual(self.stages("vco.fs_m40.body.spice"), ["fs_m40"])
+        self.assertEqual(self.stages("vco.body.spice"), ["envelope"])
+
+    def test_a_netlist_without_a_matching_table_stops_the_mint(self):
+        cases = {
+            "unknown group": ("vco.fs_27.body.spice", (self.KEY[0], 1.8, 27.0)),
+            "another corner's group": ("vco.fs_m40.body.spice", ("tt", 1.8, 27.0)),
+            "no netlist recorded": ("", self.KEY),
+            "foreign netlist": ("other.body.spice", self.KEY),
+        }
+        for label, (netlist, key) in cases.items():
+            with self.subTest(label), self.assertRaises(SystemExit) as caught:
+                self.stages(netlist, key)
+            self.assertIn("vco", str(caught.exception))
 
 
 class MergeShardReportsTests(unittest.TestCase):

@@ -123,6 +123,22 @@ def corner_key(c: dict) -> tuple:
     return (c["process"], round(float(vdd), 3), float(c["temperature_c"]))
 
 
+def corner_stages_doc(block: str, netlist: str, key: tuple, stages_doc: dict) -> dict:
+    """The stage table of the netlist a corner ran: the block's own, or that of
+    the corner's window group. Anything else stops the mint, because another
+    table's windows would average the wrong time ranges without raising."""
+    groups = stages_doc.get("groups", {})
+    if netlist == f"{block}.body.spice" or (not netlist and not groups):
+        return stages_doc
+    process, _vdd, temp = key
+    group = f"{process}_{'m' if temp < 0 else ''}{abs(int(temp))}"
+    if netlist == f"{block}.{group}.body.spice" and group in groups:
+        return {**stages_doc, "stages": groups[group]}
+    raise SystemExit(
+        f"{block}: corner {process}/{temp:g}C ran netlist '{netlist}', which is neither "
+        f"{block}.body.spice nor a window group '{group}' in the stage table")
+
+
 def reduce_block(block: str, report: dict, stages_doc: dict) -> dict:
     """{corner_key: {"stages": {id: StageResult}, "status", "errors": [...]}}"""
     out = {}
@@ -134,12 +150,7 @@ def reduce_block(block: str, report: dict, stages_doc: dict) -> dict:
                 entry["xchk"][m["name"][len("i_xchk_"):]] = -float(m["value"])
         netlist = c.get("_netlist") or Path(
             str((report.get("netlist") or {}).get("path") or "")).name
-        group = netlist[len(block) + 1:-len(".body.spice")] if netlist else ""
-        doc = stages_doc
-        if group and netlist.startswith(block + "."):
-            table = stages_doc.get("groups", {})
-            if group != "body" and group in table:
-                doc = {**stages_doc, "stages": table[group]}
+        doc = corner_stages_doc(block, netlist, key, stages_doc)
         wf = (c.get("artifacts") or {}).get("waveform")
         if not wf or not Path(wf).is_file():
             entry["errors"].append("no waveform artifact for this corner")
@@ -386,7 +397,7 @@ def vco_freq_table(data: dict, stages_doc: dict) -> list:
 
 def at_250(all_data: dict, keys: list) -> list:
     lines = ["  Per-block at the sim/pll-lock operating frequency (250 MHz output / divider input); "
-             "NOT summed (no N=25 divider and no 10 MHz PFD point was simulated):", "",
+             "NOT summed (no N=25 divider and no 10 MHz PFD point was simulated; `clk_buf` was simulated at 100 MHz only, so it has no row):", "",
              "  | Block | Case | I typ | P typ | P max over grid | max at |", "  |---|---|---|---|---|---|"]
     # VCO interpolated at 250 MHz
     def vco_val(k):
@@ -562,6 +573,9 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
 
     rollups = {spec[0]: rollup(all_data, grid, F_REF_OUT_HZ, spec) for spec in ROLLUPS}
     n_total = sum(len(keys_by_block[b]) for b in BLOCKS)
+    n_carried = sum(len(keys_by_block[b]) for b in carried)
+    counted = (f"({n_carried} of them carried forward, not re-simulated)"
+               if carried else "executed")
     envs = {b: (reports[b].get("environment") or {}) for b in BLOCKS}
     remote = {b: envs[b].get("remote_jobs") or ([envs[b]["remote"]] if envs[b].get("remote") else [])
               for b in BLOCKS}
@@ -663,7 +677,7 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
     verdict = ("PASS" if n_total and not n_incomplete and not unrolled and control["ok"]
                else "FAIL")
     L.append(
-        f"  - **Overall: {verdict}** ({n_total} block-corners executed, "
+        f"  - **Overall: {verdict}** ({n_total} block-corners {counted}, "
         f"{n_total - n_incomplete} fully reduced, {n_unresolved} unresolved stages, "
         f"{unrolled} of {sum(len(r) for r in rollups.values())} roll-up corners unavailable, "
         f"{n_dead} VCO stage(s) classed not oscillating, control "
