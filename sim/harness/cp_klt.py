@@ -71,15 +71,19 @@ Two deliberate differences from the local netlist, both mechanical:
     PDK-rooted targets to the executing host, so the local root is rewritten to
     `$PDK_ROOT` (which the fleet exports from `models.pdk`) before the deck is
     written. The rewritten deck is what is hashed and recorded.
-  * The unit's `.spiceinit` is shipped as a declared input, byte-for-byte the
-    repo's file, as the local backend writes it beside the netlist. That is
-    the one init mechanism the fleet's runner honours for a deck unit
-    (`options.ngspice_init` is ignored by the 0.9.0 runner: measured, a job
-    that declared it ran with ngspice's defaults, job `klt-sim-b78c29874f2a`),
-    so the route adds nothing to it -- in particular no thread pin: pinning
-    the shards to one thread was tried and made them about 25 % slower (90 s
-    vs 72 s per transient, jobs `klt-sim-f9dccabaf0ee` vs
-    `klt-sim-b78c29874f2a`).
+  * The unit's `.spiceinit` is shipped as a declared input: the repo's file
+    byte for byte, then `set num_threads=1` (`shard_spiceinit`). The
+    unit-staged file is the one init mechanism the fleet's runner uses for a
+    deck unit (`options.ngspice_init` was ignored by its 0.9.0 `klt`:
+    measured, a job that declared it ran with ngspice's defaults, job
+    `klt-sim-b78c29874f2a`), and it also displaces the runner's own pool pin,
+    so the pin has to be in the shipped bytes: unpinned, the eight ngspice
+    processes of the pool a point asks for oversubscribe the fleet instance
+    and a transient that takes 72 s alone had reached 268 ns of 3.2 us after
+    1800 s (job `klt-sim-b4bc2a9494a4`, 2026-12-25). The pin cost 25 % per
+    transient at the pool of 2 the old runner gave (90 s vs 72 s, jobs
+    `klt-sim-f9dccabaf0ee` vs `klt-sim-b78c29874f2a`), which is why it was
+    not shipped then.
 
 Failure policy
 --------------
@@ -133,6 +137,20 @@ DEFAULT_TRANSIENTS_PER_SHARD = 5
 #: budgets are preserved while multi-hour local whole-point budgets are not
 #: handed verbatim to one shard deck.
 DEFAULT_SHARD_TIMEOUT_S = 1800
+#: Appended to the repo's `.spiceinit` for a `cp` point's shard decks and to
+#: nothing else: one thread per ngspice. The pool a sharded point asks for
+#: runs up to `FLEET_PHYSICAL_CORES` ngspice processes on the fleet instance,
+#: and an unpinned ngspice starts an OpenMP team of its own, so eight of them
+#: oversubscribe a 16-vCPU instance catastrophically. Measured 2026-12-25
+#: (job `klt-sim-b4bc2a9494a4`, `m6i.4xlarge`, eight decks at once): each of
+#: the eight decks ran its whole 1800 s budget and its first transient had
+#: reached 268 ns of 3.2 us, about 350x slower than a deck alone. The
+#: unit-staged `.spiceinit` is the init the fleet's runner uses for a deck
+#: unit, so the pin has to be in the shipped bytes. Pinned, a transient cost
+#: 90 s against 72 s unpinned at a pool of 2 (2026-11-30, jobs
+#: `klt-sim-f9dccabaf0ee` vs `klt-sim-b78c29874f2a`), which is why the pin
+#: was not shipped when the runner gave every request that pool.
+SHARD_SPICEINIT_PIN = "set num_threads=1"
 
 #: Fleet-measured cost of one 3.2 us / 5 ps `pfd-cp` transient on the batch
 #: fleet, the per-deck model load included: about 72 s. Measured 2026-11-30
@@ -350,6 +368,15 @@ def shard_timeout_s_of(spec, unit_timeout_s: int) -> int:
     if getattr(spec, "shard_timeout_s", None) is not None:
         return int(spec.shard_timeout_s)
     return min(int(unit_timeout_s), DEFAULT_SHARD_TIMEOUT_S)
+
+
+def shard_spiceinit(repo_spiceinit_text: str) -> str:
+    """The `.spiceinit` shipped beside a `cp` point's shard decks: the repo's
+    file byte for byte, then `SHARD_SPICEINIT_PIN` on its own commented line.
+    Pure text, so the shipped file is the same for every point."""
+    text = repo_spiceinit_text if repo_spiceinit_text.endswith("\n") else repo_spiceinit_text + "\n"
+    return (text + "* sim/harness/cp_klt.py: one thread per shard deck; the pool a cp point asks "
+            "for oversubscribes the fleet instance otherwise (issue #625)\n" + SHARD_SPICEINIT_PIN + "\n")
 
 
 def shard_cost_s(spec, shard: CpShard, *, transient_s: float = FLEET_TRANSIENT_S) -> float:
@@ -640,9 +667,9 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         bdir = unit.work_dir / BATCH_DIR / unit.corner_id
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True)
-        # The repo's own file, byte for byte -- the one init the fleet's
-        # runner honours for a deck unit (see the module docstring).
-        (bdir / ".spiceinit").write_text(self._spiceinit.read_text())
+        # The repo's own file, byte for byte, then the one-thread pin the
+        # shard pool needs (see the module docstring).
+        (bdir / ".spiceinit").write_text(shard_spiceinit(self._spiceinit.read_text()))
         decks = []
         for shard in plan:
             deck_id = f"{unit.corner_id}{shard.deck_suffix}"
@@ -1147,7 +1174,9 @@ def execution_note(prov: dict) -> str:
         + ". Shard duration "
         + (f"min {durations['min']:.0f} s / max {durations['max']:.0f} s, {durations['sum']:.0f} s "
            "of engine time in all." if durations else "not reported.")
-        + " The only difference from the local netlist is this host's absolute PDK root rewritten "
-        "to `$PDK_ROOT`, which the fleet resolves from its own image (the model identity is the "
-        "image's, not the local pinned install)."
+        + " Two differences from the local run: this host's absolute PDK root rewritten "
+        "to `$PDK_ROOT`, which the fleet resolves from its own image (the model identity is "
+        "the image's, not the local pinned install), and one thread per shard deck "
+        "(`set num_threads=1` appended to the shipped `.spiceinit`; unpinned, the ngspice "
+        "processes of the pool a point asks for oversubscribe the fleet instance)."
     )

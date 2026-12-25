@@ -541,22 +541,41 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(req["options"]["timeout_s"], K.DEFAULT_SHARD_TIMEOUT_S)
         self.assertTrue(all(entry["timeout_s"] == K.DEFAULT_SHARD_TIMEOUT_S for entry in req["decks"]))
 
-    def test_shards_ship_the_repo_spiceinit_as_is(self):
-        # A unit-staged `.spiceinit` is the one init the fleet's runner
-        # honours for a deck unit (`options.ngspice_init` was ignored by its
-        # 0.9.0 klt), so the route ships the repo's file byte for byte and
-        # adds nothing to it -- in particular no thread pin, which was tried
-        # and made the shards about 25 % slower on the fleet.
+    def test_shards_ship_the_repo_spiceinit_then_the_one_thread_pin(self):
+        # A unit-staged `.spiceinit` is the init the fleet's runner uses for
+        # a deck unit (`options.ngspice_init` was ignored by its 0.9.0 klt),
+        # so the route ships the repo's file byte for byte -- then the
+        # one-thread pin: unpinned, the eight ngspice processes of the pool a
+        # point asks for oversubscribe the fleet instance (job
+        # `klt-sim-b4bc2a9494a4`, 2026-12-25). The pin is the route's own
+        # commented line, after the repo's settings, and nothing else changes.
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             klt = FakeKlt(SPEC)
             (unit,) = make_units(root)
             be = make_backend(root, SPEC, klt)
-            be._spiceinit.write_text("set ngbehavior=hsa\noption klu\n")
+            be._spiceinit.write_text("set ngbehavior=hsa\noption klu")
             be.stage([unit])
             shipped = (root / K.BATCH_DIR / unit.corner_id / ".spiceinit").read_text()
-        self.assertEqual(shipped, "set ngbehavior=hsa\noption klu\n")
-        self.assertNotIn("num_threads", shipped)
+        self.assertTrue(shipped.startswith("set ngbehavior=hsa\noption klu\n"))
+        self.assertEqual(shipped.splitlines()[-2][:len("* sim/harness/cp_klt.py")],
+                         "* sim/harness/cp_klt.py")
+        self.assertEqual(shipped.splitlines()[-1], "set num_threads=1")
+        self.assertEqual(shipped.count("set num_threads"), 1)
+
+    def test_shard_spiceinit_is_the_repo_file_then_the_pin(self):
+        # Pure text: the repo's settings first and unchanged (a missing final
+        # newline is added), then one commented pin line. Nothing else is
+        # touched, and the unsharded route never calls it.
+        self.assertEqual(K.shard_spiceinit("set ngbehavior=hsa\noption klu\n"),
+                         "set ngbehavior=hsa\noption klu\n"
+                         "* sim/harness/cp_klt.py: one thread per shard deck; the pool a cp point "
+                         "asks for oversubscribes the fleet instance otherwise (issue #625)\n"
+                         "set num_threads=1\n")
+        self.assertTrue(K.shard_spiceinit("set ngbehavior=hsa").startswith("set ngbehavior=hsa\n"))
+        repo = (SIM_DIR / "spiceinit").read_text()
+        self.assertTrue(K.shard_spiceinit(repo).startswith(repo))
+        self.assertEqual(repo.count("num_threads"), 0)  # the repo's file does not pin by itself
 
     def test_submit_uses_batch_backend_and_never_local(self):
         with tempfile.TemporaryDirectory() as d:
@@ -617,9 +636,9 @@ class RequestShapeTests(unittest.TestCase):
                      "over the 2 concurrent deck(s)", "`--batch-in-job-workers`",
                      "refused by the harness before anything is submitted",
                      "`options.max_workers` = 5", "the pool that ran was 2",
-                     "min 300 s / max 304 s", "klt 9.9.9"):
+                     "min 300 s / max 304 s", "klt 9.9.9",
+                     "one thread per shard deck (`set num_threads=1`"):
             self.assertIn(text, note)
-        self.assertNotIn("num_threads", note)
 
 
 class IngestTests(unittest.TestCase):
