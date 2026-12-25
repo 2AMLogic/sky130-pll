@@ -28,7 +28,7 @@
     },
     "9.analog": {
       "file": "signoff/evidence/attest-item9-analog.json",
-      "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68"
+      "content_hash": "sha256:b07697ebfa55a9822bce70a08f63f66dbbf838e4e959b949ad6c32e92c8e6137"
     },
     "9.digital": {
       "file": "signoff/evidence/attest-item9-digital.json",
