@@ -37,12 +37,13 @@ def _pin_xy(
     return (round(origin["x"] + port["x_um"], 3), round(origin["y"] + port["y_um"], 3))
 
 
-def _facing_margin(
+def facing_margin(
     pin: dict[str, str],
     reports: dict[str, dict[str, Any]],
     origins: dict[str, dict[str, float]],
     extent: tuple[float, float, float, float],
 ) -> float:
+    """How far a placed pin sits from the block edge its port faces (um)."""
     origin = origins[pin["block"]]
     port = next(p for p in reports[pin["block"]]["ports"] if p["name"] == pin["port"])
     x = origin["x"] + port["x_um"]
@@ -56,10 +57,25 @@ def _facing_margin(
     }[port["direction_deg"]]
 
 
-def _block_port_map(block: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+def block_port_map(block: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
+    """Every net inside one block mapped to the `{block, port}` pins on it.
+
+    Single-terminal nets included: the composition's router has nothing to
+    draw for them, but they are still where a block terminal lands
+    (`promoted_pins` below), so they belong in the map.
+    """
     nets: dict[str, list[dict[str, str]]] = {}
     for group in block["groups"]:
         if group["kind"] == "stdcell":
+            # A library cell is placed with no declared ports, so its nets
+            # cannot be named as {block, port} pairs. Deriving them from the
+            # cell's own pin labels (`blocks[].cell.ports_from_labels`,
+            # klayout-tools#2927) is measured on this design and not
+            # adopted: a derived port faces east by default and its via-drop
+            # landing pad breaks li1/met1 spacing inside the cell
+            # (klayout-tools#9525, #9526), and a parent composition naming
+            # a promoted one crashes (klayout-tools#9527) -- see
+            # `layout/pll/README.md`, "The divider's pins".
             continue
         for member in group["members"]:
             for port, net in member.get("ports", {}).items():
@@ -102,7 +118,7 @@ def plan_analog_hv_routes(
     bridge_side: str = "E",
 ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], tuple[str, str, float, float]]]:
     x0, y0, x1, y1 = extent
-    nets = _block_port_map(block)
+    nets = block_port_map(block)
     group_kind = {g["id"]: g["kind"] for g in block["groups"]}
     for group in block["groups"]:
         if group["kind"] != "mos_array":
@@ -261,7 +277,7 @@ def choose_clear_promoted_pins(
     extent: tuple[float, float, float, float],
     escapes: dict[tuple[str, str], tuple[str, str, float, float]],
 ) -> list[dict[str, Any]]:
-    by_net = _block_port_map(block)
+    by_net = block_port_map(block)
     pins: list[dict[str, Any]] = []
     for port in block["ports"]:
         candidates = by_net.get(port)
@@ -278,7 +294,7 @@ def choose_clear_promoted_pins(
                     continue
                 if (oside == "N" and oey <= py + 0.6) or (oside == "S" and oey >= py - 0.6):
                     min_dx = min(min_dx, abs(oex - px))
-            margin = _facing_margin(pin, reports, origins, extent)
+            margin = facing_margin(pin, reports, origins, extent)
             return (straight, min(min_dx, 2.0), -margin)
 
         best = max(candidates, key=pin_score)
@@ -292,7 +308,7 @@ def plan_loop_filter_routes(
     origins: dict[str, dict[str, float]],
     extent: tuple[float, float, float, float],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    nets = _block_port_map(block)
+    nets = block_port_map(block)
     group_kind = {g["id"]: g["kind"] for g in block["groups"]}
     res_ids = [g["id"] for g in block["groups"] if g["kind"] == "res_array"]
     cap_ids = [g["id"] for g in block["groups"] if g["kind"] == "mim_cap"]
@@ -415,7 +431,7 @@ def plan_loop_filter_routes(
             r_pin = next(p for p in cands if group_kind[p["block"]] == "res_array")
             pins.append({"net": port, **r_pin, "request": {"direction_deg": 270}})
         else:
-            best = min(cands, key=lambda p: _facing_margin(p, reports, origins, extent))
+            best = min(cands, key=lambda p: facing_margin(p, reports, origins, extent))
             pins.append({"net": port, **best})
     return connectivity, pins
 
