@@ -49,6 +49,7 @@ for _p in (REPO_ROOT, _BIN_DIR):
         sys.path.insert(0, str(_p))
 
 import hv_routing
+from hv_routing import block_port_map, facing_margin
 
 from sim.harness import klt_submit
 
@@ -1389,32 +1390,6 @@ def group_size(report: dict[str, Any]) -> tuple[float, float]:
     return bbox["x1"] - bbox["x0"], bbox["y1"] - bbox["y0"]
 
 
-def block_port_map(block: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
-    """Every net inside one block mapped to the `{block, port}` pins on it.
-
-    Single-terminal nets included: the composition's router has nothing to
-    draw for them, but they are still where a block terminal lands
-    (`promoted_pins` below), so they belong in the map.
-    """
-    nets: dict[str, list[dict[str, str]]] = {}
-    for group in block["groups"]:
-        if group["kind"] == "stdcell":
-            # A library cell is placed with no declared ports, so its nets
-            # cannot be named as {block, port} pairs. Deriving them from the
-            # cell's own pin labels (`blocks[].cell.ports_from_labels`,
-            # klayout-tools#2927) is measured on this design and not
-            # adopted: a derived port faces east by default and its via-drop
-            # landing pad breaks li1/met1 spacing inside the cell
-            # (klayout-tools#9525, #9526), and a parent composition naming
-            # a promoted one crashes (klayout-tools#9527) -- see
-            # `layout/pll/README.md`, "The divider's pins".
-            continue
-        for member in group["members"]:
-            for port, net in member.get("ports", {}).items():
-                nets.setdefault(net, []).append({"block": group["id"], "port": port})
-    return nets
-
-
 def block_connectivity(
     block: dict[str, Any], tap_ports: bool = False
 ) -> list[dict[str, Any]]:
@@ -1491,7 +1466,7 @@ def promoted_pins(
                 "net": port,
                 **min(
                     chosen_pool,
-                    key=lambda pin: _facing_margin(pin, reports, origins, extent),
+                    key=lambda pin: facing_margin(pin, reports, origins, extent),
                 ),
             }
         )
@@ -1871,26 +1846,6 @@ def plan_top_interblock_routes(
             updated["waypoints_um"] = [[px, y_r1_fb], [dx, y_r1_fb]]
         out.append(updated)
     return out
-
-
-def _facing_margin(
-    pin: dict[str, str],
-    reports: dict[str, dict[str, Any]],
-    origins: dict[str, dict[str, float]],
-    extent: tuple[float, float, float, float],
-) -> float:
-    """How far a placed pin sits from the block edge its port faces (um)."""
-    origin = origins[pin["block"]]
-    port = next(p for p in reports[pin["block"]]["ports"] if p["name"] == pin["port"])
-    x = origin["x"] + port["x_um"]
-    y = origin["y"] + port["y_um"]
-    x0, y0, x1, y1 = extent
-    return {
-        0: x1 - x,
-        180: x - x0,
-        90: y1 - y,
-        270: y - y0,
-    }[port["direction_deg"]]
 
 
 def top_connectivity(
