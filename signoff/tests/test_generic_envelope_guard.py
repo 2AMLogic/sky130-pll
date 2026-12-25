@@ -29,6 +29,11 @@ if str(REPO_ROOT) not in sys.path:
 
 from scripts.test_support import load_module, sha256_tag  # noqa: E402
 
+if str(REPO_ROOT / "measurements") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "measurements"))
+
+import aggregate  # noqa: E402
+
 guards = load_module("manifest_guards", SIGNOFF_DIR / "manifest_guards.py")
 
 
@@ -192,10 +197,20 @@ class CommittedItem8CitationTests(unittest.TestCase):
         )
         self.assertEqual(envelope["provenance"]["input"]["content_hash"], live)
 
-    def test_digital_partition_not_cited(self):
+    def test_digital_partition_cites_the_same_pinned_report(self):
         manifest = json.loads((SIGNOFF_DIR / "block-manifest.json").read_text())
         self.assertNotIn("8", manifest["evidence"])
-        self.assertNotIn("8.digital", manifest["evidence"])
+        self.assertEqual(manifest["evidence"]["8.digital"], manifest["evidence"]["8.analog"])
+
+    def test_report_carries_the_three_digital_figures(self):
+        """8.digital names Fmax, area and power (issue #856): the cited report
+        must keep evidence for each, or the citation has to come out."""
+        spec_rows = aggregate.parse_spec_rows(REPO_ROOT / "spec" / "target-spec.md")
+        records = aggregate.discover_evidence(REPO_ROOT)
+        data = aggregate.build_report(spec_rows, records, repo_root=REPO_ROOT)
+        self.assertTrue(data.fmax, "no current divider Fmax record")
+        self.assertIn("power", {r.block for r in data.rows[12]})
+        self.assertIn("area", {r.block for r in data.rows[18]})
 
 
 if __name__ == "__main__":

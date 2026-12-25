@@ -627,9 +627,10 @@ def _render_fmax_section(a, data: ReportData) -> None:
     a(
         "Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per "
         "cell` tables). This is the Fmax component of the digital characterization "
-        "that `signoff` item 8 names for a mixed-signal digital partition. It "
-        "**does not make item 8 met**. See row 12 for open-loop divider power under an ideal input "
-        "clock at N=4 and N=64. Item 8.digital still lacks divider area across the corner set (row 18). "
+        "that `signoff` item 8 names for a mixed-signal digital partition; on its own "
+        "it does not make item 8 met. See row 12 for open-loop divider power under an ideal input "
+        "clock at N=4 and N=64, and row 18 for divider area (drawn layout extent, "
+        "which does not vary across corners, with no budget set). "
         "Spec row 4 stays DRAFT. Each bound is an ideal-input "
         "result over a stated search grid and is only ever a verified-pass / "
         "adjacent-fail bracket, or a censored/inconclusive count."

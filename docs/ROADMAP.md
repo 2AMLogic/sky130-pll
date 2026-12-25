@@ -55,14 +55,14 @@ integrated LOCK detector exists (#260).
 - Rows 10, 16 and 18 have no evidence. `sim/pfd-cp`, `sim/loop-ripple` and
   `sim/pll-lock-mc-negative-control` hold zero records.
 
-**T1 checklist** (`klayout-tools==0.10.0`, eleven items, two partitions): 9 of
+**T1 checklist** (`klayout-tools==0.10.0`, eleven items, two partitions): 10 of
 22 rows met, `tier: null`.
 
 | Item | State | Owner |
 |---|---|---|
 | 1 Design sources, 9 Testbenches, 10 Hygiene | met, both partitions | none |
 | 3 DRC clean | met, both partitions, on the pre-routing record | #459 |
-| 8 Characterization report | met for analog; digital lacks divider area | none filed |
+| 8 Characterization report | met, both partitions; no area budget | none |
 | 2 Layout stream | unmet; the routed stream is not yet cited | #379 |
 | 4 LVS clean | unmet in the report; the match record exists, uncited | #380 (tracker) |
 | 5 Corner verification vs ratified spec | unmet; most rows are DRAFT | none |
@@ -105,8 +105,6 @@ start is filing what the record already asks for.
   worker pool it is asked for (operator ruling on #625, 2026-12-01).
 - **Standalone LOCK circuit (#260), then loop integration (#261, #231).**
   Unblocked by Now item 1's record passing.
-- **Divider area across the corner set**, the missing part of item 8's digital
-  row ([`signoff/README.md`](../signoff/README.md)). No issue is filed.
 - **Complete the power record.** A superseding `sim/power` record with every
   stage measured, so row 12 has a full input for a budget. No issue is filed.
 

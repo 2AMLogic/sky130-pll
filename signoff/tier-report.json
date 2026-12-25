@@ -9,9 +9,9 @@
   "tier": null,
   "t1_item_count": 22,
   "build_t1_item_count": 22,
-  "t1_met_count": 9,
+  "t1_met_count": 10,
   "unmet_reason_counts": {
-    "no_evidence": 13
+    "no_evidence": 12
   },
   "source_doc": "docs/design-evidence-tiers.md",
   "source_doc_content_hash": "sha256:6df22f04827861ce3f33e4a8753e1bcee7c78c79fdd806e2d04802efab2f05ca",
@@ -569,7 +569,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:1bfb9c27e4891cb7319484b4191b542d8c8c9b0bc06a55a8cc34d7f677eeb05b",
+        "content_hash": "sha256:a153514585972961fc299d129a5c5b60501deb8f4f78cf4ec29431d6cff511c7",
         "input_verified": true,
         "exit_status": 0,
         "attestation": {
@@ -585,10 +585,21 @@
       "partition_boundary": "The programmable integer-N feedback divider, design/divider/divider_intN.sch (netlist design/divider/netlist/divider_intN.spice), every gate of which is an instance of a sky130_fd_sc_hd standard cell. Hand-captured full-custom schematic: no RTL, no synthesis, no place-and-route.",
       "text": "one aggregated, current artifact summarizing per-spec-row performance across conditions, with the evidence record each verdict rests on (#309 tracks the aggregation tool). For a digital or mixed-signal digital partition this includes Fmax, area, and power across the corner set, not just functional pass/fail. Unlike every other T1 item, this one names no specific `klt` verb for its evidence, which may be a hand-assembled record (e.g. a committed Markdown characterization report) rather than one `klt` verb's own JSON output. `klt signoff --attest 8 --inventory FILE` (issue #4311) produces the generic envelope mechanically \u2014 report present, each spec row cited, each cited envelope present and passing its own `--check`, and for a digital partition Fmax/area/power bound per corner \u2014 and a met citation discloses whether the tool produced it; a bare hand-written envelope still grades. `klt signoff --manifest` grades it via an opt-in **generic evidence envelope** (`\"kind\": \"generic\"`, issue #1152) \u2014 a minimal, hand-rolled JSON wrapper asserting `status: \"pass\"|\"fail\"` for whatever record backs it. Item 8 is the only T1 item that accepts a *bare* generic envelope. Items 1, 2, 9 and 10 accept only the artifact-anchored form (issue #2718), and items 3\u20137 and 11 reject the generic kind entirely: see `docs/cli/signoff.md`'s \"Generic evidence (opt-in, non-`klt`-native)\" section for the envelope shape. The full opt-in kind -> item mapping (including kinds whose scope is currently empty) is published by `klt signoff --describe-grader` and the `klt signoff --help` epilog.",
       "notes": [],
-      "status": "unmet",
-      "reason": "no_evidence",
+      "status": "met",
+      "reason": null,
       "graded_by_build": true,
-      "citation": null
+      "citation": {
+        "file": "signoff/evidence/characterization-report.json",
+        "command": null,
+        "kind": "generic",
+        "check_status": "pass",
+        "content_hash": "sha256:a153514585972961fc299d129a5c5b60501deb8f4f78cf4ec29431d6cff511c7",
+        "input_verified": true,
+        "exit_status": 0,
+        "attestation": {
+          "tool_produced": false
+        }
+      }
     },
     {
       "tier": "T1",
@@ -684,7 +695,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
+        "content_hash": "sha256:bb540731eeee419cb2ec1730e5e4818f1e8de301e60c6201a7057079fe210bff",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -693,15 +704,15 @@
             "path": "signoff/inventory/item10.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
+          "content_hash": "sha256:bb540731eeee419cb2ec1730e5e4818f1e8de301e60c6201a7057079fe210bff",
           "input_verified": true,
-          "summary": "T1 item 10 (Repo hygiene): 26/26 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 10 (Repo hygiene): 27/27 attestation checks passed (klt signoff --attest)",
           "source": "signoff/inventory/item10.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 26,
-            "passed_count": 26,
+            "check_count": 27,
+            "passed_count": 27,
             "description": "Item 10: README, LICENSE, the CI workflow, and the spec tree, plus the PDK-free CI command (local_only: --check skips it and carries the committed outcome, because CI runs `npm run check:ci` as its own step just before `run-signoff.sh --check`). The PDK smoke job is label/schedule-gated and needs the PDK, so it is not declared; run-signoff.sh --check is the re-attestation itself and is not declared (it would recurse)."
           }
         }
@@ -723,7 +734,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
+        "content_hash": "sha256:bb540731eeee419cb2ec1730e5e4818f1e8de301e60c6201a7057079fe210bff",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -732,15 +743,15 @@
             "path": "signoff/inventory/item10.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:bd06b5593a774137851f60c854b4093fdceb42784e55bd48d7ecf62f048e6c92",
+          "content_hash": "sha256:bb540731eeee419cb2ec1730e5e4818f1e8de301e60c6201a7057079fe210bff",
           "input_verified": true,
-          "summary": "T1 item 10 (Repo hygiene): 26/26 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 10 (Repo hygiene): 27/27 attestation checks passed (klt signoff --attest)",
           "source": "signoff/inventory/item10.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 26,
-            "passed_count": 26,
+            "check_count": 27,
+            "passed_count": 27,
             "description": "Item 10: README, LICENSE, the CI workflow, and the spec tree, plus the PDK-free CI command (local_only: --check skips it and carries the committed outcome, because CI runs `npm run check:ci` as its own step just before `run-signoff.sh --check`). The PDK smoke job is label/schedule-gated and needs the PDK, so it is not declared; run-signoff.sh --check is the re-attestation itself and is not declared (it would recurse)."
           }
         }

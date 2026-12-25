@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-21T06:55:15Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-25T14:54:07Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -75,7 +75,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 |  |  |  | sim/pll-pex (20261212-115357-aff3100) | PASS | `sim/pll-pex/records/20261212-115357-aff3100.md` |
 | 16 | Lock detector | digital `lock` output; assert window + hysteresis criteria | No evidence | -- | -- |
 | 17 | Standby / power-down | no power-down mode in v1 (always-on) | No evidence | -- | -- |
-| 18 | Area | a budget, not a result (no layout exists) | No evidence | -- | -- |
+| 18 | Area | a budget, not a result (no budget set; drawn layout extent is recorded, see `layout/area/`) | layout/area (20261225-145343-96eec83) | PASS | `layout/area/reports/20261225-145343-96eec83/record.md` |
 | 19 | Process corners | sky130's five standard MOS/BJT process corners: `tt`, `ff`, `ss`, `sf`, `fs` — **RATIFIED 2026-08-2… | No evidence | -- | -- |
 | 20 | Operating temperature range | −40 °C to 125 °C, sampled at −40 / 27 / 125 °C — **RATIFIED 2026-08-27 (DR-003, #77)** | No evidence | -- | -- |
 
@@ -139,7 +139,7 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 
 ## Divider Fmax boundaries (digital characterization, Fmax component only)
 
-Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` tables). This is the Fmax component of the digital characterization that `signoff` item 8 names for a mixed-signal digital partition. It **does not make item 8 met**. See row 12 for open-loop divider power under an ideal input clock at N=4 and N=64. Item 8.digital still lacks divider area across the corner set (row 18). Spec row 4 stays DRAFT. Each bound is an ideal-input result over a stated search grid and is only ever a verified-pass / adjacent-fail bracket, or a censored/inconclusive count.
+Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` tables). This is the Fmax component of the digital characterization that `signoff` item 8 names for a mixed-signal digital partition; on its own it does not make item 8 met. See row 12 for open-loop divider power under an ideal input clock at N=4 and N=64, and row 18 for divider area (drawn layout extent, which does not vary across corners, with no budget set). Spec row 4 stays DRAFT. Each bound is an ideal-input result over a stated search grid and is only ever a verified-pass / adjacent-fail bracket, or a censored/inconclusive count.
 
 | Modulus N | Cells | Status counts | Lowest verified pass across bracketed cells (MHz) | At corner (process / deg C / V) | Adjacent failing probe in that cell (MHz) | Citation |
 |---|---|---|---|---|---|---|
@@ -151,9 +151,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 168
-- Current (non-superseded): 94
+- Evidence records scanned: 169
+- Current (non-superseded): 95
 - Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 74
-- Spec-row citation stated by the record itself: 89
+- Spec-row citation stated by the record itself: 90
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**
