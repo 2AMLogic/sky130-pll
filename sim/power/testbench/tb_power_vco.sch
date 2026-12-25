@@ -25,7 +25,7 @@ C {devices/lab_pin.sym} 130 0 0 0 {name=p4 sig_type=std_logic lab=CLK}
 C {devices/vsource.sym} 600 0 0 0 {name=V1 value=1.8 savecurrent=false}
 C {devices/lab_pin.sym} 600 -30 0 0 {name=pv1 sig_type=std_logic lab=VDD}
 C {devices/gnd.sym} 600 30 0 0 {name=lg1 lab=GND}
-C {devices/vsource.sym} 800 0 0 0 {name=V2 value="pwl(0n 0.0 100n 0.0 102n 0.7 350n 0.7 352n 0.725 600n 0.725 602n 0.75 850n 0.75 852n 0.775 1100n 0.775 1102n 0.8 1350n 0.8 1352n 0.825 1600n 0.825 1602n 0.85 1850n 0.85 1852n 0.875 2100n 0.875 2102n 0.9 2350n 0.9 2352n 0.95 2600n 0.95 2602n 1.0 2850n 1.0 2852n 1.2 3100n 1.2 3102n 1.6)" savecurrent=false}
+C {devices/vsource.sym} 800 0 0 0 {name=V2 value="pwl(0n 0.0 100n 0.0 102n 0.65 21850n 0.65 21852n 0.675 30350n 0.675 30352n 0.7 34000n 0.7 34002n 0.725 35750n 0.725 35752n 0.75 36700n 0.75 36702n 0.775 37050n 0.775 37052n 0.8 37300n 0.8 37302n 0.825 37550n 0.825 37552n 0.85 37800n 0.85 37802n 0.875 38050n 0.875 38052n 0.9 38300n 0.9 38302n 0.95 38550n 0.95 38552n 1.0 38800n 1.0 38802n 1.2 39050n 1.2 39052n 1.6)" savecurrent=false}
 C {devices/lab_pin.sym} 800 -30 0 0 {name=ps1 sig_type=std_logic lab=VCTRL}
 C {devices/gnd.sym} 800 30 0 0 {name=lgs1 lab=GND}
 C {devices/code.sym} 1300 300 0 0 {name=EXTRA

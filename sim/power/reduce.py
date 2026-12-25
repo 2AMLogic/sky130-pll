@@ -53,6 +53,12 @@ from harness.measure import edge_times  # noqa: E402  (proven crossing extractor
 # harness uses for clock nodes).
 HYSTERESIS_FRAC = 0.15
 
+# A stage may be classed "not oscillating" only if the alignment node showed no
+# edge AND moved less than this fraction of the supply, over a settled window of
+# at least DEAD_MIN_WINDOW_S. Anything else with too few edges is unresolved.
+DEAD_SWING_FRAC = 0.10
+DEAD_MIN_WINDOW_S = 5e-6
+
 
 class PowerError(ValueError):
     pass
@@ -134,6 +140,8 @@ class StageResult:
     cycles: int | None = None
     edges_in_window: int | None = None
     extra: dict = field(default_factory=dict)
+    not_oscillating: bool = False  # i_a is then the static current of the window
+    swing_v: float | None = None  # peak-to-peak of the alignment node (that class)
 
 
 def reduce_stage(wave: dict, stage: dict, *, align_node: str, supply_v: float,
@@ -156,7 +164,7 @@ def reduce_stage(wave: dict, stage: dict, *, align_node: str, supply_v: float,
         node = _col(wave, align_node)
     except PowerError as exc:
         return fail(str(exc))
-    rising, _falling = edge_times(
+    rising, falling = edge_times(
         times, node, 0.5 * supply_v, hysteresis_frac * supply_v
     )
 
@@ -175,6 +183,19 @@ def reduce_stage(wave: dict, stage: dict, *, align_node: str, supply_v: float,
         return fail(f"unknown stage kind {kind!r}")
     cycles = int(stage["cycles"])
     in_stage = [e for e in rising if t_from <= e <= t_to]
+    if (stage.get("may_not_oscillate") and not in_stage
+            and not any(t_from <= e <= t_to for e in falling)
+            and t_to - t_from >= DEAD_MIN_WINDOW_S):
+        seen = [v for t, v in zip(times, node) if t_from <= t <= t_to]
+        swing = max(seen) - min(seen) if seen else None
+        if swing is not None and swing < DEAD_SWING_FRAC * supply_v:
+            try:
+                i_a = -window_mean(times, i_vec, t_from, t_to)
+            except PowerError as exc:
+                return fail(str(exc))
+            return StageResult(sid, kind, label, True, i_a=i_a, p_w=i_a * supply_v,
+                               window=(t_from, t_to), cycles=0, edges_in_window=0,
+                               not_oscillating=True, swing_v=swing)
     if len(in_stage) < cycles + 1:
         return fail(
             f"only {len(in_stage)} rising edges of {align_node} in "

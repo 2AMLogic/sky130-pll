@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the sky130-pll supply-current / power campaign inputs (issue #233).
 
-For each block (`vco`, `divider-n4`, `divider-n64`, `pfd-cp`) this writes, under
+For each block (`vco`, `divider-n4`, `divider-n64`, `pfd-cp`, `clk-buf`) this writes, under
 `sim/power/testbench/`:
 
     tb_power_<block>.sch       xschem testbench (DUT + V1 + stimulus sources)
@@ -14,6 +14,10 @@ For each block (`vco`, `divider-n4`, `divider-n64`, `pfd-cp`) this writes, under
 The stage tables below are the single source of truth for the stimulus: the
 schematic's PWL / pulse cards, the request's transient length and the reducer's
 measurement windows are all emitted from them, so they cannot drift apart.
+
+The VCO ladder's stage lengths depend on the process x temperature group, so it
+also gets one `vco.<group>.body.spice` / `.request.json` per group, sized from
+the frequencies an earlier record measured there (issue #855).
 
     python3 sim/power/build.py            # regenerate everything
     python3 sim/power/build.py --check    # exit 1 if a committed file is stale
@@ -37,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tempfile
@@ -72,13 +77,77 @@ def _fmt_t(t_s: float) -> str:
     return f"{t_s * 1e9:.4f}".rstrip("0").rstrip(".") + "n"
 
 
-def vco_block() -> dict:
-    """VCTRL ladder. Stage 0 holds VCTRL at 0 V (starving branch off: the ring
-    is quiescent -> static / leakage reference); later stages hold VCTRL at
-    increasing values spanning the free-running range sim/vco characterizes
-    plus a lower tail that brackets 100 MHz at every corner."""
-    ladder = [0.70, 0.725, 0.75, 0.775, 0.80, 0.825, 0.85, 0.875, 0.90, 0.95, 1.00, 1.20, 1.60]
-    idle_len, seg, settle, cycles = 100.0, 250.0, 100.0, 3
+# The record whose measured (or bounded) VCO frequencies size the stage windows.
+# It is committed, append-only evidence, so regeneration stays deterministic.
+SIZING_REDUCED = (
+    REPO_ROOT / "sim" / "power" / "reports" / "20261221-062409-3d1ce82" / "reduced.json"
+)
+SIZING_WINDOW_S = 150e-9  # that run's settled window (250 ns stage - 100 ns settle)
+VCO_LADDER = [0.65, 0.675, 0.70, 0.725, 0.75, 0.775, 0.80, 0.825, 0.85, 0.875,
+              0.90, 0.95, 1.00, 1.20, 1.60]
+VCO_CYCLES = 3
+
+
+def group_name(process: str, temp_c: float) -> str:
+    """Window group of a PVT point: one netlist per process x temperature."""
+    return f"{process}_{'m' if temp_c < 0 else ''}{abs(int(temp_c))}"
+
+
+def estimate_frequency(stages: dict, vctrl: float) -> tuple:
+    """(f_est_hz, measured) of one PVT point at `vctrl`, from the sizing record.
+
+    A stage that record measured is used as is. A lower one is extrapolated
+    geometrically from the two lowest measured stages, the per-25 mV ratio
+    growing 10 % per step (it steepens towards subthreshold), and capped by
+    the edge-count bound where the record saw the stage but could not reduce it.
+    This sizes a WINDOW only; no reported figure comes from it.
+    """
+    known = {int(sid[1:]) / 1000: s["f_hz"] for sid, s in stages.items()
+             if sid.startswith("v") and s["ok"] and s["f_hz"]}
+    if vctrl in known:
+        return known[vctrl], True
+    lo1, lo2 = sorted(known)[:2]
+    ratio = (known[lo2] / known[lo1]) ** (0.025 / (lo2 - lo1))
+    f = known[lo1]
+    for k in range(1, int(round((lo1 - vctrl) / 0.025)) + 1):
+        f /= ratio * 1.1 ** k
+    old = stages.get(f"v{int(round(vctrl * 1000)):04d}")
+    if old is not None and old["edges"] is not None:
+        f = min(f, (old["edges"] + 1) / SIZING_WINDOW_S)
+    return f, False
+
+
+def stage_window_ns(f_est_hz: float, measured: bool) -> tuple:
+    """(length, settle) in ns. 250/100 ns for fast stages (the earlier record's
+    stimulus); a slow stage settles 1.5 periods and then has room for 1.5x
+    (measured estimate) or 3x (extrapolated) the cycles + 2 periods needed."""
+    period = 1e9 / f_est_hz
+    settle = max(100.0, 1.5 * period)
+    margin = 1.5 if measured else 3.0
+    length = max(250.0, settle + margin * (VCO_CYCLES + 2) * period)
+    return 50.0 * math.ceil(length / 50.0), round(settle, 1)
+
+
+def vco_windows() -> dict:
+    """{group: [(length_ns, settle_ns) per ladder step]}, sized at the slowest
+    supply of each process x temperature group."""
+    points = json.loads(SIZING_REDUCED.read_text())["vco"].values()
+    out = {}
+    for proc in PROCESS_CORNERS:
+        for temp in TEMPS_C:
+            mine = [p["stages"] for p in points
+                    if p["process"] == proc and p["temp_c"] == temp]
+            assert len(mine) == len(SUPPLIES_V), (proc, temp)
+            out[group_name(proc, temp)] = [
+                max(stage_window_ns(*estimate_frequency(st, v)) for st in mine)
+                for v in VCO_LADDER
+            ]
+    return out
+
+
+def vco_stimulus(windows: list) -> tuple:
+    """(stages, PWL text, tran_stop) of the VCTRL ladder with these windows."""
+    idle_len = 100.0
     stages = [
         {"id": "idle", "kind": "idle", "label": "VCTRL=0.00V (idle)", "vctrl": 0.0,
          "t0": ns(0), "t1": ns(idle_len), "settle": ns(60)}
@@ -86,19 +155,35 @@ def vco_block() -> dict:
     t = idle_len
     pwl = [(0.0, 0.0)]
     prev = 0.0
-    for v in ladder:
+    for v, (length, settle) in zip(VCO_LADDER, windows):
         pwl.append((t, prev))
         pwl.append((t + 2.0, v))
         stages.append({
             "id": f"v{int(round(v * 1000)):04d}", "kind": "active",
             "label": f"VCTRL={v:.3f}V", "vctrl": v,
-            "t0": ns(t), "t1": ns(t + seg), "settle": ns(settle), "cycles": cycles,
+            "t0": ns(t), "t1": ns(t + length), "settle": ns(settle),
+            "cycles": VCO_CYCLES, "may_not_oscillate": True,
         })
         prev = v
-        t += seg
+        t += length
     pwl_text = "pwl(" + " ".join(f"{_fmt_t(ns(a))} {b}" for a, b in pwl) + ")"
+    return stages, pwl_text, _fmt_t(ns(t))
+
+
+def vco_block() -> dict:
+    """VCTRL ladder. Stage 0 holds VCTRL at 0 V (starving branch off: the ring
+    is quiescent -> static / leakage reference); later stages hold VCTRL at
+    increasing values that bracket 100 MHz at every corner.
+
+    Stage lengths are per window group (`groups`, one netlist and request each:
+    a `klt sim` request has one netlist and one `tran` length). The block itself
+    carries the envelope (each stage at its longest), so `vco.request.json`
+    remains a runnable 45-point request."""
+    windows = vco_windows()
+    envelope = [max(w[i] for w in windows.values()) for i in range(len(VCO_LADDER))]
+    stages, pwl_text, tran_stop = vco_stimulus(envelope)
     code = ".ic v(xxxvco.ring0)=0\n"
-    return {
+    block = {
         "sources": [("v", "V2", "VCTRL", pwl_text)],
         "name": "vco",
         "dut": "design/vco/vco_ring5.sym",
@@ -106,7 +191,7 @@ def vco_block() -> dict:
         "pins": {"VDD": "VDD", "GND": "GND", "VCTRL": "VCTRL", "CLK": "CLK"},
         "code": code, "stdcells": False,
         "align_node": "v(clk)", "save": ["v(clk)", "i(v1)", "v(vctrl)"],
-        "tran_step": "50p", "tran_stop": f"{_fmt_t(ns(t))}", "uic": True,
+        "tran_step": "50p", "tran_stop": tran_stop, "uic": True,
         "stages": stages,
         "title": "sky130 vco_ring5 supply-current campaign",
         "timeout_s": 3600,
@@ -116,6 +201,15 @@ def vco_block() -> dict:
             "absent CLK load draw nothing from V1)"
         ),
     }
+    groups = {}
+    for proc in PROCESS_CORNERS:
+        for temp in TEMPS_C:
+            name = group_name(proc, temp)
+            g_stages, g_pwl, g_stop = vco_stimulus(windows[name])
+            groups[name] = {"process": proc, "temp_c": temp, "stages": g_stages,
+                            "pwl": g_pwl, "tran_stop": g_stop}
+    block["groups"] = groups
+    return block
 
 
 def divider_block(n: int) -> dict:
@@ -268,11 +362,51 @@ def pfd_block() -> dict:
     }
 
 
+def clk_buf_block() -> dict:
+    """Output buffer at 100 MHz into the 1 pF `CLK` load of DR-008.
+
+    Stage 0 is idle (CLKIN held low); the active stage drives CLKIN with a
+    rail-to-rail 100 MHz clock. i(V1) includes the current that charges the
+    load through the buffer."""
+    stages = [
+        {"id": "idle", "kind": "idle", "label": "CLKIN held low (idle)",
+         "f_in_hz": 0.0, "t0": ns(0), "t1": ns(107.0), "settle": ns(60)},
+        {"id": "f100m", "kind": "active", "label": "100 MHz input, 1 pF load",
+         "f_in_hz": 100e6, "t0": ns(107.0), "t1": ns(367.0), "settle": ns(40.0),
+         "cycles": 20},
+    ]
+    sources = [
+        ("v", "VCK100", "CK100", "pulse(0 1 0 100p 100p 4.9n 10n)"),
+        ("v", "VEN", "EN", f"pwl(0 0 107n 0 107.1n 1)"),
+        ("b", "BCLKIN", "CLKIN", "v(VDD)*v(CK100)*v(EN)"),
+    ]
+    return {
+        "sources": sources,
+        "name": "clk-buf",
+        "dut": "design/clk-buf/clk_buf.sym",
+        "dut_name": "XXBUF",
+        "pins": {"VDD": "VDD", "GND": "GND", "CLKIN": "CLKIN", "CLKOUT": "CLK"},
+        "loads": [("CLK", "1p")],
+        "code": "", "stdcells": False,
+        "align_node": "v(clk)", "save": ["v(clk)", "i(v1)", "v(clkin)"],
+        "tran_step": "20p", "tran_stop": "367n", "uic": False,
+        "stages": stages,
+        "title": "sky130 clk_buf supply-current campaign",
+        "timeout_s": 3600,
+        "note": (
+            "design/clk-buf/clk_buf.sch with an ideal rail-to-rail CLKIN source and "
+            "a lumped 1 pF load on CLKOUT (DR-008); i(V1) includes the current "
+            "that charges the load"
+        ),
+    }
+
+
 BLOCKS = {
     "vco": vco_block,
     "divider-n4": lambda: divider_block(4),
     "divider-n64": lambda: divider_block(64),
     "pfd-cp": pfd_block,
+    "clk-buf": clk_buf_block,
 }
 
 
@@ -316,8 +450,10 @@ def schematic_text(b: dict) -> str:
                     ("NSEL5", -130, 140), ("FBCLK", 130, 0)],
         "pfd": [("VDD", 0, -120), ("GND", 0, 120), ("REF", -130, -40),
                 ("DIV", -130, 40), ("CP", 130, 0)],
+        "clk-buf": [("VDD", 0, -80), ("GND", 0, 80), ("CLKIN", -130, 0),
+                    ("CLKOUT", 130, 0)],
     }
-    key = "vco" if b["name"] == "vco" else ("pfd" if b["name"] == "pfd-cp" else "divider")
+    key = {"vco": "vco", "pfd-cp": "pfd", "clk-buf": "clk-buf"}.get(b["name"], "divider")
     for i, (pin, x, y) in enumerate(geom[key], start=1):
         net = b["pins"][pin]
         out.append(
@@ -338,6 +474,12 @@ def schematic_text(b: dict) -> str:
             )
         out.append(f"C {{devices/lab_pin.sym}} {x} -30 0 0 {{name=ps{i} sig_type=std_logic lab={net}}}")
         out.append(f"C {{devices/gnd.sym}} {x} 30 0 0 {{name=lgs{i} lab=GND}}")
+    for i, (net, value) in enumerate(b.get("loads", []), start=1):
+        y = 300 * i
+        out.append(f"C {{devices/capa.sym}} 600 {y} 0 0 {{name=CL{i} m=1 value={value} "
+                   "footprint=1206 device=\"ceramic capacitor\"}")
+        out.append(f"C {{devices/lab_pin.sym}} 600 {y - 30} 0 0 {{name=pl{i} sig_type=std_logic lab={net}}}")
+        out.append(f"C {{devices/gnd.sym}} 600 {y + 30} 0 0 {{name=lgl{i} lab=GND}}")
     code = b["code"]
     if b["stdcells"]:
         code = ("** std-cell subckt library for the divider's gates (resolved on the executing host)\n"
@@ -376,6 +518,17 @@ def to_body(text: str) -> str:
     # Machine-local PDK roots -> the portable form the executing host resolves.
     body = re.sub(r"/[^\s]*/sky130A/libs\.ref", "$PDK_ROOT/sky130A/libs.ref", body)
     return body
+
+
+def with_stimulus(body: str, source: tuple, pwl: str) -> str:
+    """`body` with the value of one voltage source's card (including its `+`
+    continuation lines, which xschem adds to long cards) replaced by `pwl`."""
+    _kind, name, net, _value = source
+    card = re.compile(rf"^({name} {net} GND )pwl\(.*\n(?:\+.*\n)*", re.MULTILINE)
+    out, n = card.subn(lambda m: f"{m.group(1)}{pwl}\n", body)
+    if n != 1:
+        raise SystemExit(f"stimulus card {name} found {n} times in the netlist")
+    return out
 
 
 def request_for(b: dict, body_name: str) -> dict:
@@ -445,12 +598,25 @@ def build_block(b: dict, pdk=None) -> dict:
         "note": b["note"],
     }
     req = request_for(b, f"{b['name']}.body.spice")
-    return {
+    groups = b.get("groups", {})
+    if groups:
+        stages["groups"] = {g: v["stages"] for g, v in groups.items()}
+    files = {
         sch_name: sch_text,
         f"{b['name']}.body.spice": body,
         f"{b['name']}.stages.json": json.dumps(stages, indent=2) + "\n",
         f"{b['name']}.request.json": json.dumps(req, indent=2) + "\n",
     }
+    # Window groups: the same netlist with only the stimulus timing changed.
+    for name, g in groups.items():
+        stem = f"{b['name']}.{name}"
+        files[f"{stem}.body.spice"] = with_stimulus(body, b["sources"][0], g["pwl"])
+        g_req = request_for({**b, "stages": g["stages"], "tran_stop": g["tran_stop"]},
+                            f"{stem}.body.spice")
+        g_req["corners"]["process"] = [g["process"]]
+        g_req["corners"]["temperature_c"] = [g["temp_c"]]
+        files[f"{stem}.request.json"] = json.dumps(g_req, indent=2) + "\n"
+    return files
 
 
 def main(argv=None) -> int:

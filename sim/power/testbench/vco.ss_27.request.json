@@ -1,0 +1,116 @@
+{
+  "netlist": "vco.ss_27.body.spice",
+  "engine": "ngspice",
+  "models": {
+    "pdk": "sky130A",
+    "lib": "libs.tech/ngspice/sky130.lib.spice"
+  },
+  "corners": {
+    "process": [
+      "ss"
+    ],
+    "supply_v": {
+      "v1": [
+        1.62,
+        1.8,
+        1.98
+      ]
+    },
+    "temperature_c": [
+      27
+    ]
+  },
+  "analysis": {
+    "kind": "tran",
+    "args": "50p 9500n uic"
+  },
+  "measurements": [
+    {
+      "name": "i_xchk_idle",
+      "spice": ".meas tran i_xchk_idle AVG i(v1) FROM=50n TO=100n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0650",
+      "spice": ".meas tran i_xchk_v0650 AVG i(v1) FROM=1825n TO=3550n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0675",
+      "spice": ".meas tran i_xchk_v0675 AVG i(v1) FROM=4425n TO=5300n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0700",
+      "spice": ".meas tran i_xchk_v0700 AVG i(v1) FROM=5800n TO=6300n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0725",
+      "spice": ".meas tran i_xchk_v0725 AVG i(v1) FROM=6500n TO=6700n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0750",
+      "spice": ".meas tran i_xchk_v0750 AVG i(v1) FROM=6850n TO=7000n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0775",
+      "spice": ".meas tran i_xchk_v0775 AVG i(v1) FROM=7125n TO=7250n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0800",
+      "spice": ".meas tran i_xchk_v0800 AVG i(v1) FROM=7375n TO=7500n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0825",
+      "spice": ".meas tran i_xchk_v0825 AVG i(v1) FROM=7625n TO=7750n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0850",
+      "spice": ".meas tran i_xchk_v0850 AVG i(v1) FROM=7875n TO=8000n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0875",
+      "spice": ".meas tran i_xchk_v0875 AVG i(v1) FROM=8125n TO=8250n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0900",
+      "spice": ".meas tran i_xchk_v0900 AVG i(v1) FROM=8375n TO=8500n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v0950",
+      "spice": ".meas tran i_xchk_v0950 AVG i(v1) FROM=8625n TO=8750n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v1000",
+      "spice": ".meas tran i_xchk_v1000 AVG i(v1) FROM=8875n TO=9000n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v1200",
+      "spice": ".meas tran i_xchk_v1200 AVG i(v1) FROM=9125n TO=9250n",
+      "unit": "A"
+    },
+    {
+      "name": "i_xchk_v1600",
+      "spice": ".meas tran i_xchk_v1600 AVG i(v1) FROM=9375n TO=9500n",
+      "unit": "A"
+    }
+  ],
+  "options": {
+    "timeout_s": 3600,
+    "keep_artifacts": true,
+    "waveforms": true,
+    "save_mode": "netlist"
+  },
+  "backend": "batch"
+}

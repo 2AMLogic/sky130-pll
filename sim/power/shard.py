@@ -12,7 +12,9 @@ Measured serial cost of one tt/1.80 V/27 C point on a shared worker (local
 divider-n64 300 s. A shard's serial cost must stay well under 3600 s at the
 slow corners, so:
 
-    vco, divider-n4, pfd-cp   one shard per process corner     9 points  (~10-15 min)
+    divider-n4, pfd-cp,       one shard per process corner     9 points  (~10-15 min)
+    clk-buf
+    vco                       one shard per process x temp     3 points  (window group)
     divider-n64               one shard per process x supply   3 points  (~15 min)
 
     python3 sim/power/shard.py --out DIR            # all blocks
@@ -39,10 +41,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TB_DIR = HERE / "testbench"
 
-BLOCKS = ["vco", "divider-n4", "divider-n64", "pfd-cp"]
+BLOCKS = ["vco", "divider-n4", "divider-n64", "pfd-cp", "clk-buf"]
 # Axes a shard is split along (the rest stay whole inside the shard).
 SPLIT_AXES = {
-    "vco": ("process",),
+    "clk-buf": ("process",),
     "divider-n4": ("process",),
     "pfd-cp": ("process",),
     "divider-n64": ("process", "supply"),
@@ -62,7 +64,12 @@ def unit_timeout_s(units: int) -> int:
 
 
 def shard_requests(block: str, request: dict) -> list[dict]:
-    """Partition `request`'s PVT grid into one request per cell of SPLIT_AXES."""
+    """Partition `request`'s PVT grid into one request per cell of SPLIT_AXES.
+
+    `vco` is not split here: `build.py` already writes one request per window
+    group (process x temperature, each with its own stage lengths)."""
+    if block == "vco":
+        return group_requests(request)
     axes = SPLIT_AXES[block]
     corners = request["corners"]
     supplies = corners["supply_v"]["v1"]
@@ -76,6 +83,17 @@ def shard_requests(block: str, request: dict) -> list[dict]:
             r["corners"]["supply_v"] = {"v1": [vdd]}
         r.setdefault("options", {})["timeout_s"] = unit_timeout_s(len(grid_points(r)))
         out.append(r)
+    return out
+
+
+def group_requests(request: dict) -> list[dict]:
+    out = []
+    for proc in request["corners"]["process"]:
+        for temp in request["corners"]["temperature_c"]:
+            name = f"{proc}_{'m' if temp < 0 else ''}{abs(int(temp))}"
+            r = json.loads((TB_DIR / f"vco.{name}.request.json").read_text())
+            r["options"]["timeout_s"] = unit_timeout_s(len(grid_points(r)))
+            out.append(r)
     return out
 
 
