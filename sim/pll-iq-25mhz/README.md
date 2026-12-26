@@ -94,12 +94,13 @@ with the pin the harness now ships (`sim/harness/README.md`, "Thread pin of a
 multi-deck set"). The unsharded route had shipped the repo's `.spiceinit`
 unpinned, the fleet's runner image reported `klt` 0.10.0 on 2026-12-26
 (`sim/pfd-cp-resolution/records/20261226-101643-644e10a.md`), and 0.10.0
-pins nothing for a deck list on its own. A nine-deck row at `--jobs 8` would
-have met the collapse the `cp` route measured on 2026-12-25 (job
-`klt-sim-b4bc2a9494a4`: eight unpinned decks, about 350x slower than a deck
-alone); by that measurement a row would have returned nine timed-out points. The fleet's `simlong` rows are
-16-vCPU `m7i.4xlarge` and `m6i.4xlarge` (8 physical cores), so eight pinned
-decks fill one row exactly.
+pins nothing for a deck list on its own. In the 2026-12-25 charge-pump
+benchmark (job `klt-sim-b4bc2a9494a4`), eight unpinned decks ran about
+350 times slower than a deck alone. Extrapolating that slowdown to the
+nine-deck loaded I/Q row at `--jobs 8` suggested all nine points could
+time out. The fleet never launched the I/Q row. Its requested pool of eight
+matches the eight physical cores on the 16-vCPU `m7i.4xlarge` and
+`m6i.4xlarge` instances in the `simlong` profile.
 
 **Fleet admission.** The re-staged job stayed `pending` for 56 minutes of
 capacity wait across three `klt --wait-for-capacity 600` passes; the first,
@@ -142,8 +143,8 @@ were cancelled so none launches later without a driver waiting for it.
   with room for 16 vCPU, or the two finished-job reservations retired by the
   fleet operator's `reconcile`.
 - Then the procedure above, unchanged: one row first, read its cost, longest
-  deck and pool width, then the other nine. The pin ships with every row of
-  two or more decks; a record's Execution bullet says so when it does.
+  deck and pool width, then the other nine. At `--jobs 8`, each request
+  with two or more decks ships the pin and the record identifies it.
 - Each row takes about an hour of job wall at the README's estimate. Budget
   the session for the wait as well as the run: this attempt spent 84 minutes
   in the queue across two submissions before a single deck started.

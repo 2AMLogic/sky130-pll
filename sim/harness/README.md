@@ -1128,8 +1128,11 @@ shards at eight workers, and the separate 2026-12-26 job
   0.10.8), and eight unpinned decks on a 16-vCPU instance collapsed (the
   `klt-sim-b4bc2a9494a4` measurement above), so a `--jobs 8` `measure` job
   must carry the pin in its bytes. The record's Execution bullet names the
-  pin when one was shipped. The 2026-11-30 `measure` records predate it:
-  they ran one deck per job.
+  pin when one was shipped. Each checkpointed point retains its job ID
+  and the setting shipped with that request. If a resume submits more decks,
+  the record identifies which results came from each job. The 2026-11-30
+  smoke run below submitted one deck. The [25 MHz campaign record](../pll-lock-25mhz/records/20261130-072528-4154748.md)
+  from the same day reports 45 decks in one job at `--jobs 1`.
 - **Fleet status of the `measure` route (2026-11-30)**: proven end to end.
   `sim/pll-lock-smoke/records/20261130-060721-b431652.md` (job
   `klt-sim-897f779e4753`, `c7i.4xlarge` spot, ngspice 47, one 50,001-sample

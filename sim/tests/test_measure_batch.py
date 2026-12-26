@@ -14,22 +14,27 @@ no-local-fallback failure policy. `klt` is mocked.
 
 from __future__ import annotations
 
+import functools
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
+from harness import checkpoint as checkpoint_mod  # noqa: E402
 from harness import cp_klt as K  # noqa: E402
 from harness import corners as corners_mod  # noqa: E402
+from harness import evidence_store  # noqa: E402
 from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
 from harness import runner as runner_mod  # noqa: E402
 from test_cp_klt import ENV, PDK, TB, FakeKlt, netlist  # noqa: E402
+from test_execution import RECORD_ID, _Harness  # noqa: E402
 from test_measure import square_wave  # noqa: E402
 
 # The smoke manifest (sim/pll-lock-smoke, the one-deck fleet smoke of the
@@ -125,6 +130,30 @@ class MeasureBatchTests(unittest.TestCase):
                     self.assertNotIn(field, req)
                 self.assertEqual(be.provenance()["job"]["job_id"], "job-1")
 
+    def test_distinct_requests_survive_restore_when_the_fleet_omits_job_ids(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            man = manifest("pll-lock")
+            fleet = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man))
+            be = backend(root, man, fleet)
+            submit = be._submit
+
+            def report_without_id(*args):
+                report = submit(*args)
+                del report["environment"]["remote"]["job_id"]
+                return report
+
+            ids = ("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V")
+            with mock.patch.object(be, "_submit", report_without_id):
+                be.stage(units(root, ids))
+                be.stage(units(root, ids[-1:]))
+            resumed = backend(root, man, fleet)
+            resumed.restore_jobs({corner: be.job_for(corner) for corner in ids})
+            job = resumed.provenance()["job"]
+            self.assertEqual((job["job_count"], job["deck_count"]), (2, 4))
+            self.assertEqual(job["job_ids"], [])
+            self.assertEqual([j["spiceinit_pin"] for j in job["by_job"]], ["set num_threads=1", None])
+
     def test_failed_submit_raises_and_never_runs_locally(self):
         man = manifest("pll-lock")
         spec = measure_mod.MeasureSpec.from_manifest(man)
@@ -179,6 +208,93 @@ class BufferedClkFakeKlt(MeasureFakeKlt):
 
     def _dump(self, name):
         return self.dump
+
+
+class MeasureBatchResumeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        man = dict(manifest("clk-output"), process_corners=["tt", "ss"],
+                   temps_c=[27], supply_tolerance=0.0)
+        self.harness = _Harness(Path(tmp.name), manifest=man)
+        times, values = square_wave(freq_hz=250e6, duration_s=200e-9, step_s=50e-12)
+        dump = "".join(f"{t:.9e} {v:.9e}\n" for t, v in zip(times, values))
+        self.fleet = BufferedClkFakeKlt(measure_mod.MeasureSpec.from_manifest(man), dump)
+
+    def run_campaign(self, *args):
+        batch = functools.partial(K.CpBatchBackend, klt="klt", runner=self.fleet,
+                                  environ={"KLT_BATCH_PROVISION_SCRIPT": __file__})
+        with mock.patch.object(K, "CpBatchBackend", batch):
+            return self.harness.run(["--executor", "batch", "--jobs", "8", "--no-stage", *args],
+                                    runner_mod.run_point, netlist=TB)
+
+    def test_publication_only_resume_reports_the_shared_job_once(self):
+        with mock.patch.object(self.harness, "fake_store_files",
+                               side_effect=evidence_store.StoreError("broker unavailable")) as store:
+            rc, output = self.run_campaign()
+        self.assertEqual(rc, 1, output)
+        self.assertIn("broker unavailable", output)
+        first_render = store.call_args.kwargs["summary_text"]
+
+        with mock.patch.object(K, "SHARD_SPICEINIT_PIN", "set num_threads=2"):
+            rc, output = self.run_campaign("--resume", RECORD_ID)
+        self.assertEqual(rc, 0, output)
+        self.assertEqual(len(self.fleet.requests), 1)
+        for record in (self.harness.record_path.read_text(), first_render):
+            note = next(line for line in record.splitlines() if line.startswith("- **Execution**"))
+            self.assertIn("2 deck(s) in one job", note)
+            self.assertEqual(note.count("`job-1`"), 1)
+            self.assertIn("The shipped `.spiceinit` appends `set num_threads=1` for each deck.", note)
+            self.assertIn("s, ngspice", note)
+            self.assertNotIn("oversubscribe", note)
+
+    def test_partial_resume_reports_each_jobs_decks_and_thread_setting(self):
+        save = checkpoint_mod.Checkpoint.record
+
+        def interrupt_before_second_save(checkpoint, *args, **kwargs):
+            if checkpoint.results:
+                raise KeyboardInterrupt
+            save(checkpoint, *args, **kwargs)
+
+        with mock.patch.object(checkpoint_mod.Checkpoint, "record", interrupt_before_second_save):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_campaign()
+        header, done = checkpoint_mod.load(self.harness.checkpoint_path)
+        (saved_id,) = done
+        rc, output = self.run_campaign("--resume", RECORD_ID)
+        self.assertEqual(rc, 0, output)
+        first, second = [req["decks"] for req, _ in self.fleet.requests]
+        (rerun,) = second
+        self.assertEqual({d["id"] for d in first} - {saved_id}, {rerun["id"]})
+        self.assertEqual(header["jobs"][saved_id]["job_id"], "job-1")
+        self.assertEqual(header["jobs"][saved_id]["spiceinit_pin"], "set num_threads=1")
+
+        note = next(line for line in self.harness.record_path.read_text().splitlines()
+                    if line.startswith("- **Execution**"))
+        self.assertIn("2 points from 3 deck submissions across 2 jobs", note)
+        pinned, unpinned = note.split("Job `job-2`")
+        self.assertIn("Job `job-1`", pinned)
+        self.assertIn(f"`{saved_id}`", pinned)
+        self.assertIn("set num_threads=1", pinned)
+        self.assertIn(f"`{rerun['id']}`", unpinned)
+        self.assertIn("repository `.spiceinit` without an added thread pin", unpinned)
+        self.assertNotIn("set num_threads", unpinned)
+
+    def test_resume_from_a_checkpoint_predating_batch_job_details(self):
+        # Older unsharded campaigns saved results with no per-unit job at all.
+        with mock.patch.object(K.CpBatchBackend, "job_for", return_value=None), \
+             mock.patch.object(self.harness, "fake_store_files",
+                               side_effect=evidence_store.StoreError("broker unavailable")):
+            rc, output = self.run_campaign()
+        self.assertEqual(rc, 1, output)
+        self.assertIn("broker unavailable", output)
+        rc, output = self.run_campaign("--resume", RECORD_ID)
+        self.assertEqual(rc, 0, output)
+        self.assertEqual(len(self.fleet.requests), 1)
+        record = self.harness.record_path.read_text()
+        self.assertIn("no batch job details for 2 restored result(s)", record)
+        self.assertNotIn("job_id:", record)
+        self.assertNotIn("set num_threads", record)
 
 
 #: DR-008's buffered-CLK campaigns, each with the number of waveform dumps one
