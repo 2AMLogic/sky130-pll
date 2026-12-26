@@ -111,6 +111,13 @@ Two deliberate differences from the local netlist, both mechanical:
     transient at the pool of 2 the old runner gave (90 s vs 72 s, jobs
     `klt-sim-f9dccabaf0ee` vs `klt-sim-b78c29874f2a`), which is why it was
     not shipped then.
+  * An unsharded set (`measure`, `ac`, plumbing) ships the same pin only when
+    more than one of its decks would run at once (`deck_spiceinit`); a lone
+    deck keeps the repo's file byte for byte. The fleet's runner image
+    reported klt 0.10.0 on 2026-12-26, which pins nothing on its own
+    (klayout-tools#9908 first shipped in 0.10.8), so a multi-deck `measure`
+    request at `--jobs 8` would otherwise meet the collapse above. The
+    record's execution note names the pin when one was shipped.
 
 Failure policy
 --------------
@@ -454,6 +461,29 @@ def shard_spiceinit(repo_spiceinit_text: str) -> str:
             "for oversubscribes the fleet instance otherwise (issue #625)\n" + SHARD_SPICEINIT_PIN + "\n")
 
 
+def decks_at_once(deck_count: int, max_workers: int | None) -> int:
+    """How many of an unsharded set's decks the request runs at once: the
+    stated pool width, else one per deck (the fleet's runner runs one ngspice
+    per physical core when `options.max_workers` is omitted)."""
+    return min(int(deck_count), int(max_workers)) if max_workers is not None else int(deck_count)
+
+
+def deck_spiceinit(repo_spiceinit_text: str, *, deck_count: int, max_workers: int | None) -> str:
+    """The `.spiceinit` shipped beside an unsharded set's decks (`measure`,
+    `ac`, plumbing): the repo's file byte for byte, then `SHARD_SPICEINIT_PIN`
+    when more than one deck would run at once, so the pool does not
+    oversubscribe the fleet instance as a `cp` point's shards would (issue
+    #625); a lone deck keeps the ambient init. The fleet's runner image
+    reported klt 0.10.0 on 2026-12-26, which pins nothing on its own
+    (klayout-tools#9908 first shipped in 0.10.8). Pure text, so the shipped
+    file is the same for every set of the same shape."""
+    if decks_at_once(deck_count, max_workers) <= 1:
+        return repo_spiceinit_text
+    text = repo_spiceinit_text if repo_spiceinit_text.endswith("\n") else repo_spiceinit_text + "\n"
+    return (text + "* sim/harness/cp_klt.py: one thread per deck; the pool this request asks "
+            "for oversubscribes the fleet instance otherwise (issue #625)\n" + SHARD_SPICEINIT_PIN + "\n")
+
+
 def shard_cost_s(spec, shard: CpShard, *, transient_s: float = FLEET_TRANSIENT_S) -> float:
     """Estimated wall time (s) of one indivisible shard deck on one worker:
     its main-grid transients at `transient_s` each, plus one `transient_s`
@@ -680,7 +710,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         bdir = units[0].work_dir / BATCH_DIR
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True, exist_ok=True)
-        (bdir / ".spiceinit").write_text(self._spiceinit.read_text())
+        (bdir / ".spiceinit").write_text(deck_spiceinit(
+            self._spiceinit.read_text(), deck_count=len(units), max_workers=self.max_workers))
         local_root = str(self._pdk.pdk_root)
         for unit in units:
             text = reroot_pdk(unit.netlist_text, local_root)
@@ -700,8 +731,10 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         # The dumps and logs now live beside each unit (where the reducer and
         # judge read them); the collected tree would only duplicate them.
         shutil.rmtree(bdir / "out", ignore_errors=True)
+        pinned = decks_at_once(len(units), self.max_workers) > 1
         self.jobs.append(_job_record(
             report, version, deck_count=len(units), max_workers=self.max_workers,
+            spiceinit_pin=SHARD_SPICEINIT_PIN if pinned else None,
         ))
 
     def _stage_cp_point(self, unit, version) -> None:
@@ -1091,7 +1124,7 @@ def _error_for_envelope(error: dict) -> CpBatchError:
 
 
 def _job_record(report: dict, version, *, deck_count: int, max_workers=None,
-                sharding: dict | None = None) -> dict:
+                sharding: dict | None = None, spiceinit_pin: str | None = None) -> dict:
     """One request's execution facts, as the record's execution note and the
     provenance read them."""
     env = report.get("environment") or {}
@@ -1119,6 +1152,7 @@ def _job_record(report: dict, version, *, deck_count: int, max_workers=None,
         "observed_max_workers": _pool_width(env.get("max_workers")),
         "pool_diagnostic": _pool_diagnostic(remote.get("pool_diagnostic")),
         "longest_deck_s": durations[-1] if durations else None,
+        "spiceinit_pin": spiceinit_pin,
         "runner_klt_version": remote.get("runner_klt_version"),
         "client_klt_version": remote.get("client_klt_version") or version,
         "installed_klt_version": version,
@@ -1164,6 +1198,7 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
         "observed_max_workers": first.get("observed_max_workers") if one else None,
         "pool_diagnostic": first.get("pool_diagnostic") if one else None,
         "longest_deck_s": max(longest_vals) if longest_vals else None,
+        "spiceinit_pin": first.get("spiceinit_pin") if one else None,
         "runner_klt_version": first["runner_klt_version"],
         "client_klt_version": first["client_klt_version"],
         "installed_klt_version": first["installed_klt_version"],
@@ -1349,6 +1384,9 @@ def execution_note(prov: dict) -> str:
         profile = job.get("image_profile") or "sim"
         concurrency = _pool_note(job)
         longest = job.get("longest_deck_s")
+        pin = job.get("spiceinit_pin")
+        pin_note = (f" The shipped `.spiceinit` appends `{pin}` for each deck, so the pool's "
+                    "ngspice processes do not oversubscribe the instance.") if pin else ""
         reported = _ceiling_number(job.get("ceiling_s"))
         if reported is not None:
             source = job.get("ceiling_source")
@@ -1369,6 +1407,7 @@ def execution_note(prov: dict) -> str:
             f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` ({ceiling}), "
             f"{concurrency}, "
             + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
+            + pin_note
             + f"ngspice {job.get('engine_version')}, "
             f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
             f"(installed `klt --version`: {job.get('installed_klt_version')}). Each PVT point is one "

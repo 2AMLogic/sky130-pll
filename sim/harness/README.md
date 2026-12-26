@@ -1118,6 +1118,18 @@ shards at eight workers, and the separate 2026-12-26 job
   them. Same failure policy (raise, no record, no local fallback). These
   manifests are **not** auto-routed on a `KLT_SIM_BACKEND=batch` host: pass
   `--executor batch` explicitly.
+- **Thread pin of a multi-deck set (issue #859)**: when more than one of
+  the set's decks would run at once (`--jobs` above 1 with at least two
+  decks), the shipped `.spiceinit` is the repo's file with
+  `set num_threads=1` appended (`cp_klt.deck_spiceinit`), the same pin a
+  `cp` point's shard decks carry; a lone deck keeps the repo's file byte
+  for byte. The fleet's runner image reported klt 0.10.0 on 2026-12-26,
+  which pins nothing on its own (klayout-tools#9908 first shipped in
+  0.10.8), and eight unpinned decks on a 16-vCPU instance collapsed (the
+  `klt-sim-b4bc2a9494a4` measurement above), so a `--jobs 8` `measure` job
+  must carry the pin in its bytes. The record's Execution bullet names the
+  pin when one was shipped. The 2026-11-30 `measure` records predate it:
+  they ran one deck per job.
 - **Fleet status of the `measure` route (2026-11-30)**: proven end to end.
   `sim/pll-lock-smoke/records/20261130-060721-b431652.md` (job
   `klt-sim-897f779e4753`, `c7i.4xlarge` spot, ngspice 47, one 50,001-sample

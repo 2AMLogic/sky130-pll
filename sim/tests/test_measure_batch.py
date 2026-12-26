@@ -541,6 +541,76 @@ class ExecutionNotePoolDiagnosticTests(unittest.TestCase):
                 self.assertNotIn("pool diagnostic", note)
 
 
+class DeckSpiceinitPinTests(unittest.TestCase):
+    """The `.spiceinit` an unsharded set ships: the repo's file byte for byte,
+    then `set num_threads=1` when more than one of its decks would run at
+    once, and nothing added for a lone deck. The fleet runner's klt 0.10.0
+    pins nothing on its own (klayout-tools#9908 first shipped in 0.10.8), and
+    eight unpinned decks on a 16-vCPU instance collapsed (issue #625's job
+    `klt-sim-b4bc2a9494a4`), so a multi-deck `measure` job must carry the pin
+    in its shipped bytes; the record's execution note names it."""
+
+    def shipped(self, jobs, ids):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            man = manifest("pll-lock")
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            klt = MeasureFakeKlt(spec)
+            be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=jobs,
+                                    manifest=man, log=lambda *_: None)
+            be.klt, be.runner, be._environ = "klt", klt, {
+                "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
+            (root / "si").write_text("set ngbehavior=hsa\n")
+            be.stage(units(root, ids))
+            shipped = (root / K.BATCH_DIR / ".spiceinit").read_text()
+        return shipped, be.provenance()
+
+    def test_decks_at_once(self):
+        self.assertEqual(K.decks_at_once(9, 8), 8)
+        self.assertEqual(K.decks_at_once(9, None), 9)
+        self.assertEqual(K.decks_at_once(2, 8), 2)
+        self.assertEqual(K.decks_at_once(1, 8), 1)
+
+    def test_multi_deck_pool_ships_the_repo_file_then_the_pin(self):
+        shipped, prov = self.shipped(jobs=8, ids=("tt_27C_1.80V", "ss_125C_1.62V"))
+        self.assertTrue(shipped.startswith("set ngbehavior=hsa\n"))
+        self.assertTrue(shipped.endswith(K.SHARD_SPICEINIT_PIN + "\n"))
+        self.assertEqual(shipped, K.deck_spiceinit("set ngbehavior=hsa\n", deck_count=2, max_workers=8))
+        self.assertEqual(prov["job"]["spiceinit_pin"], "set num_threads=1")
+        self.assertIn("The shipped `.spiceinit` appends `set num_threads=1` for each deck",
+                      K.execution_note(prov))
+
+    def test_lone_deck_keeps_the_repo_file_byte_for_byte(self):
+        for jobs in (1, 8):
+            with self.subTest(jobs=jobs):
+                shipped, prov = self.shipped(jobs=jobs, ids=("tt_27C_1.80V",))
+                self.assertEqual(shipped, "set ngbehavior=hsa\n")
+                self.assertIsNone(prov["job"]["spiceinit_pin"])
+                self.assertNotIn("num_threads", K.execution_note(prov))
+
+    def test_a_one_deck_pool_ships_the_repo_file_byte_for_byte(self):
+        shipped, prov = self.shipped(jobs=1, ids=("tt_27C_1.80V", "ss_125C_1.62V"))
+        self.assertEqual(shipped, "set ngbehavior=hsa\n")
+        self.assertIsNone(prov["job"]["spiceinit_pin"])
+        self.assertNotIn("num_threads", K.execution_note(prov))
+
+    def test_omitted_pool_width_is_one_deck_each(self):
+        self.assertEqual(K.deck_spiceinit("set ngbehavior=hsa\n", deck_count=2, max_workers=None),
+                         K.deck_spiceinit("set ngbehavior=hsa\n", deck_count=2, max_workers=8))
+        self.assertEqual(K.deck_spiceinit("set ngbehavior=hsa\n", deck_count=1, max_workers=None),
+                         "set ngbehavior=hsa\n")
+        self.assertEqual(K.deck_spiceinit("set ngbehavior=hsa", deck_count=1, max_workers=None),
+                         "set ngbehavior=hsa")
+
+    def test_shard_spiceinit_bytes_are_unchanged(self):
+        # A resumed cp campaign's recovery compares its shipped init byte for
+        # byte, so the deck variant is a separate function.
+        repo = (SIM_DIR / "spiceinit").read_text()
+        self.assertNotEqual(K.deck_spiceinit(repo, deck_count=2, max_workers=8), K.shard_spiceinit(repo))
+        self.assertEqual(K.shard_spiceinit(repo).count(K.SHARD_SPICEINIT_PIN), 1)
+        self.assertEqual(K.deck_spiceinit(repo, deck_count=2, max_workers=8).count(K.SHARD_SPICEINIT_PIN), 1)
+
+
 LOCAL_PDK = str(PDK.pdk_root)
 
 if __name__ == "__main__":
