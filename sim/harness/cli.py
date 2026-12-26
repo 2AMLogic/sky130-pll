@@ -738,7 +738,7 @@ def _run_experiment(
                 evidence = evidence_store_mod.stage_files(
                     corners_dir,
                     f"sim/{slug}/corners/{record_id}",
-                    skip=lambda p: p.relative_to(corners_dir) not in set(staging_mod.promotable(corners_dir)),
+                    skip=staging_mod.is_scratch_file,
                 ) + [(snapshot_path, f"sim/{slug}/netlist-snapshots/{record_id}.spice")]
                 evidence_store_mod.store_files(
                     evidence,
