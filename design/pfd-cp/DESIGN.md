@@ -3,11 +3,12 @@
 Tri-state phase-frequency detector and three-state charge pump for the
 sky130 PLL, block 2 of 4 of the `#14` decomposition. Standalone block: this
 document records the design choices behind `pfd_cp.sch`/`pfd_cp.sym`, not a
-verified result. **No `sim/` testbench exists for this block yet** (that is
-#23 plus whatever sub-issue runs the sky130 PVT campaign once the rows this
-design targets are ratified) — every number below is a design target or an
-informal, uncommitted sanity check, never a claim against
-`spec/target-spec.md`.
+verified result. Every number below is a design target or an informal,
+uncommitted sanity check, never a claim against `spec/target-spec.md`. The
+standalone characterization campaign (`sim/pfd-cp/`, issue #250) has since
+measured this block at one nominal PVT point; those measured values are
+cited under "Simulation status" below, beside the estimates they are
+compared with and never in place of them.
 
 ## Forward design, not reverse-engineered
 
@@ -236,11 +237,13 @@ inversion mirrors are less accurate but need *less* `VOV` headroom, which
 if anything helps this specific compliance-range argument, at some cost to
 `UP`/`DN` current-matching precision — itself a reference-spur contributor,
 see below). This is a design-time qualitative note, not a verified
-operating-point claim: no DC operating-point simulation exists for this
-block (see "No simulation performed" below), consistent with `CLAUDE.md`'s
-"no claim without a testbench" rule — the levers to firm this up (bias
-current increase, device resizing) are visible from this discussion but not
-applied speculatively here.
+operating-point claim: the discussion was written before any simulation of
+this block existed, and the nominal-point operating point and plateau
+currents measured since (see "Simulation status" below) are cited there
+without being read back into it, consistent with `CLAUDE.md`'s "no claim
+without a testbench" rule — the levers to firm this up (bias current
+increase, device resizing) are visible from this discussion but not applied
+speculatively here.
 
 **Design intent stated plainly.** The single-stage, switch-at-output
 topology is the specific choice made *because* of the 1.8 V rail's reduced
@@ -273,8 +276,8 @@ their `W/L` ratio against the bias devices, to the design-point `Icp`.
 
 Every input below is a **first-pass design-point assumption**; none is a
 ratified spec value, and none was computed from a device-model simulation
-(no DC operating-point check exists for this block — see "No simulation
-performed").
+(the operating point measured since is cited under "Simulation status"
+below and did not feed these choices).
 
 | Input | Design-point value | Basis |
 |---|---|---|
@@ -287,7 +290,7 @@ performed").
 | Role | Devices | W (µm) | L (µm) | Why |
 |---|---|---|---|---|
 | PFD fast logic (edge-detector `AND2`s, SR latch `NOR2`s, `RST` `AND2`) | all `*NAND*`/`*NOR*`/`*INV*` pairs not listed below | PMOS 2 / NMOS 1 | 0.15 (min) | Minimum channel length for fast switching (this logic's own speed is not a bottleneck for PLL loop dynamics, but a slow PFD adds unnecessary phase-detection latency); 2:1 PMOS:NMOS width ratio for sky130's electron/hole mobility mismatch, the same convention `design/vco/DESIGN.md` and `design/divider/DESIGN.md`'s own custom gates use. |
-| Edge-detector delay chains (`REDLY1-3`, `DIDLY1-3`) | inverter pairs | PMOS 2 / NMOS 1 | 0.3 | Deliberately longer than the min-length logic devices, to give the edge-detector's `SETU`/`SETD` pulses a controlled, non-degenerate width (a pulse this narrow at min-`L` risks not fully propagating through the downstream SR latch's own switching threshold) — a design choice, not a simulated/verified pulse width (see "No simulation performed"). |
+| Edge-detector delay chains (`REDLY1-3`, `DIDLY1-3`) | inverter pairs | PMOS 2 / NMOS 1 | 0.3 | Deliberately longer than the min-length logic devices, to give the edge-detector's `SETU`/`SETD` pulses a controlled, non-degenerate width (a pulse this narrow at min-`L` risks not fully propagating through the downstream SR latch's own switching threshold) — a design choice, not a simulated/verified pulse width (see "Simulation status"). |
 | `RST` dead-zone delay (`RSTDLY1`, `RSTDLY2`) | inverter pair | PMOS 2 / NMOS 1 | 1.0 | The dead-zone-avoidance delay element itself (see "Dead-zone avoidance" above) — deliberately the longest channel length in the PFD, to maximize the minimum guaranteed `UP`/`DN` pulse width for a given device count, at the cost of proportionally more area per stage. |
 | Bias branch (`MNBIAS`, `MNBIAS2`) | NMOS | 2 | 1.0 | Long channel for low mismatch in a low-current bias generator (mismatch here directly sets `UP`/`DN` current-matching accuracy downstream). |
 | Bias branch (`MPBIAS`) | PMOS | 4 | 1.0 | 2:1 W ratio vs. `MNBIAS`/`MNBIAS2`, same mobility-compensation convention as the logic gates. |
@@ -405,36 +408,63 @@ record (`spec/decision-records/DR-NNN`), argued on its own merits, per
 - `netlist/pfd_cp.spice` — connectivity-only netlist snapshot, generated
   and verified per the command in `../README.md`.
 
-## No simulation performed
+## Simulation status
 
-**No `sim/` evidence exists for this block; no DC operating-point,
-transient, or AC check was run.** Every current, voltage, and delay number
-above (`Icp`, `IREF`, `RBIAS`, the edge-detector/dead-zone delay magnitudes,
-the headroom/compliance-range discussion) is a hand-derived design-time
-estimate or a stated design intent, not a simulated or measured result —
-consistent with `CLAUDE.md`'s "no claim without a testbench" rule and this
-issue's own explicit test-plan scope (schematic-authoring only; simulation
-is out of scope, deferred to #23 and whatever sub-issue runs the sky130 PVT
-campaign). The one check performed for this issue is netlist-generation
+**Every number above (`Icp`, `IREF`, `RBIAS`, the edge-detector/dead-zone
+delay magnitudes, the headroom/compliance-range discussion) is a
+hand-derived design-time estimate or a stated design intent, not a simulated
+or measured result** — consistent with `CLAUDE.md`'s "no claim without a
+testbench" rule and the schematic-authoring issue's own explicit test-plan
+scope (schematic authoring only; simulation deferred to #23 and the PVT
+campaign). The one check performed for that issue is netlist-generation
 correctness (below), not functional or timing verification.
 
-**Campaign status (issue #250, part of #247).** A standalone campaign now
-exists (`sim/pfd-cp/`, with the nominal resolution diagnostic in
-`sim/pfd-cp-resolution/`), but it has **not yet produced measured bias or
-current values**, so every number above remains a hand-derived estimate and is
-unchanged by it. The standing record,
-`sim/pfd-cp-resolution/records/20261201-013019-77885db.md`, is a **failed**
-nominal run: the 2.5 ps diagnostic transients at the +/-0.1 ns offsets are
-aborted by ngspice ("Timestep too small" at node `xx1.rstpre`), so that point
-is recorded as incomplete and carries no operating-point, plateau or charge
-values. It is the predecessor's failure unchanged: the record re-qualifies
-the same diagnostic under the re-pinned open_pdks `f6eeac7` on the batch
-fleet (#297, job `klt-sim-9be11f111d1c`), superseding
-`20261011-011743-f9ceac9.md` (minted under `c6d73a3`), and the abort instants
-and node are identical in the two logs. The 45-point grid has not been run
-(a whole point exceeds the batch fleet's whole-job ceiling; #625). Measured
-results will be cited here, alongside (not in place of) these estimates, when
-a record exists.
+**Measured bias and pump currents (nominal point, 2026-12-25).** The
+standalone campaign's first record,
+`sim/pfd-cp/records/20261225-231501-edafc9b.md`, drives the unchanged
+`pfd_cp.sch` through its actual ports `VDD GND REF DIV CP` at tt, 27 °C,
+1.80 V (10 MHz, 50 % duty, 100 ps edges; CP held at each VCTRL by an ideal
+clamp; 135 transients as one pinned sharded fleet job,
+`klt-sim-9062aed27879`) and measures, against the estimates above:
+
+| Quantity | Design estimate | Measured (tt / 27 °C / 1.80 V) |
+|---|---|---|
+| `NB` (the `Vgs,MNBIAS` of the `RBIAS` estimate) | ≈ 0.6 V (hand estimate) | 0.65229 V |
+| `PB` | not estimated | 0.71265 V |
+| `IREF` (`RBIAS` branch, `@r.xx1.xrbias.rend1[i]`, ngspice's sign) | ≈ 2 µA | −1.8074 µA |
+| UP plateau current | `Icp` = 10 µA | 7.515 µA at VCTRL = 0.9 V (7.57 → 7.10 µA over VCTRL 0.18–1.62 V) |
+| DN plateau current | `Icp` = 10 µA | −2.245 µA at VCTRL = 0.9 V; −7.401 µA at 0.72 V; −46.8 µA at 0.18 V; +3.75 µA at 1.62 V |
+| Minimum UP / DN pulse width (midrail, zero offset) | not estimated | 1.03 ns / 1.015 ns |
+| Net-output charge asymmetry at zero offset (midrail) | not estimated | 0.0275 (`Qnet` +0.8358 fC per cycle) |
+
+The UP plateau is nearly flat over the swept VCTRL range while the DN
+plateau depends strongly on it (its magnitude falls from 46.8 µA at 0.18 V
+to 2.2 µA at 0.9 V and its sign reverses between 0.9 V and 1.08 V), so under
+the campaign's provisional 10 % compliance rule the sampled windows are
+0.1–0.9 VDD for UP and the midrail point alone for DN. These are mechanism
+measurements of **one** PVT corner — no PVT dependence is measured by them —
+under a rule that is characterization methodology, not a spec limit, and the
+asymmetry is a net-output quantity (opposing branch currents that conduct
+simultaneously cancel in the clamp current and cannot be separated by it).
+Nothing here replaces an estimate above or ratifies a spec row; rows 10 and
+12 stay DRAFT. See `sim/pfd-cp/README.md`.
+
+**Campaign status (issue #250, part of #247).** The 45-point grid
+(tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) is **running, not
+finished**: its points are submitted one at a time to the batch fleet and
+checkpointed as they land, and no grid record exists until the last point
+does (record `20261226-070849-bc00b17`; `sim/pfd-cp/README.md` gives the
+resume command). Until then the nominal point's record above is the only
+`pfd-cp` measurement, and nothing here states a PVT dependence. The nominal
+numerical-resolution diagnostic (`sim/pfd-cp-resolution/`) still **fails**:
+its current record, `sim/pfd-cp-resolution/records/20261226-074158-bc00b17.md`
+(2026-12-26, job `klt-sim-f99e373d76fd`), reproduces ngspice's abort of the
+2.5 ps transients at the +/-0.1 ns offsets ("Timestep too small" at
+`xx1.rstpre`) with one thread per simulator, so the 5 ps grid's numerical
+resolution is unverified at those two offsets, and the phase-curve points at
++/-0.1 ns and the phase slope taken from them should be read with that open
+(`sim/pfd-cp-resolution/README.md`). Measured grid results will be cited
+here, alongside (not in place of) these estimates, when a grid record exists.
 
 ## Verification performed for this issue
 
