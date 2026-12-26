@@ -1,0 +1,64 @@
+{
+  "schema": "sky130-pll.harness.tb/1",
+  "claim": "Warm-start closed-loop CLK/CLK90 phase and duty at 50 MHz output, with 1 pF from each buffered pin to GND, across the DR-003 grid.",
+  "spec_rows": [],
+  "spec_rows_note": "DR-010 interface check under the load ruling on #859. Rows 2, 14 and 15 are DRAFT.",
+  "schematic": "tb_pll_iq_50mhz.sch",
+  "corner_pattern": "(\\.lib\\s+\\S*sky130\\.lib\\.spice\\s+)(\\w+)",
+  "supply_pattern": "(\\.param vrail=)([0-9.]+)",
+  "executor": "batch",
+  "batch_image_profile": "simlong",
+  "process_corners": [
+    "tt",
+    "ff",
+    "ss",
+    "sf",
+    "fs"
+  ],
+  "temps_c": [
+    -40,
+    27,
+    125
+  ],
+  "supply_nominal": 1.8,
+  "supply_tolerance": 0.1,
+  "analysis": "One continuous 20 us warm-start transient, sampled at 50 ps with a 200 ps maximum internal step.",
+  "methodology_note": "N=5, REF=10 MHz. Both dividers share active-low reset, released at 61 ns. VCTRL, CP and filter node Z1 start at 0.7669 V at every corner and then evolve freely. This is the nominal center of the 50 MHz open-loop I/Q bracket from #422. Exclude the first 5 us. Grade complete post-lock CLK cycles at the loaded pins against the #422 DRAFT limits. At an unlocked point the phase and duty after settling are diagnostic only.",
+  "measure": {
+    "node": "clk",
+    "tran_step": "50p",
+    "tran_max_step": "200p",
+    "tran_stop": "20u",
+    "options": {
+      "reltol": "1e-4"
+    },
+    "timeout_s": 2700,
+    "settle_from": "5u",
+    "threshold_frac": 0.5,
+    "hysteresis_frac": 0.15,
+    "min_edges": 4,
+    "ic": [
+      "v(xxxtop.xxvco.ring0)=0",
+      "v(xxxtop.vctrl)=0.7669",
+      "v(xxxtop.cp)=0.7669",
+      "v(xxxtop.xxlf.z1)=0.7669"
+    ],
+    "lock": {
+      "target_hz": 50000000,
+      "tolerance_frac": 0.05,
+      "window_cycles": 20,
+      "min_hold_cycles": 20
+    },
+    "require_lock": true,
+    "quadrature": {
+      "ref": "clk",
+      "quad": "clk90",
+      "target_deg": 90,
+      "window_deg": 72,
+      "duty_min": 0.45,
+      "duty_max": 0.55,
+      "target_freq_hz": 50000000,
+      "freq_tolerance": 0.1
+    }
+  }
+}

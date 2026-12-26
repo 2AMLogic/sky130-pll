@@ -52,7 +52,7 @@
         "role": "derived",
         "path": "design/clk-buf/netlist/clk_buf.spice",
         "passed": true,
-        "content_hash": "sha256:16f266152370f6253d486c70db9ad7bc7711fecf2afad63a8294e167e0533f5a"
+        "content_hash": "sha256:65152644048258c4f906f8032cd21d262a35f27f15be28def4b7a2f4da824db8"
       },
       {
         "check": "present",
@@ -73,7 +73,7 @@
         "role": "derived",
         "path": "design/top/netlist/top.spice",
         "passed": true,
-        "content_hash": "sha256:4885e951d6be249431152b47568369b20e6ea64cddcbc7cc3e7e437b15a3c042"
+        "content_hash": "sha256:0677664bba715f43672aa1ff4696062dbcb84ed66e649343751cc91e756641bd"
       },
       {
         "check": "present",
@@ -171,7 +171,7 @@
             "path": "design/clk-buf/netlist/clk_buf.spice",
             "scope": "repo"
           },
-          "content_hash": "sha256:16f266152370f6253d486c70db9ad7bc7711fecf2afad63a8294e167e0533f5a"
+          "content_hash": "sha256:65152644048258c4f906f8032cd21d262a35f27f15be28def4b7a2f4da824db8"
         },
         {
           "path": {
@@ -206,7 +206,7 @@
             "path": "design/top/netlist/top.spice",
             "scope": "repo"
           },
-          "content_hash": "sha256:4885e951d6be249431152b47568369b20e6ea64cddcbc7cc3e7e437b15a3c042"
+          "content_hash": "sha256:0677664bba715f43672aa1ff4696062dbcb84ed66e649343751cc91e756641bd"
         },
         {
           "path": {
@@ -237,7 +237,7 @@
           "content_hash": "sha256:e68515a9bff37cf0c063314a85134f9c023c3d499cc77e53e9f53d7fba98893a"
         }
       ],
-      "content_hash": "sha256:c8adf4da386049ca384df8c8781f72e8234c3dc95883c290f61018f3fd3ccd07"
+      "content_hash": "sha256:2e53c8610359ff34f27c10ed958597bc2e2a7155b2a4f5217a09de48a4357225"
     }
   }
 }

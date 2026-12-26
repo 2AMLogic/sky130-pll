@@ -64,7 +64,12 @@ satisfied by the final window of a run that is still slewing: without it, a
 loop that first touches the target band one cycle before the transient ends
 would be reported as locked. The "through the end of the simulated window"
 term is what stops a loop that locks and then falls back out from being
-reported as locked at its first excursion into the band.
+reported as locked at its first excursion into the band. A clock that stops
+leaves only completed, in-band windows behind, so the pending window counts
+too: lock is lost once it is already too long at `tran_stop` to reach the
+lower frequency bound. This is measured the same way whether or not
+`require_lock` gates the verdict. A dump that does not reach `tran_stop` is
+refused as incomplete evidence.
 
 ## What "period jitter" means here
 
@@ -290,6 +295,7 @@ still measures nothing open-loop -- but the deferral is no longer open.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, replace
 from statistics import fmean
 
@@ -514,6 +520,26 @@ def _measure_levels(
     return v_oh, v_ol, clause
 
 
+def _require_coverage(times, spec: MeasureSpec) -> None:
+    """Refuse a dump that does not cover the requested measurement span.
+
+    Every edge count and end-of-run condition below assumes the samples reach
+    `tran_stop`, so a dump cut short could hide a clock that stopped. One
+    `tran_step` of slack covers the dump grid, and one part per million of
+    `tran_stop` covers the printed timestamp precision.
+    """
+    if not times:
+        raise MeasureError("incomplete evidence: the waveform dump has no samples")
+    stop = spec.tran_stop_s
+    slack = parse_spice_time(spec.tran_step) + 1e-6 * stop
+    if times[0] > spec.settle_from_s + slack or times[-1] < stop - slack:
+        raise MeasureError(
+            f"incomplete evidence: the waveform dump spans {_fmt_s(times[0])} to "
+            f"{_fmt_s(times[-1])}, but this manifest measures from "
+            f"{_fmt_s(spec.settle_from_s)} to tran_stop {_fmt_s(stop)}"
+        )
+
+
 def measure_trace(
     times,
     values,
@@ -530,12 +556,15 @@ def measure_trace(
     0.90 V.
 
     `extra` maps each additional dumped node name to its values (sampled on
-    the same `times`); it is only consulted when the manifest carries a
-    `measure.ripple` block. Ripple never changes a point's pass/fail: it is
+    the same `times`) for quadrature and ripple measurements. Ripple is
     reported alongside the clock measurement, labelled with whether its
     window was in lock, and gating on it is a decision for whichever
     decision record eventually cites it.
+
+    Raises `MeasureError` for a dump that does not span `settle_from` through
+    `tran_stop`: a short trace is incomplete evidence and is never graded.
     """
+    _require_coverage(times, spec)
     m = _measure_clock(times, values, spec, supply_v, label)
     if spec.quadrature is not None:
         extra = extra or {}
@@ -545,17 +574,23 @@ def measure_trace(
         rv = values if spec.quadrature.ref == spec.node else extra.get(spec.quadrature.ref)
         if rv is None:
             raise MeasureError(f"quadrature node v({spec.quadrature.ref}) was not in the dump")
-        qr = measure_quadrature(times, rv, qv, spec, supply_v)
+        qr = measure_quadrature(times, rv, qv, spec, supply_v, t_from=m.lock_time_s)
         if qr.offset_mean_deg is not None:
+            duty_i = f"{qr.duty_ref:.1%}" if qr.duty_ref is not None else "-"
+            duty_q = f"{qr.duty_quad:.1%}" if qr.duty_quad is not None else "-"
             qnote = (
                 f"CLK90 offset {qr.offset_mean_deg:.1f} deg "
                 f"[{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}], duty "
-                f"{(qr.duty_ref or 0) * 100:.1f}%/{(qr.duty_quad or 0) * 100:.1f}%, "
-                f"grade {qr.grade}"
+                f"{duty_i}/{duty_q}, grade {qr.grade}"
             )
         else:
             qnote = f"quadrature {qr.grade}: {'; '.join(qr.reasons)}"
-        m = replace(m, quad=qr, note=f"{m.note}. {qnote}")
+        if spec.require_lock and qr.reasons and qr.offset_mean_deg is not None:
+            qnote += ": " + "; ".join(qr.reasons)
+        if spec.require_lock and not m.locked:
+            qnote = f"unlocked diagnostic: {qnote}"
+        m = replace(m, quad=qr, note=f"{m.note}. {qnote}",
+                    passed=m.passed and (not spec.require_lock or qr.grade == "PASS"))
     if spec.ripple is None:
         return m
 
@@ -608,38 +643,41 @@ class QuadResult:
     reasons: tuple
 
 
-def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float) -> QuadResult:
+def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float,
+                       *, t_from: float | None = None) -> QuadResult:
     """Reduce two nodes to the quad-vs-ref rising-edge offset and duties.
 
-    For each complete `ref` cycle at/after `settle_from`, the offset is the
-    time to the next `quad` rising edge divided by that cycle's `ref` period,
-    in degrees. Measured edge to edge from the waveforms: no closed form.
+    Measure from lock, or from `settle_from` without lock. Express the lag to
+    the next `quad` rising edge in degrees of that individual `ref` period.
     """
     q = spec.quadrature
     threshold = spec.threshold_frac * supply_v
     hyst = spec.hysteresis_frac * supply_v
     r_rise, r_fall = edge_times(times, ref_values, threshold, hyst)
     q_rise, q_fall = edge_times(times, quad_values, threshold, hyst)
-    settle = spec.settle_from_s
+    settle = spec.settle_from_s if t_from is None else t_from
     usable_r = [t for t in r_rise if t >= settle]
     usable_q = [t for t in q_rise if t >= settle]
-    reasons = []
-    if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
-        return QuadResult(
-            None, None, None, 0, None, None, None, None, "FAIL",
-            (f"no oscillation on v({q.ref}) ({len(usable_r)} edges) or "
-             f"v({q.quad}) ({len(usable_q)} edges) after settle",),
-        )
-    offsets = []
-    for k in range(len(usable_r) - 1):
-        r, nxt = usable_r[k], usable_r[k + 1]
-        qe = next((t for t in usable_q if t >= r), None)
-        if qe is None or qe >= nxt + (nxt - r):
-            continue
-        offsets.append((qe - r) / (nxt - r) * 360.0)
     f = mean_frequency(usable_r)
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
+    reasons = []
+    if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
+        return QuadResult(
+            None, None, None, 0, d_ref, d_q, f, None, "FAIL",
+            (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
+             f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
+        )
+    offsets = []
+    for r, nxt in zip(usable_r, usable_r[1:]):
+        i = bisect_left(usable_q, r)
+        if spec.require_lock and bisect_left(usable_q, nxt, lo=i) != i + 1:
+            continue
+        if i == len(usable_q) or usable_q[i] >= nxt + (nxt - r):
+            continue
+        offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
+    if spec.require_lock and len(offsets) != len(usable_r) - 1:
+        reasons.append("expected exactly one CLK90 rising edge per complete CLK cycle")
     if not offsets:
         return QuadResult(None, None, None, 0, d_ref, d_q, f, None, "FAIL",
                           ("no CLK90 edge could be paired with a CLK cycle",))
@@ -714,13 +752,26 @@ def _measure_clock(
         locked, t_lock = lock_time(usable, spec.lock)
         tail = usable[-(spec.lock.window_cycles + 1):]
         final_f = mean_frequency(tail)
-        if not locked:
+        # A stopped CLK can leave only in-band completed windows in the trace.
+        # Bound the pending window even if its closing edge never arrives.
+        final_window_late = False
+        # This is part of the measured lock status, so `require_lock` (pass
+        # policy) has no say in it.
+        if locked:
+            w = spec.lock.window_cycles
+            slowest_hz = spec.lock.target_hz * (1 - spec.lock.tolerance_frac)
+            final_window_late = (spec.tran_stop_s - usable[-w]) * slowest_hz > w
+        if not locked or final_window_late:
             note = (
                 f"**no lock** within {_fmt_s(spec.tran_stop_s)}: the sliding-window "
                 f"criterion was never satisfied. Final-window mean is "
                 f"{_fmt_hz(final_f)} -- that is the frequency the loop happened to be "
                 f"running at when the transient ended, NOT a locked output frequency"
             )
+            if final_window_late:
+                note = (f"**no lock** at {_fmt_s(spec.tran_stop_s)}: the final incomplete "
+                        f"output window exceeded the allowed duration. Last complete "
+                        f"window mean: {_fmt_hz(final_f)}")
             if spec.jitter is not None:
                 # Row 9 is stated "in lock". A point that never locked has no
                 # post-lock population, so it gets no jitter number at all --

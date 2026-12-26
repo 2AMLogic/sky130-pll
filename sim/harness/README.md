@@ -354,7 +354,10 @@ edits:
   controls whether a point that never locks FAILs the point or is recorded as
   data ("no lock within this window, at this corner" is itself a finding a
   v1 canary campaign may want to *record*, not paper over — see
-  `sim/pll-lock/testbench/tb.json`).
+  `sim/pll-lock/testbench/tb.json`). If a manifest also defines `quadrature`,
+  requiring lock means the point must pass the post-lock phase and duty
+  checks, including exactly one quadrature rising edge per complete
+  reference-output cycle.
 - **`jitter`** — when present, the reducer additionally extracts
   `spec/target-spec.md` **row 9 (period jitter)**, which `DR-006` ratified on
   2026-09-23: the standard deviation of the measured period `T_k` over a
