@@ -83,7 +83,7 @@ class PfdCpManifestTests(unittest.TestCase):
         parser = cli.build_parser()
         start, resume = (parser.parse_args(shlex.split(command)) for command in commands)
         self.assertIsNone(start.resume)
-        self.assertEqual(resume.resume, "20261226-070849-bc00b17")
+        self.assertEqual(resume.resume, "20261226-132539-8c82b07")
         self.assertEqual(start.supersedes, "20261225-231501-edafc9b")
 
         footer = []

@@ -152,41 +152,85 @@ answered with a new record with a longer manifest window, not an edit.
 
 ## Status of the evidence (issue #250)
 
-- `pfd-cp` (45-point grid): **driver stopped at 1/45 on 2026-12-26.**
-  Campaign `20261226-070849-bc00b17` covers tt/ff/ss/fs/sf x -40/27/125
-  degC x 1.62/1.80/1.98 V. It started with one sharded batch job per point:
+- `pfd-cp` (45-point grid): **a fresh campaign is running; 0/45
+  checkpointed at this handoff (2026-12-26, 15:00 UTC).**
+  Campaign `20261226-132539-8c82b07` covers tt/ff/ss/fs/sf x -40/27/125
+  degC x 1.62/1.80/1.98 V, one sharded batch job per point. It started at
+  13:25 UTC on 2026-12-26 from `8c82b071` with the grid command, its staging
+  root pinned to the documented default:
 
   ```sh
-  python3 sim/run_corners.py pfd-cp --executor batch --supersedes 20261225-231501-edafc9b
+  python3 sim/run_corners.py pfd-cp --executor batch --supersedes 20261225-231501-edafc9b --stage-dir ~/.cache/sky130-pll/sim-stage
   ```
 
-  The driver stopped at 09:26 UTC with `tt_-40c_1.62v` checkpointed as PASS
-  (job `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, all 27 shards passed,
-  2442 s of job wall). The next point, `tt_-40c_1.80v`, had been waiting for
-  fleet capacity since 08:17 UTC. The driver exited before collecting its
-  job ID or result, so that request may still be queued or may have run
-  since then. The checkpoint only skips points whose results it contains.
+  The root is named explicitly because a linked worktree's default follows
+  the session's `XDG_CACHE_HOME`, and the session that started this
+  campaign exported a tool-specific one; `~/.cache/sky130-pll/sim-stage` is
+  where a session with `XDG_CACHE_HOME` unset would look.
 
-  Before resuming, use the fleet client's `klt sim --list-jobs` or ask the
-  fleet operator to check the submission at about 08:17 UTC on 2026-12-26.
-  Match the job to the staged `batch-cp/tt_-40c_1.80v/request.json` and its
-  `tt_-40c_1.80v-sNN` decks. With the matching ID, use
-  `klt sim <request.json> --job-status <job-id>` to check its state. Let a
-  pending or running job settle and preserve any completed output for
-  recovery. The harness's `--resume` submits each unfinished point anew,
-  so run it only after confirming the old request can no longer run and
-  resolving any result it produced.
+  **The earlier campaign `20261226-070849-bc00b17` is closed as
+  unrecoverable.** Its driver stopped at 09:26 UTC with `tt_-40c_1.62v`
+  checkpointed as PASS (job `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, all
+  27 shards passed, 2442 s of job wall), and its `tt_-40c_1.80v` request had
+  waited for fleet capacity since 08:17 UTC; the driver exited before
+  collecting that job's ID or result. Reconciled at 13:21 UTC: `klt sim
+  --list-jobs` showed no instance for the request (four active jobs, each
+  first launched after 12:56 UTC), so it was neither running nor pending on
+  an instance. `batch-fleet-provision.sh reconcile`, which would also name a
+  lost or abandoned job, refused on the dispatch host (`The config profile
+  (2am-admin) could not be found`), so an operator-side reading of the
+  fleet's own ledger remains open. The campaign's staging directory was on
+  neither `$XDG_CACHE_HOME/sky130-pll/sim-stage/pfd-cp/` nor
+  `~/.cache/sky130-pll/sim-stage/pfd-cp/` of the resuming host, so neither
+  its `checkpoint.json` nor `batch-cp/tt_-40c_1.80v/request.json` could be
+  read: there was no job ID to `--job-status` and no request to `--attach`.
+  The `tt_-40c_1.62v` result is therefore re-measured, not carried. #250
+  allows a fresh full campaign once that request is reconciled.
 
-  Resume with the same campaign inputs and access to the original staging
-  directory or a restored copy of it, including `checkpoint.json`. A linked
-  worktree defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/sky130-pll/sim-stage/`.
-  If the directory was restored elsewhere, pass `--stage-dir DIR`, where
-  `DIR` contains `pfd-cp/20261226-070849-bc00b17/`. Keep the predecessor in
-  the resume command so the completed grid supersedes the nominal record.
+  **The campaign's first submit was killed at its stated bound (the point
+  needs a slower-cost bound; #876).** `tt_-40c_1.62v` ran as job
+  `klt-sim-67e127176813` (`m6i.4xlarge` spot, 8 physical cores, runner klt
+  0.10.0, pool 8, one thread per deck), 27 shards of 5 transients, bound
+  2550 s, after 369 s of capacity wait. All 24 shards that ran to completion
+  passed, at 706-719 s each: about 142 s per transient against the 90 s the
+  bound is estimated from, which was measured on `c7i.4xlarge`. Three waves
+  of 8 finished and the fourth (`-s24`, `-s25`, `-s26`) was killed at the
+  bound about 445 s into its 710 s; `klt` reported those three
+  `batch_job_timeout` with nothing recovered, the harness printed
+  `batch submit failed` and exited 1, and the point was not checkpointed.
+  Stated from the measured 142 s, a 5- or 4-transient shard is bound at
+  3850 s, over the fleet's 3600 s ceiling; a 3-transient shard is bound at
+  3495 s and is expected to need about 2556 s. Until the harness carries
+  that cost (#876), the campaign states its bound through the two documented
+  knobs, which the execution note records: 3 transients per shard (45
+  decks) and a 5-deck assumed pool, giving a 3450 s bound, while the request
+  still asks for a pool of 8. The campaign was resumed under those settings
+  at 14:41 UTC.
+
+  The driver runs as a transient user systemd unit,
+  `sky130-pll-pfd-cp-20261226-132539-8c82b07`, so it outlives the builder
+  session that started it and checkpoints each point as it lands; its log is
+  `~/.cache/sky130-pll/sim-stage/pfd-cp/driver-20261226-1329.log` (the
+  harness's stdout is block-buffered there, so a line can land after a later
+  stderr line). **Before resuming, check for a live driver** (`systemctl
+  --user is-active sky130-pll-pfd-cp-20261226-132539-8c82b07`, or `pgrep -af
+  'run_corners.py pfd-cp'`). A running driver owns the campaign, and
+  `--resume` submits each point absent from the checkpoint anew, so a second
+  one would duplicate its points and its fleet spend. If the driver has
+  exited, resume from a host that has the staging directory, with the same
+  knobs, keeping the predecessor so the completed grid supersedes the nominal
+  record:
 
   ```sh
-  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-070849-bc00b17 --supersedes 20261225-231501-edafc9b
+  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-132539-8c82b07 --supersedes 20261225-231501-edafc9b --stage-dir ~/.cache/sky130-pll/sim-stage --batch-transients-per-shard 3 --batch-in-job-workers 5
   ```
+
+  At this handoff the resumed `tt_-40c_1.62v` request has been waiting for
+  fleet capacity since 14:41 UTC: the shared vCPU budget read 0 remaining at
+  submit and was over-reserved by up to 112 vCPU over the afternoon. The
+  harness retries a capacity refusal 30 times, 600 s inside `klt` and 120 s
+  apart, before it reports the refusal and exits nonzero; it never falls
+  back to a local run.
 
   The record is rendered once, from the full point list in manifest order,
   after the last point lands; an interrupted run mints nothing, so the

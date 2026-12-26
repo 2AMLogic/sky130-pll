@@ -449,12 +449,16 @@ simultaneously cancel in the clamp current and cannot be separated by it).
 Nothing here replaces an estimate above or ratifies a spec row; rows 10 and
 12 stay DRAFT. See `sim/pfd-cp/README.md`.
 
-**Campaign status (issue #250, part of #247).** The driver for the 45-point
-grid (tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) stopped with
-1/45 points checkpointed for campaign `20261226-070849-bc00b17`. The next
-point's fleet request (`tt_-40c_1.80v`) has unknown disposition. The
+**Campaign status (issue #250, part of #247).** The 45-point grid
+(tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) is being measured by
+campaign `20261226-132539-8c82b07`, started 2026-12-26 with 0/45 points
+checkpointed at this writing. Its first submit was killed at a job bound
+stated from a per-transient cost measured on a faster fleet instance than
+the one it got (#876 carries the measurement); the campaign now runs with
+three transients per shard and a bound that fits, and the earlier campaign
+`20261226-070849-bc00b17` (1/45) is closed as unrecoverable. The
 [campaign handoff](../../sim/pfd-cp/README.md#status-of-the-evidence-issue-250)
-explains how to check it before resuming. The nominal record above remains
+says how to check for its live driver before resuming. The nominal record above remains
 the published `pfd-cp` evidence until the full grid completes. The nominal
 numerical-resolution diagnostic (`sim/pfd-cp-resolution/`) still **fails**:
 its current record, `sim/pfd-cp-resolution/records/20261226-074158-bc00b17.md`
