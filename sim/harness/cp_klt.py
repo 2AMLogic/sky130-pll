@@ -28,7 +28,7 @@ Sharded `cp` points (issue #625)
 --------------------------------
 
 One whole `cp` point in one deck outruns the batch fleet's whole-job ceiling:
-135 transients of about 90 s each on the fleet is about 3.4 h against a
+135 transients of about 142 s each on the fleet is about 5.3 h against a
 3600 s ceiling, and a job the fleet kills at the ceiling returns *every* unit
 as `batch_job_timeout` and recovers nothing. The batch route therefore runs a
 `cp` point as **several shard decks of one job**: the point's transients, in
@@ -49,7 +49,9 @@ the ceiling three times (`klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
 `klt-sim-3be9f3d53e97`; 20 of 27 shards each). Since the runner image was
 rebuilt at `klt` 0.10.0 it is **yes**: on 2026-12-25 the `pfd-cp` nominal point
 ran as one job of 27 shards with the pool it asked for, and the job's report
-says `max_workers: 8` (job `klt-sim-9062aed27879`, 1809 s of job wall). The route
+says `max_workers: 8` (job `klt-sim-9062aed27879`, 1809 s of job wall, on a
+`c7i.4xlarge`); so did the first grid point on 2026-12-26, on an
+`m6i.4xlarge` (job `klt-sim-67e127176813`, pool 8). The route
 still states its whole-job bound from the **measured** pool and per-transient
 cost (`MEASURED_IN_JOB_WORKERS`, `FLEET_TRANSIENT_S`) and **refuses the point
 itself** when that bound exceeds the fleet's whole-job ceiling on its
@@ -156,12 +158,16 @@ BATCH_DIR = "batch-cp"
 REQUEST_NAME = "request.json"
 
 #: Transient analyses per shard deck of a `cp` point on the batch route
-#: (#625). Five makes the 135-transient `pfd-cp` point 27 shards of about
-#: 7.5 fleet minutes each (at the measured `FLEET_TRANSIENT_S`), a deck that
-#: fits the per-deck budget with margin whichever pool the runner gives it.
+#: (#625). Three makes the 135-transient `pfd-cp` point 45 shards whose
+#: whole-job bound at the measured `FLEET_TRANSIENT_S` is 3495 s, under the
+#: fleet's 3600 s ceiling, where five or four per shard are bound at 3850 s
+#: and refused (issue #876). A deck is three transients (four with the
+#: operating point), 426-568 s, well inside the per-deck budget whichever
+#: pool the runner gives it. Five was the default until #876: 27 shards of
+#: about 7.5 fleet minutes each at the 90 s a `c7i.4xlarge` cost.
 #: A `run_corners.py --batch-transients-per-shard` override replaces it and
 #: is recorded in the record's execution note.
-DEFAULT_TRANSIENTS_PER_SHARD = 5
+DEFAULT_TRANSIENTS_PER_SHARD = 3
 #: Default per-shard deck wall-clock budget (s) when a `cp` manifest does not
 #: declare `cp.shard_timeout_s`, capped by `cp.timeout_s` so small test
 #: budgets are preserved while multi-hour local whole-point budgets are not
@@ -184,40 +190,49 @@ SHARD_SPICEINIT_PIN = "set num_threads=1"
 
 #: Fleet-measured cost of one 3.2 us / 5 ps `pfd-cp` transient on the batch
 #: fleet, the per-deck model load included, at the pool a `cp` point asks
-#: for with one thread per deck (`SHARD_SPICEINIT_PIN`): about 90 s.
-#: Measured 2026-12-25 on `c7i.4xlarge` spot (klt 0.10.0, ngspice 47) as the
-#: 8 one-thread shard decks of the nominal point's one job (job `klt-sim-9062aed27879`):
-#: 90 s per transient (the longest five-transient shard took
-#: 450 s, the first with the operating point 447 s). Unpinned
-#: at a pool of 2 it was 72 s on 2026-11-30 (klt 0.9.0, ngspice 47,
-#: `c7i.4xlarge` / `m7i.4xlarge`): ~100 transients completing in each 3600 s
-#: job (jobs `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
-#: `klt-sim-3be9f3d53e97`) and 71-77 s per one-transient deck (jobs
-#: `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`); a deck alone ran it in
-#: 60 s (job `klt-sim-b8458ac51413`) and a pinned one at that pool in 90 s
-#: (job `klt-sim-f9dccabaf0ee`). The stated job bound is estimated from it;
+#: for with one thread per deck (`SHARD_SPICEINIT_PIN`): about 142 s.
+#: Measured 2026-12-26 on `m6i.4xlarge` spot (runner klt 0.10.0, ngspice 47,
+#: pool 8) as the 24 five-transient shard decks of the `pfd-cp` point
+#: `tt_-40c_1.62v` that ran to completion in job `klt-sim-67e127176813`
+#: (706-719 s each, about 142 s per transient). The fleet's `sim` profile
+#: hands out `c7i.4xlarge` as well, where the same pinned transient cost
+#: 90 s on 2026-12-25 (the longest five-transient shard 450 s, the first
+#: with the operating point 447 s, job `klt-sim-9062aed27879`): a bound
+#: stated from that faster instance is what job `klt-sim-67e127176813` was
+#: killed at (2550 s, 24 of 27 shards done, nothing recovered), so the cost
+#: is stated from the slower one (issue #876). Unpinned at a pool of 2 it was
+#: 72 s on 2026-11-30 (klt 0.9.0, ngspice 47, `c7i.4xlarge` / `m7i.4xlarge`):
+#: ~100 transients completing in each 3600 s job (jobs
+#: `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`, `klt-sim-3be9f3d53e97`)
+#: and 71-77 s per one-transient deck (jobs `klt-sim-b78c29874f2a`,
+#: `klt-sim-dbbb3d157038`); a deck alone ran it in 60 s (job
+#: `klt-sim-b8458ac51413`) and a pinned one at that pool in 90 s (job
+#: `klt-sim-f9dccabaf0ee`). The stated job bound is estimated from it;
 #: it is not a budget.
-FLEET_TRANSIENT_S = 90
+FLEET_TRANSIENT_S = 142
 #: Physical cores of the fleet's smallest `sim` instance (`c7i.4xlarge:16:8`,
 #: 2am `infra/aws/batch-fleet.env`), and the cap on the worker pool a `cp`
 #: point's request **asks for**: `min(shards, FLEET_PHYSICAL_CORES)`. Capped
 #: at the core count so the shards never over-subscribe the instance (2am#117
 #: measured 32-way on 16 cores at 58 % efficiency). The runner (from `klt`
-#: 0.10.0) gives the point this pool, and the 27 shards of `pfd-cp`'s nominal
-#: point then finish in four waves: 1809 s of job wall, measured 2026-12-25
-#: (job `klt-sim-9062aed27879`).
+#: 0.10.0) gives the point this pool, and the 45 shards of `pfd-cp`'s
+#: nominal point are scheduled onto it in six waves. (Historical: at the
+#: 27 five-transient shards and the 90 s of `c7i.4xlarge` it was four waves,
+#: 1809 s of job wall, job `klt-sim-9062aed27879`, 2026-12-25.)
 FLEET_PHYSICAL_CORES = 8
 #: Concurrent shard decks the stated job bound assumes: the pool the fleet's
 #: deck-list runner gives a `cp` point's request, which asks for
 #: `options.max_workers` = `min(shards, FLEET_PHYSICAL_CORES)`. Since the
 #: runner image was rebuilt at `klt` 0.10.0 that is the pool asked for:
 #: measured 2026-12-25 on `pfd-cp`'s nominal point, a request for 8 ran with
-#: 8 (the job's report said `max_workers: 8`; job `klt-sim-9062aed27879`). Before
-#: that the runner's `klt` (0.9.0) ignored `options.max_workers` and ran its
-#: own default, `cpu_count // 8` = 2 on a 16-vCPU instance: measured
+#: 8 (the job's report said `max_workers: 8`; job `klt-sim-9062aed27879`),
+#: and again on an `m6i.4xlarge` on 2026-12-26 (job `klt-sim-67e127176813`).
+#: Before that the runner's `klt` (0.9.0) ignored `options.max_workers` and
+#: ran its own default, `cpu_count // 8` = 2 on a 16-vCPU instance: measured
 #: 2026-11-30, requests for 8 and for 1 worker both ran with 2 (jobs
-#: `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`), and the 8175 s bound
-#: stated from that pool is over the ceiling. The bound is stated from this
+#: `klt-sim-b78c29874f2a`, `klt-sim-dbbb3d157038`), and the bound stated
+#: from that pool is over the ceiling (12548 s for `pfd-cp`'s default 45
+#: shards). The bound is stated from this
 #: pool, so a point the fleet cannot finish inside its ceiling is refused
 #: before it is billed. Re-measure when the runner changes.
 MEASURED_IN_JOB_WORKERS = FLEET_PHYSICAL_CORES
@@ -730,7 +745,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 f"{MEASURED_IN_JOB_WORKERS}, the pool the fleet's runner gave a request asking "
                 f"for it, measured {MEASURED_DATE}); the request itself asks for "
                 f"min({len(plan)}, {FLEET_PHYSICAL_CORES}) workers and the assumption is capped "
-                "there.")
+                "there. A smaller `--batch-transients-per-shard` cuts the point into more, "
+                "shorter decks and packs them more evenly onto that pool.")
         shard_timeout_s = shard_timeout_s_of(spec, unit.timeout_s)
         for shard in plan:
             cost_s = shard_cost_s(spec, shard, transient_s=estimate["transient_s"])

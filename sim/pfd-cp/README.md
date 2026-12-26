@@ -49,11 +49,15 @@ python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --sup
 python3 sim/run_corners.py pfd-cp-resolution            # nominal 2.5 ps vs 5 ps diagnostic
 ```
 
-Each point is 135 transients of ~3.1 us at 5 ps, about 90 s each on the
-fleet at the pool the route asks for, so the full grid is long enough that it
-belongs on a fleet, not on a shared dispatch host: one point is one job of
-about 30 min there (measured 2026-12-25, below), so the 45-point grid is
-45 such jobs, about 22.6 h of job wall run one after another.
+Each point is 135 transients of ~3.1 us at 5 ps, about 142 s each on the
+fleet's `m6i.4xlarge` instances at the pool the route asks for (90 s on a
+`c7i.4xlarge`), so the full grid is long enough that it
+belongs on a fleet, not on a shared dispatch host: one point is one job
+bound at 3495 s there, and its measured wall time has been 1809 s
+(2026-12-25) and 2442 s (2026-12-26), so the 45-point grid is 45 such jobs
+run one after another, a multi-session campaign. (The 22.6 h that the
+1809 s extrapolates to for 45 points is a historical figure from the
+faster instance.)
 
 ### Execution backend: the sharded batch route (issues #290 and #625)
 
@@ -68,26 +72,29 @@ nonzero; it never falls back to a local run of the grid. See
 `sim/harness/README.md`, "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)".
 
 **One point is one job of shard decks (#625).** A whole point is 135
-transients, about 90 s each on the fleet with 8 shard decks in
-flight (measured 2026-12-25; 72 s at a pool of 2 on 2026-11-30, and the #290
-one-deck smoke, job `klt-sim-b8458ac51413`, had put a deck alone at about
-60 s), so about 3.4 h in one engine, against the fleet's whole-job
-ceiling of 3600 s (`BATCH_MAX_JOB_SECONDS` on the default `sim` profile; a
-job killed there returns every unit `batch_job_timeout` and recovers
-nothing). The route cuts a point's transients, in execution order, into
-shards of at most `--batch-transients-per-shard` (default 5: 27 shards),
-the operating point in the first, each shard being the point's own patched
-netlist with only its share of the `.control` block, and submits the 27
-shards as one job, asking for a pool of 8 workers (the fleet instance's
-physical cores). The fleet's runner gives it that pool (from `klt` 0.10.0;
-before, it ran 2 whatever was asked), each deck pinned to one thread
+transients, about 142 s each on the fleet's `m6i.4xlarge` instances with
+8 shard decks in flight (measured 2026-12-26, job `klt-sim-67e127176813`;
+90 s on a `c7i.4xlarge` on 2026-12-25, 72 s at a pool of 2 on 2026-11-30,
+and the #290 one-deck smoke, job `klt-sim-b8458ac51413`, had put a deck
+alone at about 60 s), so about 5.3 h in one engine, against the fleet's
+whole-job ceiling of 3600 s (`BATCH_MAX_JOB_SECONDS` on the default `sim`
+profile; a job killed there returns every unit `batch_job_timeout` and
+recovers nothing). The route cuts a point's transients, in execution order,
+into shards of at most `--batch-transients-per-shard` (default 3: 45
+shards, issue #876), the operating point in the first, each shard being the
+point's own patched netlist with only its share of the `.control` block,
+and submits the 45 shards as one job, asking for a pool of 8 workers (the
+fleet instance's physical cores) under a 3495 s whole-job bound. The
+fleet's runner gives it that pool (from `klt` 0.10.0; before, it ran 2
+whatever was asked), each deck pinned to one thread
 (`set num_threads=1` appended to the shipped `.spiceinit`: unpinned, eight
 `ngspice` processes oversubscribe the instance and a transient does not
-finish in half an hour), and the nominal point took 1809 s of job wall:
-a five-transient shard ran 450 s and the first, with the operating
-point, 447 s. `cp.timeout_s` (21600 s) remains the local whole-point
-timeout; `cp.shard_timeout_s` (1800 s) is the per-shard-deck budget on this
-route.
+finish in half an hour). `cp.timeout_s` (21600 s) remains the local
+whole-point timeout; `cp.shard_timeout_s` (1800 s) is the per-shard-deck
+budget on this route. The historical measurement on `c7i.4xlarge`
+(2026-12-25) was 1809 s of job wall for 27 five-transient shards at 90 s: a
+five-transient shard ran 450 s and the first, with the operating point,
+447 s.
 
 **Status as of 2026-12-25: the nominal point has run once through the route as
 one job and passed.** Record `records/20261225-231501-edafc9b.md`, job `klt-sim-9062aed27879` (`c7i.4xlarge`,
@@ -103,8 +110,12 @@ The submitted revision `edafc9b8` used 72 s per transient and
 `--batch-in-job-workers 4`. The busiest worker was scheduled for seven
 five-transient decks, giving the recorded bound of 3450 s
 (35 × 72 s × 1.25 + 300 s). At eight workers that estimate gave 2100 s,
-291 s above the observed wall time. The current default uses the measured
-90 s per transient at eight workers and gives a 2550 s bound.
+291 s above the observed wall time. That record predates issue #876. The
+current default states 142 s per transient at eight workers over 45
+three-transient shards and gives a 3495 s bound; the 2550 s bound that 90 s
+gave for 27 five-transient shards is what the 2026-12-26 job
+`klt-sim-67e127176813` (`m6i.4xlarge`) was killed at, with 24 of 27 shards
+passed at about 142 s per transient.
 
 **History (2026-11-30).** The route was first proven end to end on the
 fleet by the one-point smoke `../pfd-cp-smoke/` -- this campaign's nominal
@@ -140,7 +151,8 @@ its own, and in 1800 s no deck finished its first transient (268 ns of
 stated bound with nothing recovered. The route now ships the repo's
 `.spiceinit` with `set num_threads=1` appended for a `cp` point's shard
 decks only (`cp_klt.shard_spiceinit`; unsharded sets and the local path are
-unchanged), and at the pool of 8 a transient costs 90 s. The
+unchanged), and at the pool of 8 a transient cost 90 s on a `c7i.4xlarge`
+(142 s on an `m6i.4xlarge`, 2026-12-26). The
 harness still states each point's whole-job bound from the pool it assumes
 the runner gives (`--batch-in-job-workers`, default 8) and refuses a
 point whose bound exceeds the ceiling before anything is submitted or
@@ -276,34 +288,55 @@ answered with a new record with a longer manifest window, not an edit.
      A failed lookup or an incomplete collection leaves the hold in place.
      Keep the original and recovered files together for the operator. Never
      mix checkpoints or outputs from different campaigns.
-  4. Use the revised harness on the original staging tree or a restored copy.
-     It skips checkpointed points and can ingest a matching staged
-     `report.json` and `out/` without submitting again. If a collection was
-     recovered separately, put the verified pair beside its original request
-     in the working copy, retaining the backup. For an attempt confirmed
-     never launched or terminal with no usable result, document its outcome
-     and move the point's staging directory outside the campaign before
-     retrying. The harness stops on an unresolved staged request. The
-     original driver would erase that directory and resubmit.
+  4. Use the current harness on the original staging tree or a restored
+     copy. It skips checkpointed points. It ingests a staged `report.json`
+     and `out/` without submitting again only if the staged `request.json`
+     and `.spiceinit` match, byte for byte, what it would write now. A
+     request staged before #876 states an earlier bound (3450 s for the
+     14:41 UTC retry, 2550 s for a five-shard request), so the current
+     harness stops on it with `differs from the current inputs` and submits
+     nothing.
+
+     **Keep such a collection on hold.** There is no verified way to
+     checkpoint it without also submitting a new job, so do not resume an
+     earlier harness revision on the staging tree. A revision from before
+     #876 that recovers the point goes straight on to submit the next
+     pending point at the old bound, in the same invocation, and `8c82b071`
+     erases the staged point directory and resubmits it.
+
+     To continue past a held collection, or past an attempt confirmed never
+     launched or terminal with no usable result, document its outcome and
+     move the point's staging directory outside the campaign, keeping it
+     and the backup. The point then runs as a new fleet job; for a held
+     collection that repeats work already done, so it is the #250
+     operator's decision. The harness stops on an unresolved staged request.
 
   **Only after both requests are reconciled**, choose one campaign. Use the
-  earlier checkpoint if recoverable. To ingest an earlier collection, match
-  its original shard settings (five transients per shard, eight assumed
-  workers). If the earlier checkpoint cannot be reused, continue the
-  replacement with the retry settings below. Start a fresh grid only if
-  neither checkpoint is usable. Keep `--supersedes 20261225-231501-edafc9b`
+  earlier checkpoint if recoverable: its recorded point keeps the settings
+  it ran with, and the remaining points run with the current defaults. If
+  the earlier checkpoint cannot be reused, continue the replacement with
+  the command below. Start a fresh grid only if neither checkpoint is
+  usable. Keep `--supersedes 20261225-231501-edafc9b`
   on every route. For a restored copy, pass the root containing
   `pfd-cp/<campaign-id>/` as `--stage-dir`.
 
   ```sh
-  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-132539-8c82b07 --supersedes 20261225-231501-edafc9b --stage-dir ~/.cache/sky130-pll/sim-stage --batch-transients-per-shard 3 --batch-in-job-workers 5
+  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-132539-8c82b07 --supersedes 20261225-231501-edafc9b --stage-dir ~/.cache/sky130-pll/sim-stage --batch-transients-per-shard 3
   ```
+
+  Since #876 the harness states 142 s per transient and three transients
+  per shard by default, so this command states a 3495 s bound and asks for
+  eight workers. The retry's `--batch-in-job-workers 5` is refused at that
+  cost (a 5270 s bound), as is five transients per shard (3850 s). These
+  settings apply to new jobs; a collection staged at an earlier bound stays
+  on hold (step 4).
 
   The record is rendered once, from the full point list in manifest order,
   after the last point lands; an interrupted run mints nothing, so the
   nominal point's record below remains the standing `pfd-cp` evidence until
   the grid completes. On 2026-12-25 the nominal point's job wall was 1809 s
-  (45 points: about 22.6 h of job wall, submitted one after another); on
+  (45 points: about 22.6 h of job wall at that historical wall time,
+  submitted one after another; the bound is now 3495 s per point); on
   2026-12-26, with the fleet contended, the first grid point took about
   18 min of capacity wait, 2442 s of job wall on an `m6i.4xlarge` and about
   10 min of collection and reduction, so a point is 60-75 min of wall time
