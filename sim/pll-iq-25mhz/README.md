@@ -30,7 +30,9 @@ The transient lasts 20 µs. Discard the first 5 µs. On loaded CLK, apply the
 existing harness frequency-lock criterion. It requires at least 41 rising
 edges and finds the earliest edge after which all 20-cycle sliding mean
 frequencies stay within ±5% of target through the end of the trace, with
-at least 20 cycles of hold. Threshold crossings use half the point's VDD and
+at least 20 cycles of hold. A stopped clock loses lock once the pending
+20-cycle window is already too long to reach the lower frequency bound.
+Threshold crossings use half the point's VDD and
 15% of VDD hysteresis.
 
 Over complete cycles from that lock instant, pair each CLK rising edge with

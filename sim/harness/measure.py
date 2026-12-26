@@ -723,13 +723,24 @@ def _measure_clock(
         locked, t_lock = lock_time(usable, spec.lock)
         tail = usable[-(spec.lock.window_cycles + 1):]
         final_f = mean_frequency(tail)
-        if not locked:
+        # A stopped CLK can leave only in-band completed windows in the trace.
+        # Bound the pending window even if its closing edge never arrives.
+        final_window_late = False
+        if locked and spec.require_lock and spec.quadrature is not None:
+            w = spec.lock.window_cycles
+            slowest_hz = spec.lock.target_hz * (1 - spec.lock.tolerance_frac)
+            final_window_late = (spec.tran_stop_s - usable[-w]) * slowest_hz > w
+        if not locked or final_window_late:
             note = (
                 f"**no lock** within {_fmt_s(spec.tran_stop_s)}: the sliding-window "
                 f"criterion was never satisfied. Final-window mean is "
                 f"{_fmt_hz(final_f)} -- that is the frequency the loop happened to be "
                 f"running at when the transient ended, NOT a locked output frequency"
             )
+            if final_window_late:
+                note = (f"**no lock** at {_fmt_s(spec.tran_stop_s)}: the final incomplete "
+                        f"CLK window exceeded the allowed duration. Last complete "
+                        f"window mean: {_fmt_hz(final_f)}")
             if spec.jitter is not None:
                 # Row 9 is stated "in lock". A point that never locked has no
                 # post-lock population, so it gets no jitter number at all --

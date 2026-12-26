@@ -136,6 +136,16 @@ class ClosedLoopQuadratureTests(unittest.TestCase):
         self.assertAlmostEqual(m.quad.freq_hz / F, 1.0, delta=0.01)
         self.assertAlmostEqual(m.quad.offset_mean_deg, 90, delta=1)
 
+    def test_both_outputs_stopping_early_is_loss_of_lock(self):
+        t, clk, q = _waves(90)
+        for i, ti in enumerate(t):
+            if ti > 640e-9:
+                clk[i] = q[i] = 0
+        m = measure.measure_trace(t, clk, self.spec, 1.8, extra={"clk90": q})
+        self.assertFalse(m.locked)
+        self.assertFalse(m.passed)
+        self.assertIn("final", m.note)
+
     def test_wrong_frequency_even_with_perfect_quadrature_fails(self):
         t, clk, q = _waves(90)
         spec = replace(self.spec, lock=measure.LockSpec(2 * F, 0.05, 4, 4))
