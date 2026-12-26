@@ -245,9 +245,9 @@ class QuadSpec:
     measured edge-to-edge from the simulated waveforms (never derived from a
     closed form), plus both nodes' duty cycles, graded against stated bounds.
 
-    Grading is **reported, never a harness gate**: a point that misses the
-    window or the duty bound is recorded as a miss in its note and table row,
-    the harness verdict stays the plumbing/oscillation one. `freq_tolerance`
+    Open-loop sweep grades are reported separately from the plumbing verdict.
+    When lock is required, the point must also pass the post-lock phase and
+    duty checks. `freq_tolerance`
     (fraction of `target_freq_hz`) bounds how far `ref`'s frequency may sit
     from the requested operating frequency for the point to be *gradable*.
     """
@@ -442,6 +442,14 @@ class MeasureSpec:
                 tolerance_frac=float(lk["tolerance_frac"]),
                 window_cycles=int(lk["window_cycles"]),
                 min_hold_cycles=int(lk.get("min_hold_cycles", lk["window_cycles"])),
+            )
+
+        require_lock = bool(block.get("require_lock", False))
+        if require_lock and lock is None:
+            raise MeasureError(
+                "manifest `measure.require_lock` is true but there is no "
+                "`measure.lock` block: no lock criterion would be applied, so an "
+                "unmeasured lock could PASS"
             )
 
         jitter = None
@@ -646,7 +654,7 @@ class MeasureSpec:
             sweep=sweep,
             lock=lock,
             jitter=jitter,
-            require_lock=bool(block.get("require_lock", False)),
+            require_lock=require_lock,
             require_oscillation=bool(block.get("require_oscillation", True)),
             min_oscillating_points=int(block.get("min_oscillating_points", 0)),
             extra_nodes=tuple(block.get("extra_nodes", ())),

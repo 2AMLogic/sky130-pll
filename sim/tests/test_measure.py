@@ -137,7 +137,7 @@ class MeasureTraceTests(unittest.TestCase):
     LOCK_SPEC = measure.MeasureSpec(
         node="clk",
         tran_step="200p",
-        tran_stop="6u",
+        tran_stop="2u",
         threshold_frac=0.5,
         hysteresis_frac=0.15,
         settle_from_s=0.0,
@@ -315,7 +315,7 @@ class TransitionMeasureTraceTests(unittest.TestCase):
     LOCK_SPEC = measure.MeasureSpec(
         node="clk",
         tran_step="200p",
-        tran_stop="6u",
+        tran_stop="2u",
         threshold_frac=0.5,
         hysteresis_frac=0.15,
         settle_from_s=0.0,
@@ -404,7 +404,7 @@ class JitterMeasureTraceTests(unittest.TestCase):
         )
 
     @classmethod
-    def _jittered_trace(cls, amplitude, n_cycles=400):
+    def _jittered_trace(cls, amplitude, n_cycles=500):
         periods = [
             cls.T0 * (1 + amplitude if k % 2 == 0 else 1 - amplitude)
             for k in range(n_cycles)

@@ -1,5 +1,40 @@
 # Top-level integration — design rationale (issue #28)
 
+## Dual-output closed loop
+
+`top_iq.sch` implements the DR-010 interface. The VCO clocks `divider_iq`
+at twice the output frequency. Its I output clocks `divider_intN` and the
+CLK buffer. Its Q output drives a second instance of the same buffer for
+CLK90. The integer counter returns FBCLK to the PFD. Both dividers share
+the active-low reset. The characterization loads connect at the exported pins.
+
+Use `top_iq.sym` for the loaded I/Q benches. The routed single-output design
+and its existing benches use `top.sym`. Layout and LVS records for that
+design apply to the single-output hierarchy. The I/Q campaign, including
+the connection of each 1 pF load, is described in the
+[campaign procedure](../../sim/pll-iq-25mhz/README.md).
+
+Regenerate the dual-output connectivity snapshot from the repository root:
+
+```sh
+source sim/bin/pdk-env.sh
+klt netlist --rcfile sim/xschemrc --erc --relative-paths \
+  -o design/top/netlist/top_iq.spice design/top/top_iq.sch
+```
+
+The original `clk_buf.spice` and `top.spice` snapshots used the manual
+evaluation of PDK geometry expressions documented in the
+[buffer design](../clk-buf/DESIGN.md). That evaluation rounded `nrd` and
+`nrs` to six decimal places. Regeneration with klt 0.10.0, xschem 3.4.7
+at the pinned source revision and the pinned sky130A PDK evaluates those
+expressions directly, giving `0.0120833333333333` and `0.0241666666666667`
+for the second-stage PMOS and NMOS, respectively. The regenerated buffer
+and single-output parent now agree with the I/Q parent, which reproduced
+byte for byte. The signoff snapshot consistency check covers both parents,
+including `divider_iq` in the dual-output parent.
+
+## Single-output closed loop
+
 Top-level closed-loop schematic for the sky130 PLL, the integration step of
 the `#14` decomposition. This document records the wiring rationale behind
 `top.sch`/`top.sym` — how the four already-standalone blocks (#24 VCO, #25

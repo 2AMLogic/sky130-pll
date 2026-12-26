@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Check that each block's embedded definition in the top-level netlist snapshot
+Check that each block's embedded definition in every top-level netlist snapshot
 agrees with that block's own standalone snapshot.
 
 Scope and non-claims
@@ -14,9 +14,9 @@ not regenerated.
 Parsing
 -------
 * A standalone snapshot holds its block as a commented ``**.subckt NAME ...`` /
-  ``**.ends`` pair; the top snapshot holds embedded children as live
+  ``**.ends`` pair; a parent snapshot holds embedded children as live
   ``.subckt NAME ...`` / ``.ends`` pairs. Both forms are recognised; the
-  top-level ``top`` definition (commented) is not a child and is ignored.
+  top-level definition (commented) is not a child and is ignored.
 * ``+`` continuation lines are joined; ``*`` comment lines (generated
   ``sch_path``/``sym_path`` lines, pin annotations) and blank lines are ignored.
 * Whitespace, and number spelling (``1`` vs ``1.0``), are immaterial. Pin
@@ -38,8 +38,16 @@ BLOCKS = {
     "vco_ring5": "design/vco/netlist/vco_ring5.spice",
     "divider_intN": "design/divider/netlist/divider_intN.spice",
     "clk_buf": "design/clk-buf/netlist/clk_buf.spice",
+    "divider_iq": "design/divider-iq/netlist/divider_iq.spice",
 }
-TOP_SNAPSHOT = "design/top/netlist/top.spice"
+
+# Each parent's expected children are explicit so a lost embedded definition
+# fails the check. Only the dual-output parent contains the I/Q divider.
+COMMON_BLOCKS = ("pfd_cp", "loop_filter", "vco_ring5", "divider_intN", "clk_buf")
+TOP_SNAPSHOTS = {
+    "design/top/netlist/top.spice": COMMON_BLOCKS,
+    "design/top/netlist/top_iq.spice": (*COMMON_BLOCKS, "divider_iq"),
+}
 
 _SUBCKT = re.compile(r"^\*{0,2}\.subckt\s+(\S+)(.*)$", re.IGNORECASE)
 _ENDS = re.compile(r"^\*{0,2}\.ends\b", re.IGNORECASE)
@@ -158,10 +166,10 @@ def compare_block(name, standalone, embedded):
 
 
 def check(top_text, standalone_texts):
-    """standalone_texts: {block name: text}. Returns list of diagnostics."""
+    """Compare one parent against its expected {block name: standalone text}."""
     diags = []
     top_defs, errs = parse_definitions(top_text)
-    diags += [f"{TOP_SNAPSHOT}: {e}" for e in errs]
+    diags += errs
     for name, text in sorted(standalone_texts.items()):
         s_defs, errs = parse_definitions(text)
         diags += [f"{name} standalone snapshot: {e}" for e in errs]
@@ -186,21 +194,26 @@ def main(argv=None):
                     default=pathlib.Path(__file__).resolve().parent.parent)
     args = ap.parse_args(argv)
     root = args.repo_root
+    diags = []
     try:
-        top_text = (root / TOP_SNAPSHOT).read_text()
         standalone = {n: (root / p).read_text() for n, p in BLOCKS.items()}
+        for path, blocks in TOP_SNAPSHOTS.items():
+            top_text = (root / path).read_text()
+            diagnostics = check(top_text, {n: standalone[n] for n in blocks})
+            diags.extend(f"{path}: {d}" for d in diagnostics)
     except OSError as exc:
         print(f"design-snapshot-consistency: cannot read snapshot: {exc}", file=sys.stderr)
         return 1
-    diags = check(top_text, standalone)
     if diags:
-        print("design-snapshot-consistency: FAIL (top snapshot disagrees with block snapshots;"
+        print("design-snapshot-consistency: FAIL (parent snapshots disagree with block snapshots;"
               " regenerate parents per design/README.md)", file=sys.stderr)
         for d in diags:
             print(f"  - {d}", file=sys.stderr)
         return 1
-    print(f"design-snapshot-consistency: OK ({len(BLOCKS)} embedded blocks agree with their "
-          "standalone snapshots; snapshot-to-snapshot only, not a schematic equivalence proof)")
+    embedded_count = sum(len(blocks) for blocks in TOP_SNAPSHOTS.values())
+    print(f"design-snapshot-consistency: OK ({embedded_count} embedded blocks across "
+          f"{len(TOP_SNAPSHOTS)} parents agree with their standalone snapshots; "
+          "snapshot-to-snapshot only, not a schematic equivalence proof)")
     return 0
 
 

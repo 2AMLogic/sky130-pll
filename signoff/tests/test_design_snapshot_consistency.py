@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Unit tests for signoff/design-snapshot-consistency.py (PDK-free, xschem-free)."""
 
+import contextlib
+import io
 import pathlib
+import shutil
 import sys
+import tempfile
 import unittest
 
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -97,8 +101,74 @@ class TestConsistency(unittest.TestCase):
 
 
 class TestCommittedSnapshots(unittest.TestCase):
+    def test_iq_feedback_and_buffer_connections(self):
+        text = (_ROOT / "design/top/netlist/top_iq.spice").read_text()
+        definitions, errors = dsc.parse_definitions(text)
+        self.assertEqual(errors, [])
+        top, = definitions["top_iq"]
+        devices = {name: nodes for name, (nodes, _) in top["devices"].items()}
+        self.assertEqual(devices["XXVCO"], ("VDD", "GND", "VCTRL", "VCOCLK", "vco_ring5"))
+        self.assertEqual(devices["XXIQ"], ("VDD", "GND", "VCOCLK", "RESETB", "I", "Q", "divider_iq"))
+        self.assertEqual(devices["XXDIV"], ("VDD", "GND", "I", "RESETB", "NSEL0", "NSEL1",
+                                            "NSEL2", "NSEL3", "NSEL4", "NSEL5", "FBCLK", "divider_intN"))
+        self.assertEqual(devices["XXPFDCP"], ("VDD", "GND", "REF", "FBCLK", "CP", "pfd_cp"))
+        self.assertEqual(devices["XXBUF"], ("VDD", "GND", "I", "CLK", "clk_buf"))
+        self.assertEqual(devices["XXBUF90"], ("VDD", "GND", "Q", "CLK90", "clk_buf"))
+
     def test_repo_snapshots_agree(self):
         self.assertEqual(dsc.main(["--repo-root", str(_ROOT)]), 0)
+
+
+class TestSnapshotGate(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        for source in (_ROOT / "design").glob("*/netlist/*.spice"):
+            target = self.root / source.relative_to(_ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+
+    def change(self, path, old, new):
+        snapshot = self.root / path
+        text = snapshot.read_text()
+        self.assertIn(old, text)
+        snapshot.write_text(text.replace(old, new))
+
+    def gate_failure(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+            status = dsc.main(["--repo-root", str(self.root)])
+        self.assertEqual(status, 1, stderr.getvalue())
+        return stderr.getvalue()
+
+    def test_shared_block_drift_in_iq_parent_fails(self):
+        parent = "design/top/netlist/top_iq.spice"
+        self.change(parent, "W=24 nf=1", "W=25 nf=1")
+        self.assertIn(f"{parent}: clk_buf/XMB2_P: parameter w", self.gate_failure())
+
+    def test_iq_divider_standalone_drift_fails(self):
+        self.change("design/divider-iq/netlist/divider_iq.spice",
+                    "sky130_fd_sc_hd__dfrtp_2", "sky130_fd_sc_hd__dfrtp_1")
+        self.assertIn("design/top/netlist/top_iq.spice: divider_iq/XFI: connections/model",
+                      self.gate_failure())
+
+    def test_missing_iq_divider_definition_fails(self):
+        parent = "design/top/netlist/top_iq.spice"
+        self.change(parent, ".subckt divider_iq ", ".subckt missing_divider_iq ")
+        self.assertIn(f"{parent}: divider_iq: no embedded definition", self.gate_failure())
+
+    def test_same_shared_child_is_checked_in_both_parents(self):
+        self.change("design/clk-buf/netlist/clk_buf.spice", "W=24 nf=1", "W=25 nf=1")
+        diagnostics = self.gate_failure()
+        for parent in ("top", "top_iq"):
+            self.assertIn(f"design/top/netlist/{parent}.spice: clk_buf/XMB2_P: parameter w",
+                          diagnostics)
+
+    def test_missing_iq_parent_fails(self):
+        parent = "design/top/netlist/top_iq.spice"
+        (self.root / parent).unlink()
+        self.assertIn(parent, self.gate_failure())
 
 
 if __name__ == "__main__":
