@@ -22,9 +22,16 @@ klt netlist --rcfile sim/xschemrc --erc --relative-paths \
   -o design/top/netlist/top_iq.spice design/top/top_iq.sch
 ```
 
-The I/Q snapshot preserves xschem's full precision for the CLK buffer's
-`nrd` and `nrs` expressions. The single-output snapshots express those
-two source/drain square counts to six decimal places.
+The original `clk_buf.spice` and `top.spice` snapshots used the manual
+evaluation of PDK geometry expressions documented in the
+[buffer design](../clk-buf/DESIGN.md). That evaluation rounded `nrd` and
+`nrs` to six decimal places. Regeneration with klt 0.10.0, xschem 3.4.7
+at the pinned source revision and the pinned sky130A PDK evaluates those
+expressions directly, giving `0.0120833333333333` and `0.0241666666666667`
+for the second-stage PMOS and NMOS, respectively. The regenerated buffer
+and single-output parent now agree with the I/Q parent, which reproduced
+byte for byte. The signoff snapshot consistency check covers both parents,
+including `divider_iq` in the dual-output parent.
 
 ## Single-output closed loop
 

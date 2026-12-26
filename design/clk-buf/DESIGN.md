@@ -53,8 +53,9 @@ campaign that measures rows 14/15 is `sim/clk-output`.
 ## Regenerating the netlist
 
 `netlist/clk_buf.spice` is the connectivity snapshot, regenerated per
-`design/README.md`. On a host whose xschem leaves the PDK symbols'
-`ad/as/pd/ps/nrd/nrs` `expr(...)` attributes unevaluated, the committed
-snapshots carry the evaluated numbers (`ad = int((nf+1)/2)·W/nf·0.29`, etc.),
-so evaluate those before committing; the same step reproduces the committed
-`design/vco/netlist/vco_ring5.spice` exactly.
+`design/README.md`. The original buffer integration manually evaluated the
+PDK symbols' `ad/as/pd/ps/nrd/nrs` expressions on a host whose xschem left
+them unevaluated. The pinned toolchain now evaluates them directly. Use
+`klt netlist` with the pinned xschem and sky130A PDK to preserve its full
+numeric precision, and regenerate both top-level snapshots together with
+the buffer.
