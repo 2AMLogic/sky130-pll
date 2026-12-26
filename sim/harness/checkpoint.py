@@ -205,7 +205,7 @@ def canonical_netlist_text(netlist_text: str, repo_root=None) -> str:
     always "refuse a resume that would have been fine", never "accept one that
     splices two DUTs".
 
-    Canonicalization is confined to the fingerprint. The netlist that is
+    Canonicalization is confined to comparisons. The netlist that is
     simulated, the per-unit `<corner-id>.spice` files, and the record's
     `netlist-snapshots/<record-id>.spice` all keep the verbatim text xschem
     emitted, exactly as every committed record has.
@@ -221,6 +221,33 @@ def canonical_netlist_text(netlist_text: str, repo_root=None) -> str:
         return match.group(0)
 
     return _PATH_COMMENT_RE.sub(_rel, netlist_text)
+
+
+def same_netlist_across_checkouts(staged: str, current: str, repo_root: Path | None) -> bool:
+    """Compare a staged deck whose original checkout may no longer exist.
+
+    Infer the old root from the first changed path, then apply the same
+    checkout-relative comparison to the entire deck, including every other
+    path comment. A different schematic, an external path or an electrical
+    change must still fail the comparison.
+    """
+    if staged == current:
+        return True
+    if repo_root is None:
+        return False
+    prefix = str(repo_root).rstrip("/")
+    for old, new in zip(_PATH_COMMENT_RE.finditer(staged), _PATH_COMMENT_RE.finditer(current)):
+        before, after = old.group(2), new.group(2)
+        if before == after:
+            continue
+        if not after.startswith(prefix + "/"):
+            return False
+        suffix = after.removeprefix(prefix)
+        if not before.startswith("/") or not before.endswith(suffix):
+            return False
+        old_root = before.removesuffix(suffix)
+        return canonical_netlist_text(staged, old_root) == canonical_netlist_text(current, repo_root)
+    return False
 
 
 def fingerprint(*, mode: str, manifest: dict, netlist_text: str, pdk, units, repo_root=None) -> dict:

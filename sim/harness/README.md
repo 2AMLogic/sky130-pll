@@ -136,15 +136,20 @@ that is), and a resume re-runs only what is missing, refusing outright if the
 manifest, the netlisted DUT, the resolved PDK build, the run mode or the
 requested point list have changed since the checkpoint was written.
 
+Each recording driver takes an exclusive lock on the campaign's working
+directory before netlisting or reading the checkpoint. A second driver
+using that directory exits. The lock lasts through checkpointing, cleanup
+and record publication, and the operating system releases it on process exit.
+
 A resume is deliberately *not* refused for being run from a different
 checkout than the one that started the campaign: the fingerprint's netlist
 hash is taken over the netlist text with the checkout path factored out of
 xschem's `** sch_path:`/`** sym_path:` comments
 (`checkpoint.canonical_netlist_text`), so the same DUT netlisted from a new
 worktree matches, while a netlist that includes a *different* schematic still
-does not. Only the fingerprint is canonicalized — the simulated netlist and
-the record's `netlist-snapshots/<record-id>.spice` keep xschem's verbatim
-text.
+does not. Sharded charge-pump recovery uses the same comparison for decks.
+The simulated netlist and the record's `netlist-snapshots/<record-id>.spice`
+keep xschem's verbatim text.
 
 That moved the checkpoint schema to version 2. A checkpoint of any other
 version is refused, never adapted: the campaign is re-run and mints a new
@@ -948,9 +953,16 @@ of the 45 points gives an estimate of 22.6 hours of fleet job time (#250).
   lines are byte-identical), and the shards travel in **one job** per point,
   where they can run concurrently. The CLI stages, judges, reduces and
   checkpoints one PVT point (result and job provenance) before submitting
-  the next, so an interrupted multi-point campaign resumes at the next
-  pending point without re-submitting earlier ones; `_ingest_cp_point` maps
-  every shard back to its unit (dumps beside it under their own names,
+  the next. The collection under `batch-cp/<corner_id>/out/` stays until
+  the checkpoint is saved. On resume, a staged request for a pending point
+  blocks a second submit. Recovery checks each shard's `unit.json` against
+  the original deck and `.spiceinit` bytes and verifies every waveform hash
+  before replacing derived files. The request and init must match exactly.
+  Only checkout prefixes in xschem path comments may differ between the
+  original and regenerated decks. If proof is missing or inconsistent,
+  preserve the staging directory and reconcile the job with the fleet
+  before retrying. See the [PFD-CP handoff](../pfd-cp/README.md#status-of-the-evidence-issue-250).
+  `_ingest_cp_point` maps every shard back to its unit (dumps beside it under their own names,
   shard streams concatenated into its log, and per-shard outcomes checked
   individually by `runner.judge` so a missing completion marker, nonzero
   exit or timeout in any shard fails the point naming that shard ID).
