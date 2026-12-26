@@ -9,6 +9,23 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-26
+
+- **Issue #625** (closed): sim: record the pfd-cp nominal point as one sharded fleet batch job
+- **PR #866**: sim(pfd-cp): nominal point as one pinned sharded fleet job (#625)
+- **PR #865**: fix(signoff): attest the clock buffer and grouped VCO testbenches
+
+### 2026-12-25
+
+- **PR #861**: feat(power): per-group VCO windows, not-oscillating class, clk_buf block (#855)
+- **Issue #856** (closed): Record divider and per-block layout area for row 18 and the digital half of item 8
+- **PR #863**: feat(layout): record drawn area for row 18 and cite item 8 digital (#856)
+- **Issue #862** (closed): layout: keep one copy of block_port_map and _facing_margin (duplicated in pll_layout.py and hv_routing.py)
+- **PR #864**: layout: keep one copy of block_port_map and facing_margin
+- **Issue #332** (closed): Clock phase/output gaps for a DDR memory-controller consumer (90 deg or 2x, buffered CLK, band covers 25/50 MHz)
+- **PR #860**: docs(spec): record DR-010 adoption, reconcile DR-009, re-attest item 10
+- **PR #848**: feat: characterize a loaded on-chip LOCK calibration source
+
 ### 2026-12-24
 
 - **Issue #830** (closed): Requirement from sky130-usb2-phy: 12 MHz ±0.25 % reference, 144 MHz and 30 MHz outputs from one VCO, jitter < 4.17 ns
