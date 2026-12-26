@@ -130,21 +130,121 @@ during the same window, so admission is a race that this row did not win.
 No instance ran for this campaign, so the $50 cap is whole. The staged jobs
 were cancelled so none launches later without a driver waiting for it.
 
+### Second attempt, 2026-12-26: the probe row recorded, 81 points open
+
+A builder session (2026-12-26 20:53-23:53 UTC, dispatch worker
+`loom-crew-3`, tree `87f99340`) ran the probe row, then submitted the other
+nine. The probe row is recorded, 9 of the 90 points, and every recorded
+point passed. Two more rows were launched and had not returned when this
+section was written (18 points); the other 63 points are **unrun**. All 81
+are listed in the ledger below. No limit was touched and the first attempt's
+section above is unchanged.
+
+Prerequisites, checked before submitting: `KLT_ARTIFACT_BROKER` answered
+`/healthz`, `evidence_store.preflight` and `klt_submit.preflight_batch`
+passed, `KLT_BATCH_PROVISION_SCRIPT` named `infra/aws/batch-fleet-provision.sh`.
+Client `klt` 0.10.14.dev14; fleet runner klt 0.10.0, ngspice 47.
+
+**Probe row.** 25 MHz `tt`, record
+[`20261226-205632-87f9934`](records/20261226-205632-87f9934.md). Its first
+`klt sim` pass was refused `batch_no_capacity` at `shared_vcpu_budget` after
+the 600 s wait and left `klt-sim-f8dfe87bddbc` staged; the harness retried
+and its second pass was admitted. Submitted 21:09:10 UTC, launched 21:10:11
+UTC as `klt-sim-0c29d7f7f7b5` on `m6i.4xlarge` spot, terminal 21:59:20 UTC.
+The fleet ran the nine decks 8 at a time as requested, with the pin in the
+shipped bytes. Deck durations ran 1341 to 1791 s, about 70 to 90
+engine-seconds per simulated microsecond against the 83.5 the estimate above
+assumed. Job wall 2949 s from launch to the collected result (the fleet's own
+`elapsed_seconds` is 2918), 0.82 instance-hours. All nine points locked at
+5.00 to 5.04 us; CLK90 lags 91.07 to 92.52 deg against 90 +/- 81; CLK duty
+50.00 to 50.05% and CLK90 duty 49.69 to 49.92% against 45 to 55%.
+
+**Two more rows.** 50 MHz `fs` (record id `20261226-220123-87f9934`, job `klt-sim-e8cfca0d2b4f`,
+launched 22:02:23 UTC) and 25 MHz `ff` (record id `20261226-220123-87f9934`, job
+`klt-sim-07a90c7936a5`, launched 22:03:18 UTC) were admitted on the first
+staggered launch, both on `m6i.4xlarge` spot. Both were still executing when
+this section was written; the ledger below lists their 18 points as launched
+and not returned.
+
+**Same-second launches lose rows.** The nine rows were first launched in one
+command, all in the same second. Seven were turned away before staging and
+before any spend: six by the campaign lock, because same-second launches of
+one frequency mint the same record id (`another driver owns campaign ...`),
+and one by the artifact broker's rate limit on the DR-012 preflight
+(`HTTP 429: busy`). The seven were relaunched 3 s apart at 22:03:17 to
+22:03:35 UTC; all seven then submitted.
+
+**What bounded the other seven.** The `simlong` slice, not the shared budget
+alone: `BATCH_SIMLONG_MAX_VCPU` is 64 vCPU, four 16-vCPU jobs, and from
+22:02 UTC two of the four were this campaign's own running rows. Each of the
+seven had two `klt sim` passes refused to the cutoff and a third in flight;
+of the 14 completed refusals 10 named `profile_vcpu_slice` and 4 named
+`shared_vcpu_budget`. The slice diagnostic, verbatim:
+
+```
+error: 32 vCPU already running in the simlong slice + 32 vCPU in flight
+(launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s)
+of up to 32 vCPU exceeds the simlong slice BATCH_SIMLONG_MAX_VCPU=64 ...
+```
+
+The shared budget stayed oversubscribed as in the first attempt: 48 to 96
+vCPU in use plus 128 to 224 reserved of 224 at every sample from 20:54 to
+22:26 UTC. Brief windows of 16 to 48 vCPU opened three times before the
+probe was admitted and each was taken by another sweep's job within one to
+two minutes. The
+slice frees only when a job in it ends, and the campaign's own two rows were
+due to end at about 22:52 UTC, past the point at which another row could
+finish inside the session. The seven drivers were stopped at 22:32 UTC and
+the 21 jobs they had staged were cancelled, none launched.
+
+| Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
+|---|---|---|---|---|---|---|---|
+| 25 MHz `tt` | `20261226-205632-87f9934` | `klt-sim-0c29d7f7f7b5` | 21:10:11 | 2949 s | 1791 s | 9/9 pass | $1.64 |
+| 25 MHz `ff` | `20261226-220123-87f9934` | `klt-sim-07a90c7936a5` | 22:03:18 | running at 23:05 UTC | - | not returned | at most $4.00 |
+| 50 MHz `fs` | `20261226-220123-87f9934` | `klt-sim-e8cfca0d2b4f` | 22:02:23 | running at 23:05 UTC | - | not returned | at most $4.00 |
+| 25 MHz `ss`, `sf`, `fs`; 50 MHz `tt`, `ss`, `ff`, `sf` | never written | 21 staged, all cancelled | not launched | - | - | `batch_no_capacity`: `profile_vcpu_slice` (10), `shared_vcpu_budget` (4) | $0.00 |
+
+**Spend.** The fleet report carries no billed cost, so spend is stated as
+instance-hours at the $2 per instance-hour bound the budget above uses; the
+on-demand list rate of `m6i.4xlarge` is $0.768 and Spot prices below it.
+The probe used 0.82 instance-hours, at most $1.64. The two running rows
+are bounded at the 2 h ceiling, $4 each. The campaign's spend is then at most
+$9.64 of the $50 cap, with at least $40.36 left.
+
 ### Point ledger
 
-| Frequency | Process row | Points | Record | Why unrun |
+| Frequency | Process row | Points | Record | Status |
 |---|---|---|---|---|
-| 25 MHz | tt, ff, ss, sf, fs | 9 each, 45 | none | `batch_no_capacity` (`shared_vcpu_budget`); `tt` was submitted and refused, the other rows were held behind the probe row |
-| 50 MHz | tt, ff, ss, sf, fs | 9 each, 45 | none | not submitted: held behind the 25 MHz `tt` probe row |
+| 25 MHz | tt | 9 | [`20261226-205632-87f9934`](records/20261226-205632-87f9934.md) | recorded, 9/9 pass |
+| 25 MHz | ff | 9 | none yet; record id `20261226-220123-87f9934` when the job returns | launched 22:03:18 UTC as `klt-sim-07a90c7936a5`, not returned by the session cutoff |
+| 25 MHz | ss, sf, fs | 9 each, 27 | none | unrun: `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) to the session cutoff; 9 staged jobs cancelled, none launched |
+| 50 MHz | fs | 9 | none yet; record id `20261226-220123-87f9934` when the job returns | launched 22:02:23 UTC as `klt-sim-e8cfca0d2b4f`, not returned by the session cutoff |
+| 50 MHz | tt, ss, ff, sf | 9 each, 36 | none | unrun: `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) to the session cutoff; 12 staged jobs cancelled, none launched |
+
+9 points recorded and passing; 18 launched and not returned by the cutoff;
+63 unrun.
 
 ### What the next attempt needs
 
-- A fleet window in which `klt sim --list-jobs` shows the shared vCPU budget
-  with room for 16 vCPU, or the two finished-job reservations retired by the
-  fleet operator's `reconcile`.
-- Then the procedure above, unchanged: one row first, read its cost, longest
-  deck and pool width, then the other nine. At `--jobs 8`, each request
-  with two or more decks ships the pin and the record identifies it.
-- Each row takes about an hour of job wall at the README's estimate. Budget
-  the session for the wait as well as the run: this attempt spent 84 minutes
-  in the queue across two submissions before a single deck started.
+- 25 MHz `ff` and 50 MHz `fs` were launched and had not returned at the
+  cutoff. Their drivers run detached from the session that started them and
+  write `records/20261226-220123-87f9934.md` under each frequency when the
+  job returns, if that checkout still exists. Before paying for either row
+  again, read `klt sim --job-status` on `klt-sim-07a90c7936a5` and
+  `klt-sim-e8cfca0d2b4f`: a job nobody collects is spend without a record.
+  A returned row whose checkout is gone is completed without new spend by
+  `--resume 20261226-220123-87f9934` with the same `--corners` and
+  `--subset-reason` flags, from a checkout at this commit or later; its
+  units and checkpoint are staged outside the checkout (issue #212).
+- The seven unrun rows in the ledger, with the procedure above and the same
+  invocation. Launch rows one at a time, a few seconds apart: same-second
+  launches of one frequency share a record id and the campaign lock turns the
+  duplicates away before staging, and a burst of DR-012 preflights is
+  answered `HTTP 429: busy`. Neither costs anything, but both lose the row.
+- `simlong` runs at most four jobs at once across the fleet, this campaign's
+  own rows included, so the rows also queue behind each other. A row is
+  about 49 minutes of job wall on `m6i.4xlarge`; seven rows are about three
+  hours of fleet time even if every launch is admitted at once.
+- The shared budget was oversubscribed at every sample of this session too,
+  with the same durable requests of finished jobs. The fleet operator's
+  `reconcile` from the first attempt still applies.
