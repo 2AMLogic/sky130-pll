@@ -121,22 +121,22 @@ reasoning as of the proposal and the #344 study.
   jitter terms; spec row 14 duty 45 - 55 %).
 - #858: the 100 MHz output stretch point (200 MHz VCO), graded by the same
   bench and reducer over the DR-003 PVT set. Record
-  `sim/vco-2x-iq-100mhz/records/20261226-163327-4cb608d.md`: 45/45 pass.
+  `sim/vco-2x-iq-100mhz/records/20261226-163327-4cb608d.md`: 45/45 pass
+  under the original reducer's frequency, phase and duty checks.
   CLK-to-CLK90 offset 90.1 - 97.8 deg, CLK duty 50.0 - 50.6 %, CLK90 duty
   48.9 - 49.6 %, CLK 99.62 - 100.1 MHz. Limits: open-loop VCO, 10 fF
   stand-in load on each output, and DRAFT thresholds (consumer window
   90 ± 54 deg before pad, skew and jitter terms; spec row 14 duty 45 - 55 %).
-  Provenance of the pairing rule: the record's tables were reduced before
-  the harness required one CLK90 rising edge in every complete settled CLK
-  cycle (PR #882 review), so by themselves they cannot exclude a CLK90 that
-  stopped or ran at twice the rate. Re-reduced from that job's own returned
-  dumps under the stricter rule, all 135 swept values pair every complete
-  cycle (39 of 39 at each graded row) with the same figures; those dumps are
-  not committed (the retention policy regenerates them), so a record minted
-  under the stricter reducer awaits a re-run.
+  The current reducer also requires one CLK90 rising edge in each complete
+  settled CLK cycle. The builder reported that replaying the job's waveform
+  dumps paired every cycle at all 135 swept values, including 39 of 39 at
+  each graded row, with the same figures. The waveform dumps were retained
+  as scratch files. [Builder's replay report](https://github.com/2AMLogic/sky130-pll/pull/882#issuecomment-8100450149)
 
 **Still unproven:**
 
+- Independent verification of the 100 MHz full-cycle pairing check from
+  the original waveforms or equivalent edge evidence (#858).
 - Closed-loop behaviour, and behaviour with a real output load, are not shown
   (#859).
 

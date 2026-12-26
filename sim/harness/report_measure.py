@@ -401,11 +401,15 @@ def _render_sweep_tables(a, results, spec) -> None:
     )
 
 
-def _fmt_offset(qr) -> str:
-    """A quadrature row's `Offset mean [min..max]` cell, `-` when unmeasured."""
-    if qr.offset_mean_deg is None:
-        return "-"
-    return f"{qr.offset_mean_deg:.1f} [{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}]"
+def _quadrature_measurement_cells(qr, *, show_range: bool = False) -> str:
+    offset = "-"
+    if qr.offset_mean_deg is not None:
+        offset = f"{qr.offset_mean_deg:.1f}"
+        if show_range:
+            offset += f" [{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}]"
+    duty_ref = f"{qr.duty_ref:.1%}" if qr.duty_ref is not None else "-"
+    duty_quad = f"{qr.duty_quad:.1%}" if qr.duty_quad is not None else "-"
+    return f"{format_hz(qr.freq_hz)} | {offset} | {duty_ref} | {duty_quad}"
 
 
 def _render_quadrature_tables(a, results, spec) -> None:
@@ -441,8 +445,7 @@ def _render_quadrature_tables(a, results, spec) -> None:
             band = "-" if qr.freq_in_band is None else ("yes" if qr.freq_in_band else "no")
             a(
                 f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-                f"{format_hz(qr.freq_hz)} | {_fmt_offset(qr)} | "
-                f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | {band} | {qr.grade} |"
+                f"{_quadrature_measurement_cells(qr, show_range=True)} | {band} | {qr.grade} |"
             )
             if q.target_freq_hz:
                 err = abs(qr.freq_hz - q.target_freq_hz)
@@ -467,8 +470,7 @@ def _render_quadrature_tables(a, results, spec) -> None:
         n_pass += ok
         a(
             f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-            f"{format_hz(qr.freq_hz)} | {'-' if qr.offset_mean_deg is None else f'{qr.offset_mean_deg:.1f}'} | "
-            f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | "
+            f"{_quadrature_measurement_cells(qr)} | "
             f"{'PASS' if ok else '**FAIL**'} | {'; '.join(qr.reasons) or '-'} |"
         )
     a("")

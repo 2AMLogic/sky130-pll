@@ -667,13 +667,16 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     usable_r = [t for t in r_rise if t >= settle]
     usable_q = [t for t in q_rise if t >= settle]
     f = mean_frequency(usable_r)
+    in_band = None
+    if q.target_freq_hz is not None and f is not None:
+        in_band = abs(f - q.target_freq_hz) <= q.freq_tolerance * q.target_freq_hz
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
-    complete = len(usable_r) - 1
+    complete = max(0, len(usable_r) - 1)
     reasons = []
     if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
         return QuadResult(
-            None, None, None, 0, d_ref, d_q, f, None, "FAIL",
+            None, None, None, 0, d_ref, d_q, f, in_band, "FAIL",
             (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
              f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
             complete,
@@ -690,18 +693,15 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
             f"({len(offsets)} of {complete} complete CLK cycles pair)"
         )
     if not offsets:
-        return QuadResult(None, None, None, 0, d_ref, d_q, f, None, "FAIL",
+        return QuadResult(None, None, None, 0, d_ref, d_q, f, in_band, "FAIL",
                           tuple(reasons) or ("no CLK90 edge could be paired with a CLK cycle",),
                           complete)
     mean = fmean(offsets)
-    in_band = None
-    if q.target_freq_hz is not None and f is not None:
-        in_band = abs(f - q.target_freq_hz) <= q.freq_tolerance * q.target_freq_hz
-        if not in_band:
-            reasons.append(
-                f"f_out {_fmt_hz(f)} outside +/-{q.freq_tolerance * 100:g}% of "
-                f"{_fmt_hz(q.target_freq_hz)}: point not at its operating frequency"
-            )
+    if in_band is False:
+        reasons.append(
+            f"f_out {_fmt_hz(f)} outside +/-{q.freq_tolerance * 100:g}% of "
+            f"{_fmt_hz(q.target_freq_hz)}: point not at its operating frequency"
+        )
     if abs(mean - q.target_deg) > q.window_deg:
         reasons.append(
             f"offset {mean:.1f} deg outside {q.target_deg:g} +/- {q.window_deg:g} deg"
