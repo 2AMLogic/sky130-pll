@@ -148,7 +148,8 @@ Client `klt` 0.10.14.dev14; fleet runner klt 0.10.0, ngspice 47.
 [`20261226-205632-87f9934`](records/20261226-205632-87f9934.md). Its first
 `klt sim` pass was refused `batch_no_capacity` at `shared_vcpu_budget` after
 the 600 s wait and left `klt-sim-f8dfe87bddbc` staged; the harness retried
-and its second pass was admitted. Submitted 21:09:10 UTC, launched 21:10:11
+and its second pass was admitted. The first job's final state is `cancelled`,
+with no start recorded (see the spend paragraph below). Submitted 21:09:10 UTC, launched 21:10:11
 UTC as `klt-sim-0c29d7f7f7b5` on `m6i.4xlarge` spot, terminal 21:59:20 UTC.
 The fleet ran the nine decks 8 at a time as requested, with the pin in the
 shipped bytes. Deck durations ran 1341 to 1791 s, about 70 to 90
@@ -177,11 +178,12 @@ value; the committed timeout stands. The two that finished, `fs` at 125 C
 and 1.62 V and 1.98 V, lock at 5.02 us with CLK90 lags 89.40 and 90.55 deg,
 CLK duty 50.02 to 50.07% and CLK90 duty 49.70 to 49.85%.
 
-**What the timeouts say.** The per-deck cost grows with the ring's edge
-rate: `tt` at a 50 MHz ring ran 67 to 90 engine-seconds per simulated
+**What the timeouts say.** The per-deck cost differed widely between the
+three rows: `tt` at a 50 MHz ring ran 67 to 90 engine-seconds per simulated
 microsecond, `ff` at the same ring 102 to 135, and `fs` at a 100 MHz ring
-past 135. The 2700 s per-deck timeout committed with the benches therefore
-does not cover a 20 us transient at the fast corners, and 8 of the 27
+past 135. These rows do not isolate the cause: `tt` and `ff` share a nominal
+ring frequency and differ in process corner, and the 50 MHz row changes both.
+The 2700 s per-deck timeout committed with the benches does not cover a 20 us transient at the fast corners, and 8 of the 27
 recorded points fail on it rather than on a measured quantity. The timeout
 is part of the committed procedure and was not changed here; whether to
 raise it, and whether two waves of a longer deck still fit the 7200 s
@@ -220,6 +222,7 @@ the 21 jobs they had staged were cancelled, none launched.
 
 | Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
 |---|---|---|---|---|---|---|---|
+| 25 MHz `tt`, first pass | `20261226-205632-87f9934` | `klt-sim-f8dfe87bddbc` | not launched | - | - | `batch_no_capacity`: `shared_vcpu_budget`; final state `cancelled` | $0.00 |
 | 25 MHz `tt` | `20261226-205632-87f9934` | `klt-sim-0c29d7f7f7b5` | 21:10:11 | 2949 s | 1791 s | 9/9 pass | $1.64 |
 | 25 MHz `ff` | `20261226-220123-87f9934` | `klt-sim-07a90c7936a5` | 22:03:18 | 4535 s | 2700 s | 8/9 pass | $2.52 |
 | 50 MHz `fs` | `20261226-220123-87f9934` | `klt-sim-e8cfca0d2b4f` | 22:02:23 | 4923 s | 2700 s | 2/9 pass | $2.74 |
@@ -230,8 +233,19 @@ instance-hours at the $2 per instance-hour bound the budget above uses; the
 on-demand list rate of `m6i.4xlarge` is $0.768 and Spot prices below it.
 The probe used 0.82 instance-hours, at most $1.64; 25 MHz `ff` 1.26
 instance-hours, at most $2.52; 50 MHz `fs` 1.37 instance-hours, at most
-$2.74. The campaign's spend is then at most $6.90 of the $50 cap, with at
-least $43.10 left.
+$2.74. Runtime spend is then at most $6.90 of the $50 cap.
+
+The probe's first job adds nothing to it. `klt sim --job-status`, read on
+2026-12-27 UTC after the session, reports `klt-sim-f8dfe87bddbc` as
+`cancelled` (status updated 2026-12-26 22:18:34 UTC) with no start time,
+elapsed time or instance, and the same for the first attempt's three jobs.
+The 21 jobs of the unrun rows are not listed by id here and were not re-read.
+
+Of the $43.10 that runtime has not used, the procedure above sets aside $10 for
+launch, storage and other charges. The fleet report measures none of those,
+so the whole allowance stays held against them, leaving $33.10 for the runtime
+of further attempts. Seven rows at the 2 h job ceiling and the $2 bound need
+at most $28, with no allowance for a repeated row.
 
 ### Point ledger
 
@@ -253,6 +267,8 @@ unrun.
   at `ff` or `fs` needs about 2250 to 2700 s and some run past 2700. A longer
   deck has to keep two waves inside the 7200 s ceiling, or a row needs fewer
   decks per job. Changing it after results were seen is the issue's call.
+- At most $33.10 of runtime, with the $10 allowance held apart (see the spend
+  paragraphs above).
 - The seven unrun rows in the ledger, with the procedure above and the same
   invocation. Launch rows one at a time, a few seconds apart: same-second
   launches of one frequency share a record id and the campaign lock turns the
