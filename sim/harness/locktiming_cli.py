@@ -184,9 +184,14 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
         (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     has_report = isinstance(report, dict)
     has_corners = has_report and bool(report.get("corners"))
-    job_failure = K.job_level_failure(report) if has_report else None
-    refusal = klt_submit.terminal_capacity_diagnostic(
-        proc, K._USABLE_EXIT, has_results=has_corners, job_failure=job_failure if has_corners else None)
+    try:
+        job_failure = klt_submit.job_level_failure(report) if has_report else None
+    except ValueError as exc:
+        job_failure = klt_submit.JobFailure(f"invalid klt report: {exc}")
+        refusal = None
+    else:
+        refusal = klt_submit.terminal_capacity_diagnostic(
+            proc, K._USABLE_EXIT, has_results=has_corners, job_failure=job_failure)
     if refusal:
         job["job_id"] = klt_submit.staged_job_id(proc)
         job["failure"] = f"klt sim exit {proc.returncode}: {refusal}"
@@ -202,7 +207,7 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
                client_klt_version=rm.get("client_klt_version"),
                version_skew=rm.get("runner_klt_version") != rm.get("client_klt_version"),
                instance_type=rm.get("instance_type"))
-    job["failure"] = job_failure or (
+    job["failure"] = job_failure.reason if job_failure else (
         None if proc.returncode in K._USABLE_EXIT or (
             proc.returncode == 4 and waveform_only_exit(report))
         else f"klt sim exit {proc.returncode}")

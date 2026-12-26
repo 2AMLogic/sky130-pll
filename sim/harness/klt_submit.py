@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 CAPACITY_MARKERS = ("BATCH_MAX_CONCURRENT_INSTANCES", "batch_no_capacity", "no capacity in any")
@@ -87,6 +88,68 @@ def _terminal_capacity_reason(text: str) -> bool:
             or "exceeds BATCH_MAX_VCPU=" in text or "capacity wait budget exhausted" in text)
 
 
+@dataclass(frozen=True)
+class JobFailure:
+    reason: str
+    capacity_refused: bool = False
+
+
+def _fleet_failure(diagnostic, where: str) -> JobFailure | None:
+    if not isinstance(diagnostic, dict):
+        raise ValueError(f"invalid diagnostics for {where}: expected a diagnostic object")
+    code, message = diagnostic.get("code"), diagnostic.get("message", "")
+    if not isinstance(code, str) or not code.strip() or not isinstance(message, str):
+        raise ValueError(f"invalid diagnostics for {where}: expected a code and a text message")
+    if code == "lost_shard":
+        # klt appends the refusal code in brackets. Newer clients also report
+        # cause_code, which takes precedence over any text in the message.
+        cause = diagnostic.get("cause_code")
+        if cause is None:
+            suffix = re.search(r"\[(\w+)\]\s*$", message)
+            cause = suffix[1] if suffix else None
+        elif not isinstance(cause, str):
+            raise ValueError(f"invalid diagnostics for {where}: expected a text cause_code")
+        if cause not in _CAPACITY_ERROR_CODES:
+            return None
+        if cause not in message:
+            message = f"{message} [{cause}]"
+        return JobFailure(f"{code}: {message}", capacity_refused=True)
+    if code.startswith("batch_"):
+        return JobFailure(f"{code}: {message}", capacity_refused=code in _CAPACITY_ERROR_CODES)
+    return None
+
+
+def job_level_failure(report: dict) -> JobFailure | None:
+    """Validate every corner's diagnostics and summarize a whole-job failure."""
+    corners = report.get("corners", [])
+    if not isinstance(corners, list):
+        raise ValueError("expected a corners array")
+    if not corners:
+        error = report.get("error")
+        reason = error.get("message") if isinstance(error, dict) else error
+        return JobFailure(f"no usable report: {reason or 'no corners in report'}")
+
+    failures_by_corner = []
+    for corner in corners:
+        if not isinstance(corner, dict):
+            raise ValueError("expected a corner object")
+        diagnostics = corner.get("diagnostics", [])
+        where = f"corner {corner.get('process')} {corner.get('temperature_c')}C"
+        if not isinstance(diagnostics, list):
+            raise ValueError(f"invalid diagnostics for {where}: expected an array")
+        corner_failures = []
+        for diagnostic in diagnostics:
+            failure = _fleet_failure(diagnostic, where)
+            if failure:
+                corner_failures.append(failure)
+        failures_by_corner.append(corner_failures)
+    if not all(failures_by_corner):
+        return None
+    failures = [failure for corner in failures_by_corner for failure in corner]
+    return JobFailure("; ".join(sorted({f.reason for f in failures})),
+                      capacity_refused=all(f.capacity_refused for f in failures))
+
+
 def refused_for_capacity(proc, usable_exit) -> bool:
     """The retry predicate: a non-usable exit with a capacity marker anywhere
     in the output, including progress from earlier in the invocation."""
@@ -118,8 +181,10 @@ def _stderr_after_wait(text: str) -> tuple[list[str], str]:
 
 
 def _one_line(text, limit) -> str:
-    """`text` collapsed onto one line and cut to `limit` characters."""
+    """Fit printable text and visible control-character escapes on one line."""
     line = " ".join(text.split())
+    if not line.isprintable():
+        line = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in line)
     return line if len(line) <= limit else line[:limit - 3] + "..."
 
 
@@ -180,11 +245,12 @@ def capacity_diagnostic(proc) -> str:
 
 
 def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
-                                 job_failure: str | None = None) -> str | None:
+                                 job_failure: JobFailure | None = None) -> str | None:
     """Explain a terminal refusal using the final outcome of this invocation."""
-    if not refused_for_capacity(proc, usable_exit):
-        return None
-    if has_results and not _terminal_capacity_reason(job_failure or ""):
+    if has_results:
+        if proc.returncode in usable_exit or not (job_failure and job_failure.capacity_refused):
+            return None
+    elif not refused_for_capacity(proc, usable_exit):
         return None
 
     lines, wait = _stderr_after_wait(proc.stderr)
@@ -194,14 +260,14 @@ def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
     if code:
         if code not in _CAPACITY_ERROR_CODES:
             return None
-    elif limit not in _CAPACITY_LIMITS and (fields or wait):
+    elif not has_results and limit not in _CAPACITY_LIMITS and (fields or wait):
         # Without an explicit code or capacity bound, prefer a reported failure
         # to a historical wait. If the output is incomplete, keep the wait.
-        reasons = [r for r in (job_failure, message, *errors) if isinstance(r, str) and r]
+        reasons = [r for r in (message, *errors) if isinstance(r, str) and r]
         if reasons and not any(_terminal_capacity_reason(r) for r in reasons):
             return None
 
-    detail = lines[-1] if lines else job_failure or wait
+    detail = lines[-1] if lines else (job_failure.reason if has_results else wait)
     return _format_capacity_diagnostic(proc, fields, detail)
 
 

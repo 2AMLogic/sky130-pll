@@ -42,7 +42,7 @@ from harness import report as R  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from test_fmax import MANIFEST, SPEC, make_cells, output_edges, trace  # noqa: E402
 from test_klt_submit import (  # noqa: E402
-    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure,
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
 )
 
 NETLIST = """* fake testbench
@@ -781,6 +781,15 @@ class CampaignViaFakeKlt(unittest.TestCase):
         for response, detail in WAIT_REFUSALS:
             with self.subTest(response=response.__name__):
                 self.assertIn(f"fleet at capacity ({detail}; staged job job-2)", self.failure_after_wait(response))
+
+    def test_nonobject_report_keeps_final_staged_refusal_on_validation_error(self):
+        def refused(job_id):
+            return SimpleNamespace(returncode=4, stdout="[]", stderr=(
+                f"klt: batch job {job_id} submitting to x\nbatch_no_capacity: all workers busy\n"))
+
+        error = self.failure_after_wait(refused)
+        self.assertIn("expected a report object with a corners array", error)
+        self.assertIn("fleet at capacity (batch_no_capacity: all workers busy; staged job job-2)", error)
 
     def test_missing_report_aborts(self):
         cells = make_cells(ns=(25,), corners=("tt",))
@@ -1627,6 +1636,54 @@ class CacheHandoff(unittest.TestCase):
                 self.assertIn("corner timed out", bad.verdict.reason)
                 self.assertEqual(backend.jobs[-1]["collected_by"], collected_by)
             self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 1))
+
+    def test_all_shards_refused_abort_and_their_report_cannot_supply_a_cache_hit(self):
+        corners = ("tt", "ss")
+        for coded in (False, True):
+            with self.subTest(coded=coded), tempfile.TemporaryDirectory() as tmp:
+                def refused(job_id):
+                    proc = refused_shards(job_id, coded=coded, processes=corners)
+                    if coded:
+                        proc.stderr += "klt: previous job: batch_job_interrupted\n"
+                    return proc
+
+                fake = FakeKlt(mode=refused)
+                cache = Path(tmp) / "cache"
+                backend = self._backend(tmp, cache, fake, capacity_retries=1, sleep=lambda _: None)
+                with self.assertRaises(K.KltBatchError) as caught:
+                    self._probe(backend, corners=corners)
+                self.assertIn("fleet at capacity", str(caught.exception))
+                self.assertIn("all workers busy", str(caught.exception))
+                self.assertIn("staged job job-2", str(caught.exception))
+                self.assertEqual(len(fake.calls), 2)
+                self.assertFalse(backend.jobs)
+
+                # Older harnesses saved this report as collected. A rerun must resubmit.
+                group, = cache.iterdir()
+                (group / "report.json").write_text(refused("job-2").stdout)
+                fake.mode = None
+                probes = self._probe(backend, corners=corners)
+                self.assertEqual([p.verdict.status for p in probes], [F.PASS, F.PASS])
+                self.assertEqual((len(fake.calls), backend.jobs[-1]["collected_by"]), (3, "submit"))
+
+    def test_repeated_refusals_on_one_corner_preserve_its_usable_peer(self):
+        fake = FakeKlt()
+
+        def mixed(cmd, **kw):
+            proc = fake(cmd, **kw)
+            report = json.loads(proc.stdout)
+            corner = next(c for c in report["corners"] if c["process"] == "ss")
+            corner.update(status="error", artifacts={}, diagnostics=[
+                {"code": "lost_shard", "cause_code": "batch_no_capacity", "message": "shard lost"},
+                {"code": "batch_no_capacity", "message": "first pool full"},
+                {"code": "batch_no_capacity", "message": "second pool full"}])
+            return SimpleNamespace(returncode=4, stdout=json.dumps(report), stderr=proc.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = self._backend(tmp, Path(tmp) / "cache", mixed, capacity_retries=1, sleep=lambda _: None)
+            good, refused = self._probe(backend, corners=("tt", "ss"))
+            self.assertEqual((good.verdict.status, refused.verdict.status), (F.PASS, F.INCONCLUSIVE))
+            self.assertIn("second pool full", refused.verdict.reason)
 
     def test_a_nested_or_truncated_envelope_is_not_evidence_the_job_is_gone(self):
         text = '{"diagnostics":[\n  {"error":{"code":"batch_unknown_job"}}\n'

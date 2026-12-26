@@ -58,6 +58,17 @@ def plain_collection_failure(job_id):
     return after_wait(job_id, stderr=f"klt: batch job {job_id} state=finished\n{COLLECT_ERROR}\n")
 
 
+def refused_shards(job_id, *, coded, processes):
+    diagnostic = {"severity": "error", "code": "lost_shard", "message": "shard lost: all workers busy"}
+    if coded:
+        diagnostic["cause_code"] = "batch_no_capacity"
+    else:
+        diagnostic["message"] += " [batch_no_capacity]"
+    corners = [{"process": p, "temperature_c": 27, "status": "error", "diagnostics": [diagnostic]}
+               for p in processes]
+    return result(4, json.dumps({"corners": corners}), f"klt: batch job {job_id} submitting to x\n")
+
+
 # The expected detail before the attempt-specific staged ID.
 WAIT_REFUSALS = ((exhausted_vcpu, f"limit shared_vcpu_budget: {VCPU_MESSAGE}"),
                  (truncated_refusal, WAIT_LINE))
@@ -91,6 +102,15 @@ def submit(results, retries=2, usable=(0, 3)):
 
 
 class TerminalCapacityDiagnostic(unittest.TestCase):
+    def test_lost_shard_with_another_cause_does_not_make_a_group_refusal(self):
+        report = json.loads(refused_shards("job-2", coded=False, processes=("tt", "ss")).stdout)
+        # A structured cause takes precedence even if the message mentions a prior refusal.
+        report["corners"][0]["diagnostics"][0]["cause_code"] = "batch_collect_credentials"
+        failure = S.job_level_failure(report)
+        self.assertIsNone(failure)
+        proc = after_wait("job-2", stdout=json.dumps(report))
+        self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3), has_results=True, job_failure=failure))
+
     def test_a_collection_error_code_takes_precedence_on_either_stream(self):
         error = envelope(code="batch_collect_credentials",
                          message="artifact download failed after a batch_no_capacity wait")
@@ -262,6 +282,12 @@ class CapacityDiagnostic(unittest.TestCase):
         self.assertTrue(d.startswith(head), d)
         self.assertTrue(d.endswith("x...)"), d)
         self.assertEqual(len(d), S.DIAGNOSTIC_MAX)
+
+    def test_retry_diagnostic_escapes_control_characters(self):
+        proc = result(stdout=envelope(code="batch_no_capacity", message="all\bworkers \x1b[31mbusy"))
+        _, _, _, logs = submit([proc, OK])
+        self.assertEqual(logs, [r"L: fleet at capacity (batch_no_capacity: all\x08workers "
+                                r"\x1b[31mbusy); retry 1/2 in 1.5s"])
 
     def test_every_field_is_bounded_and_the_staged_job_survives(self):
         long = "a\n" + "y" * 480

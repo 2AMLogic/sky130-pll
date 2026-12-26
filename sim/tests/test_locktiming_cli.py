@@ -26,7 +26,7 @@ from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_execution import fake_put  # noqa: E402
 from test_klt_submit import (  # noqa: E402
-    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure,
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
 )
 from test_locktiming import manifest, waves  # noqa: E402
 
@@ -366,6 +366,17 @@ class Run(Base):
                 self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-final)")
                 self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
 
+    def test_refused_shard_records_final_job_and_corner_reason(self):
+        for coded in (False, True):
+            with self.subTest(coded=coded):
+                job, _ = self.failed_job_after_wait(
+                    lambda job_id: refused_shards(job_id, coded=coded, processes=["tt"]))
+                self.assertEqual(job["job_id"], "job-31")
+                self.assertIn("fleet at capacity", job["failure"])
+                self.assertIn("all workers busy", job["failure"])
+                self.assertIn("batch_no_capacity", job["failure"])
+                self.assertIn("staged job job-31", job["failure"])
+
     def test_exhausted_refusal_names_the_bound_and_each_attempts_staged_job(self):
         """Every retry line names the job that attempt staged. Once the retries
         run out, the job record carries the final attempt's and its failure --
@@ -567,6 +578,31 @@ class KltSelection(Base):
 class Resume(Base):
     def groups(self):
         return sorted((self.tmp / "rec" / "groups").glob("*/*.json"))
+
+    def test_malformed_diagnostics_fail_waveform_only_group_and_resume_reruns_it(self):
+        for diagnostics in ({"code": "batch_runner_version"}, ["invalid entry"], [{}], None):
+            with self.subTest(diagnostics=diagnostics):
+                klt = FakeKlt("unmeasured")
+
+                def malformed(cmd, **kw):
+                    proc = klt(cmd, **kw)
+                    report = json.loads(proc.stdout)
+                    report["corners"][0]["diagnostics"] = diagnostics
+                    proc.stdout = json.dumps(report)
+                    return proc
+
+                rc, _, err = self.fix("--max-groups", "1", runner=malformed, fresh=True)
+                self.assertEqual(rc, 0, err)
+                first, = self.groups()
+                failed = json.loads(first.read_text())
+                self.assertIn("invalid diagnostics", failed["job"]["failure"] or "")
+                self.assertEqual(failed["job"]["job_id"], "job-1")
+                row, = failed["rows"]
+                self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, failed["job"]["failure"]))
+                rc, _, err = self.fix("--resume", "--max-groups", "1", runner=klt)
+                self.assertEqual((rc, len(klt.calls)), (0, 2), err)
+                new, = (json.loads(g.read_text()) for g in self.groups() if g != first)
+                self.assertEqual((new["supersedes"], new["rows"][0]["status"]), (first.stem, L.OK))
 
     def test_bounded_runs_resume_and_finalize(self):
         k1 = FakeKlt()
