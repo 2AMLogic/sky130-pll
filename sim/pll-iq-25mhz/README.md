@@ -75,3 +75,76 @@ and leaves $10 for launch, storage and other charges. Check the available rate
 and overhead before launching. Charge each attempt, including a lost or
 timed-out job, against the same $50 cap. Stop with the remaining points
 marked unrun if their cost cannot be bounded by the balance.
+
+## Status of the evidence (issue #859)
+
+### First attempt, 2026-12-26: no record, no spend
+
+A builder session (2026-12-26 18:29-21:30 UTC, dispatch worker
+`loom-crew-12`, tree `1c935a3f` plus the thread pin of `f89c2b39`) tried the
+first row, 25 MHz `tt`, and the fleet admitted no job. Every point of both
+grids is **unrun**; nothing was measured and no limit was touched.
+
+Prerequisites, checked before submitting: `KLT_ARTIFACT_BROKER` answered
+`/healthz` and `evidence_store.preflight` passed; `KLT_BATCH_PROVISION_SCRIPT`
+named `infra/aws/batch-fleet-provision.sh`; client `klt` 0.10.13.dev218.
+
+**Thread pin.** The first submission was stopped before launch and re-staged
+with the pin the harness now ships (`sim/harness/README.md`, "Thread pin of a
+multi-deck set"). The unsharded route had shipped the repo's `.spiceinit`
+unpinned, the fleet's runner image reported `klt` 0.10.0 on 2026-12-26
+(`sim/pfd-cp-resolution/records/20261226-101643-644e10a.md`), and 0.10.0
+pins nothing for a deck list on its own. In the 2026-12-25 charge-pump
+benchmark (job `klt-sim-b4bc2a9494a4`), eight unpinned decks ran about
+350 times slower than a deck alone. Extrapolating that slowdown to the
+nine-deck loaded I/Q row at `--jobs 8` suggested all nine points could
+time out. The fleet never launched the I/Q row. Its requested pool of eight
+matches the eight physical cores on the 16-vCPU `m7i.4xlarge` and
+`m6i.4xlarge` instances in the `simlong` profile.
+
+**Fleet admission.** The re-staged job stayed `pending` for 56 minutes of
+capacity wait across three `klt --wait-for-capacity 600` passes; the first,
+unpinned one, 28 minutes before it. Every launch was
+refused `batch_no_capacity` at limit `shared_vcpu_budget`; the harness
+diagnostic, verbatim:
+
+```
+error: 96 vCPU already running + 128 vCPU in flight (launches admitted but
+not yet in the inventory, 2am#9936) + 64 vCPU of it under 2 durable
+request(s) of finished job(s) -- diagnostic only, still counted (2am#10251)
++ 32 vCPU...
+```
+
+`klt sim --list-jobs` read 64-96 vCPU in use plus 128-224 vCPU reserved, of a
+224 vCPU shared budget, at every sample from 18:48 to 20:00 UTC: 4 to 7
+launch reservations of 32 vCPU each, the oldest over 40 hours old. Two of them,
+64 vCPU, were durable requests of finished jobs. The `simlong` slice (64 vCPU)
+was not the bound; the shared budget was. Other sweeps' jobs were launched
+during the same window, so admission is a race that this row did not win.
+
+| Attempt | Row | Record id (never written) | Staged job(s) | Outcome | Spend |
+|---|---|---|---|---|---|
+| 1, 18:36 UTC, unpinned | 25 MHz `tt` | `20261226-183620-1c935a3` | `klt-sim-992d402980e3` | Pending 28 min; stopped and cancelled to re-stage with the pin | $0.00 |
+| 2, 19:05 UTC, pinned | 25 MHz `tt` | `20261226-190504-1c935a3` | `klt-sim-d2bbdcd7744e`, `klt-sim-34d9dac51391` | `batch_no_capacity` on every launch; stopped at 20:00 UTC, past the cutoff for a row to finish in the session | $0.00 |
+
+No instance ran for this campaign, so the $50 cap is whole. The staged jobs
+were cancelled so none launches later without a driver waiting for it.
+
+### Point ledger
+
+| Frequency | Process row | Points | Record | Why unrun |
+|---|---|---|---|---|
+| 25 MHz | tt, ff, ss, sf, fs | 9 each, 45 | none | `batch_no_capacity` (`shared_vcpu_budget`); `tt` was submitted and refused, the other rows were held behind the probe row |
+| 50 MHz | tt, ff, ss, sf, fs | 9 each, 45 | none | not submitted: held behind the 25 MHz `tt` probe row |
+
+### What the next attempt needs
+
+- A fleet window in which `klt sim --list-jobs` shows the shared vCPU budget
+  with room for 16 vCPU, or the two finished-job reservations retired by the
+  fleet operator's `reconcile`.
+- Then the procedure above, unchanged: one row first, read its cost, longest
+  deck and pool width, then the other nine. At `--jobs 8`, each request
+  with two or more decks ships the pin and the record identifies it.
+- Each row takes about an hour of job wall at the README's estimate. Budget
+  the session for the wait as well as the run: this attempt spent 84 minutes
+  in the queue across two submissions before a single deck started.

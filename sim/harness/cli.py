@@ -245,14 +245,14 @@ def _execution_note(
             "finish in. It does share the host between them: a point already "
             "close to its manifest's `timeout_s` budget can be pushed past it by "
             "contention, which is recorded as a failed point exactly as it would "
-            "be in a serial run."
+            "be in a serial run. "
         )
     if executor_note:
         note += executor_note + " "
     return note.strip()
 
 
-def _executor_note(provenance: dict | None) -> str | None:
+def _executor_note(provenance: dict | None, *, checkpoint=None) -> str | None:
     """The executor sentence of the `**Execution**` bullet for a backend's
     `provenance()`: the batch route's own, the local route's (a point split
     across several ngspice invocations, issue #870), or `None` when the
@@ -260,7 +260,13 @@ def _executor_note(provenance: dict | None) -> str | None:
     if not provenance:
         return None
     if provenance.get("executor") == cp_klt_mod.BATCH_EXECUTOR:
-        return cp_klt_mod.execution_note(provenance)
+        note = cp_klt_mod.execution_note(provenance)
+        if checkpoint is not None:
+            missing = checkpoint.results.keys() - checkpoint.jobs.keys()
+            if missing:
+                return (f"The checkpoint has no batch job details for {len(missing)} restored "
+                        f"result(s). {note}").rstrip()
+        return note or None
     return executor_mod.local_execution_note(provenance)
 
 
@@ -732,7 +738,7 @@ def _run_experiment(
                         jobs=jobs,
                         unit_noun=unit_noun,
                         record_id=record_id,
-                        executor_note=_executor_note(provenance),
+                        executor_note=_executor_note(provenance, checkpoint=ckpt),
                     ),
                 )
                 evidence = evidence_store_mod.stage_files(
