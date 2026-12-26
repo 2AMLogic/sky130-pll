@@ -130,8 +130,11 @@ class _Harness:
 
         return run_ngspice_locally
 
-    def run(self, argv, *, local_log=GOOD_LOG, local_rc=0, env=None):
-        """Invoke the real CLI. Returns (rc, combined stdout+stderr)."""
+    def run(self, argv, *, local_log=GOOD_LOG, local_rc=0, env=None, local=None):
+        """Invoke the real CLI. Returns (rc, combined stdout+stderr).
+
+        `local` replaces the `run_ngspice_locally` stand-in wholesale (a
+        manifest whose units need more than a log written for them)."""
         real_run_point = runner.run_point
         # The genuine writer, captured before the patch list below installs
         # this harness's fake: a snapshot taken at any other time binds
@@ -158,7 +161,7 @@ class _Harness:
             mock.patch.object(
                 cli.runner_mod,
                 "run_ngspice_locally",
-                self._fake_local(local_log, local_rc),
+                local or self._fake_local(local_log, local_rc),
             ),
             mock.patch.object(cli.report_mod, "make_record_id", return_value=RECORD_ID),
             mock.patch.object(cli.evidence_store_mod, "preflight", return_value=None),
@@ -271,6 +274,60 @@ class LocalExecutorUnchangedTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("unknown executor 'fleet'", out)
 
+
+class LocalSplitRecordTests(unittest.TestCase):
+    """Issue #870: a `cp` manifest with a `diagnostic` block run locally
+    records where the re-runs ran. The execution note is the backend's own
+    account of the invocations it ran, and both decks' files are evidence."""
+
+    def test_a_local_record_says_the_point_ran_as_two_invocations(self):
+        from harness import cpmeasure as cp_mod
+        from test_execution import CP_MANIFEST as CP_DIAGNOSTIC_MANIFEST, cp_dump_texts, cp_spec
+
+        def fake_local(unit, *, pdk, spiceinit):
+            spec = cp_spec()
+            unit.work_dir.mkdir(parents=True, exist_ok=True)
+            for name, text in cp_dump_texts(spec, f"{unit.corner_id}-").items():
+                (unit.work_dir / name).write_text(text)
+            log = f"{cp_mod.COMPLETION_MARKER}\n"
+            decks = [(unit.corner_id, unit.netlist_text),
+                     *((unit.corner_id + d.suffix, d.netlist_text) for d in unit.extra_decks)]
+            shards = []
+            for deck_id, text in decks:
+                (unit.work_dir / f"{deck_id}.spice").write_text(text)
+                (unit.work_dir / f"{deck_id}.log").write_text(log)
+                shards.append(executor_mod.NgspiceOutcome(
+                    corner_id=deck_id, returncode=0, log_text=log,
+                    log_path=unit.work_dir / f"{deck_id}.log",
+                    spice_path=unit.work_dir / f"{deck_id}.spice",
+                ))
+            unit.log_path.write_text("\n".join(f"===== {o.corner_id} =====\n" + log for o in shards))
+            return executor_mod.NgspiceOutcome(
+                corner_id=unit.corner_id, returncode=0, log_text=unit.log_path.read_text(),
+                log_path=unit.log_path, spice_path=unit.spice_path,
+                shards=tuple(shards) if unit.extra_decks else (),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            h = _Harness(Path(tmp), manifest=CP_DIAGNOSTIC_MANIFEST)
+            rc, out = h.run([], local=fake_local)
+            self.assertEqual(rc, 0, out)
+            text = h.record_path.read_text()
+            stored = h.stored
+        self.assertIn("- **Execution**:", text)
+        for expected in ("executor: `local` (`ngspice -b` on this host, one process per deck)",
+                         "Each of the 6 PVT point(s) ran as 2 ngspice invocation(s): "
+                         "`<corner-id>.spice` (the operating point and every main-grid transient)",
+                         "then `<corner-id>-diag.spice` (the finer-grid diagnostic re-runs alone",
+                         "issue #870)"):
+            self.assertIn(expected, text)
+        self.assertNotIn("executor: `batch`", text)
+        self.assertNotIn("shard", text)
+        # both decks are evidence of the record
+        self.assertIn("fake-exp/corners/" + RECORD_ID + "/tt_27c_1.80v-diag.spice",
+                      [n.split("sim/")[1] for n in stored])
+        self.assertIn("fake-exp/corners/" + RECORD_ID + "/tt_27c_1.80v-diag.log",
+                      [n.split("sim/")[1] for n in stored])
 
 class StoreFilesDelegationTests(unittest.TestCase):
     """#485: the store fake must reach the genuine writer, never itself.

@@ -157,6 +157,17 @@ def _substitute_corner_and_supply(netlist_text: str, manifest: dict, corner_labe
     return supply_re.sub(lambda m: f"{m.group(1)}{supply_v:g}", text)
 
 
+def _patch_with(netlist_text: str, manifest: dict, point: PvtPoint, injected: str) -> str:
+    """Patch `netlist_text` for `point` -- corner, supply, then `injected`
+    ahead of the `.end` card -- the one patcher behind a unit's own deck and
+    each of its further decks, so those differ in nothing but `injected`."""
+    text = _substitute_corner_and_supply(netlist_text, manifest, point.corner, point.supply_v)
+
+    if not _END_CARD_RE.search(text):
+        raise NetlistError("patched netlist has no standalone .end card to anchor .temp before")
+    return _END_CARD_RE.sub(lambda m: f"{injected}{m.group(1)}", text, count=1)
+
+
 def patch_netlist(
     netlist_text: str,
     manifest: dict,
@@ -166,10 +177,6 @@ def patch_netlist(
     ac_spec=None,
     cp_spec=None,
 ) -> str:
-    text = _substitute_corner_and_supply(netlist_text, manifest, point.corner, point.supply_v)
-
-    if not _END_CARD_RE.search(text):
-        raise NetlistError("patched netlist has no standalone .end card to anchor .temp before")
     injected = f".temp {point.temp_c:g}\n"
     if spec is not None:
         # A measurement manifest owns the analysis: the testbench schematic
@@ -186,12 +193,36 @@ def patch_netlist(
         injected += ac_mod.build_ac_control_block(ac_spec, prefix)
     elif cp_spec is not None:
         # And for a charge-pump manifest: the harness injects the operating
-        # point, every VCTRL x phase-offset transient and the diagnostic
-        # re-runs from the manifest's `cp` block, at this point's own supply
-        # (see sim/harness/cpmeasure.py).
-        injected += cp_mod.build_cp_control_block(cp_spec, point.supply_v, prefix)
-    text = _END_CARD_RE.sub(lambda m: f"{injected}{m.group(1)}", text, count=1)
-    return text
+        # point and every VCTRL x phase-offset transient of the main grid
+        # from the manifest's `cp` block, at this point's own supply (see
+        # sim/harness/cpmeasure.py). The finer-grid diagnostic re-runs are
+        # not in this deck: they run in an invocation of their own
+        # (`cp_diagnostic_deck`, issue #870), never after a main-grid
+        # transient in the same ngspice process.
+        injected += cp_mod.build_cp_control_block(
+            cp_spec, point.supply_v, prefix, include_diagnostic=False
+        )
+    return _patch_with(netlist_text, manifest, point, injected)
+
+
+def cp_diagnostic_deck(
+    netlist_text: str,
+    manifest: dict,
+    point: PvtPoint,
+    cp_spec,
+    prefix: str = "",
+) -> executor_mod.NgspiceDeck:
+    """The further deck of a `cp` point whose manifest declares a
+    `diagnostic` block (issue #870): the point's own patched netlist with
+    only the finer-grid diagnostic re-runs for its control block, run in an
+    ngspice invocation of its own as `<corner-id>-diag`.
+
+    Patched by the same patcher as the unit's own deck (`_patch_with`), so
+    the two differ in nothing but the control block. The batch route ships
+    the same block as the point's `-diag` shard deck (`cp_klt.shard_plan`)."""
+    block = cp_mod.build_cp_diagnostic_block(cp_spec, point.supply_v, prefix)
+    text = _patch_with(netlist_text, manifest, point, f".temp {point.temp_c:g}\n" + block)
+    return executor_mod.NgspiceDeck(suffix=cp_mod.DIAGNOSTIC_DECK_SUFFIX, netlist_text=text)
 
 
 def patch_netlist_mc(
@@ -269,8 +300,12 @@ def purge_unit_artifacts(work_dir: Path, corner_id: str) -> None:
 
     Every artifact of a unit is named after its own `corner_id` -- the
     patched netlist (`<corner-id>.spice`), the ngspice log
-    (`<corner-id>.log`) and each waveform dump (`<corner-id>-<node>.dat`) --
-    so this only ever touches the one unit's files, never a sibling's.
+    (`<corner-id>.log`), each waveform dump (`<corner-id>-<node>.dat`) and
+    each further deck of a split unit (`<corner-id>-diag.spice` / `.log`,
+    issue #870) -- so this only ever touches the one unit's files, never a
+    sibling's. It is taken once per attempt, before the first invocation:
+    `run_ngspice_locally` must not call it between a unit's own deck and its
+    further decks, or the first invocation's dumps would be erased.
 
     Why it exists: a run that is killed mid-unit, then resumed
     (`--resume <record-id>`), re-runs that unit. If the re-run times out
@@ -295,31 +330,16 @@ def purge_unit_artifacts(work_dir: Path, corner_id: str) -> None:
                     path.unlink()
 
 
-def run_ngspice_locally(
-    unit: executor_mod.NgspiceUnit,
-    *,
-    pdk: ResolvedPdk,
-    spiceinit: Path,
+def _run_deck(
+    deck_id: str, netlist_text: str, work_dir: Path, *, pdk: ResolvedPdk, timeout_s: int
 ) -> executor_mod.NgspiceOutcome:
-    """Write `unit`'s netlist + a per-run `.spiceinit` and execute ngspice
-    batch mode on **this** host. Verbatim the body this module has always
-    had -- it is now reachable as a backend (`executor.LocalBackend`) so a
-    another backend can substitute for it without any of the judging,
-    patching or reducing around it changing.
-    """
-    work_dir = unit.work_dir
-    corner_id = unit.corner_id
-    work_dir.mkdir(parents=True, exist_ok=True)
-    # Start this unit from a clean slate: a resumed or retried unit must never
-    # be able to read a previous attempt's waveform dump back (see
-    # purge_unit_artifacts).
-    purge_unit_artifacts(work_dir, corner_id)
-    spice_path = unit.spice_path
-    log_path = unit.log_path
-    spice_path.write_text(unit.netlist_text)
-
-    _write_atomic(work_dir / ".spiceinit", spiceinit.read_text())
-
+    """Write one deck into `work_dir` as `<deck_id>.spice`, run `ngspice -b`
+    on it there, and keep its log as `<deck_id>.log`. The `.spiceinit` the
+    process reads is whatever `work_dir` holds (`run_ngspice_locally` writes
+    it once, before the first deck)."""
+    spice_path = work_dir / f"{deck_id}.spice"
+    log_path = work_dir / f"{deck_id}.log"
+    spice_path.write_text(netlist_text)
     try:
         proc = subprocess.run(
             ["ngspice", "-b", spice_path.name],
@@ -327,7 +347,7 @@ def run_ngspice_locally(
             text=True,
             cwd=work_dir,
             env=_env_with_pdk(pdk),
-            timeout=unit.timeout_s,
+            timeout=timeout_s,
         )
     except subprocess.TimeoutExpired as e:
         # A lock-capable transient window can legitimately run for many
@@ -353,7 +373,7 @@ def run_ngspice_locally(
         log_text = _decode(e.stdout) + _decode(e.stderr)
         log_path.write_text(log_text)
         return executor_mod.NgspiceOutcome(
-            corner_id=corner_id,
+            corner_id=deck_id,
             returncode=-1,
             log_text=log_text,
             log_path=log_path,
@@ -364,11 +384,68 @@ def run_ngspice_locally(
     log_text = proc.stdout + proc.stderr
     log_path.write_text(log_text)
     return executor_mod.NgspiceOutcome(
-        corner_id=corner_id,
+        corner_id=deck_id,
         returncode=proc.returncode,
         log_text=log_text,
         log_path=log_path,
         spice_path=spice_path,
+    )
+
+
+def run_ngspice_locally(
+    unit: executor_mod.NgspiceUnit,
+    *,
+    pdk: ResolvedPdk,
+    spiceinit: Path,
+) -> executor_mod.NgspiceOutcome:
+    """Write `unit`'s netlist(s) + a per-run `.spiceinit` and execute ngspice
+    batch mode on **this** host. Verbatim the body this module has always
+    had -- it is now reachable as a backend (`executor.LocalBackend`) so a
+    another backend can substitute for it without any of the judging,
+    patching or reducing around it changing.
+
+    A unit with further decks (`NgspiceUnit.extra_decks`, issue #870) is one
+    ngspice invocation per deck, never two decks in one process: the unit's
+    clean slate is taken once, up front (a purge between invocations would
+    erase the dumps of the one before), every deck gets the unit's whole
+    timeout, and the outcome is the point's -- one `shards` entry per
+    invocation, so the ordinary judge checks each on its own and names the
+    one that failed. The unit's log is every invocation's, headed by its
+    deck id exactly as the batch route heads a shard's.
+    """
+    work_dir = unit.work_dir
+    corner_id = unit.corner_id
+    work_dir.mkdir(parents=True, exist_ok=True)
+    # Start this unit from a clean slate: a resumed or retried unit must never
+    # be able to read a previous attempt's waveform dump back (see
+    # purge_unit_artifacts).
+    purge_unit_artifacts(work_dir, corner_id)
+
+    _write_atomic(work_dir / ".spiceinit", spiceinit.read_text())
+
+    if not unit.extra_decks:
+        return _run_deck(corner_id, unit.netlist_text, work_dir, pdk=pdk, timeout_s=unit.timeout_s)
+
+    decks = (
+        (corner_id, unit.netlist_text),
+        *((corner_id + d.suffix, d.netlist_text) for d in unit.extra_decks),
+    )
+    shards = tuple(
+        _run_deck(deck_id, text, work_dir, pdk=pdk, timeout_s=unit.timeout_s)
+        for deck_id, text in decks
+    )
+    log_text = "\n".join(f"===== {o.corner_id} =====\n" + o.log_text for o in shards)
+    unit.log_path.write_text(log_text)
+    timed_out = any(o.timed_out for o in shards)
+    returncode = next((o.returncode for o in shards if o.returncode != 0), 0)
+    return executor_mod.NgspiceOutcome(
+        corner_id=corner_id,
+        returncode=-1 if timed_out else returncode,
+        log_text=log_text,
+        log_path=unit.log_path,
+        spice_path=unit.spice_path,
+        timed_out=timed_out,
+        shards=shards,
     )
 
 
@@ -531,6 +608,10 @@ def prepare_point(
     the same unit. That is what lets an executor stage the whole unit set up
     front (`CpBatchBackend.stage`) while `run_point` still derives
     the identical unit per point when it judges the result.
+
+    A `cp` manifest with a `diagnostic` block gives the unit one further
+    deck, the diagnostic re-runs alone (`cp_diagnostic_deck`, issue #870);
+    its own netlist is then the operating point and the main grid.
     """
     spec, ac_spec, cp_spec = _analysis_specs(manifest)
     prefix = f"{point.corner_id}-"
@@ -545,12 +626,16 @@ def prepare_point(
         marker, timeout_s = cp_mod.COMPLETION_MARKER, cp_spec.timeout_s
     else:
         marker, timeout_s = COMPLETION_MARKER, 300
+    extra_decks = ()
+    if cp_spec is not None and cp_spec.diagnostic is not None:
+        extra_decks = (cp_diagnostic_deck(netlist_text, manifest, point, cp_spec, prefix),)
     return executor_mod.NgspiceUnit(
         corner_id=point.corner_id,
         netlist_text=patched,
         work_dir=work_dir,
         completion_marker=marker,
         timeout_s=timeout_s,
+        extra_decks=extra_decks,
     )
 
 

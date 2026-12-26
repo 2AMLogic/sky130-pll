@@ -84,6 +84,15 @@ vector to its own file, separate from transient dumps. The optional
 steps; `compare_resolution` publishes the change in `Qnet` and minimum pulse
 widths and refuses to call a material change or a sign change converged.
 The `material_fraction` threshold is a diagnostic, not a design bound.
+
+A finer-grid re-run never shares an ngspice invocation with a main-grid
+transient (issue #870): composed into one block after the operating point and
+the main grid, the re-runs at the +/-0.1 ns offsets of `sim/pfd-cp-resolution`
+abort with "Timestep too small" (`xx1.rstpre`, 2.05-2.10 us) while the same
+transient alone in an invocation completes. The harness therefore runs the
+re-runs in an invocation of their own (`build_cp_diagnostic_block`), on both
+the local and the batch route; `build_cp_control_block` can still compose the
+whole point in one block, and nothing here decides how a deck is executed.
 """
 
 from __future__ import annotations
@@ -96,6 +105,12 @@ from dataclasses import dataclass, field
 from .measure import MeasureError, parse_spice_time, parse_wrdata_columns
 
 COMPLETION_MARKER = "sim/harness: analysis complete"
+
+#: Appended to a point's corner id to name the ngspice invocation (local) or
+#: the deck (batch) that runs the point's finer-grid diagnostic re-runs on
+#: their own: `<corner-id>-diag`. Its deck, log and judge outcome carry it, so
+#: a failing re-run invocation is named as that and not as "the last shard".
+DIAGNOSTIC_DECK_SUFFIX = "-diag"
 
 _TINY = 1e-30  # A*s; below this a charge denominator counts as empty.
 _MID_FRAC_TOL = 1e-9
@@ -552,8 +567,7 @@ def build_cp_control_block(
 
     Order: the operating point (REF = DIV = 0 via flat pulses, clamp at
     midrail) with its own dump, then one transient per VCTRL x phase
-    coordinate, then the optional finer-grid diagnostic transients. All run
-    in one ngspice invocation so the model library is parsed once per point.
+    coordinate, then the optional finer-grid diagnostic transients.
 
     `coordinates` (default: the whole main grid), `include_op` and
     `include_diagnostic` restrict the block to part of the point. The batch
@@ -561,7 +575,9 @@ def build_cp_control_block(
     fleet's whole-job ceiling (issue #625): every shard keeps this header,
     the same `save` set and the completion marker, and each transient keeps
     its dump name, so the reducer reads a point's shards exactly as it reads
-    the one-deck local run.
+    the one-deck local run. The harness never runs a block holding both a
+    main-grid transient and a diagnostic re-run (issue #870): the re-runs are
+    composed alone, by :func:`build_cp_diagnostic_block`.
     """
     if not (isinstance(vdd, (int, float)) and math.isfinite(vdd) and vdd > 0):
         raise CpError(f"vdd must be a positive finite number, got {vdd!r}")
@@ -603,6 +619,34 @@ def build_cp_control_block(
     lines.append(f'echo "{COMPLETION_MARKER}"')
     lines.append(".endc")
     return "\n".join(lines) + "\n"
+
+
+def build_cp_diagnostic_block(spec: CpSpec, vdd: float, prefix: str = "") -> str:
+    """The `.control` section of a point's finer-grid diagnostic re-runs
+    **alone** (issue #870): no operating point and no main-grid transient,
+    otherwise the point's own header, `save` set, re-run lines (each keeping
+    its dump name) and completion marker.
+
+    The one composition of the diagnostic deck both routes run: the local
+    path patches it into its own netlist (`runner.cp_diagnostic_deck`) and
+    the batch route ships it as the point's `-diag` shard deck
+    (`cp_klt.shard_plan`), so the two differ only as any local deck differs
+    from its shipped twin. `spec` must carry a `diagnostic` block.
+    """
+    if spec.diagnostic is None:
+        raise CpError("the cp block declares no `diagnostic`: there are no re-runs to run alone")
+    return build_cp_control_block(
+        spec, vdd, prefix, coordinates=[], include_op=False, include_diagnostic=True,
+    )
+
+
+def diagnostic_waveform_names(spec: CpSpec, prefix: str = "") -> list:
+    """The dump names of a point's finer-grid diagnostic re-runs, in
+    execution order -- exactly what the diagnostic deck's block writes."""
+    return [
+        sweep_dump_name(vi, pj, prefix, diagnostic=True)
+        for vi, pj in spec.diagnostic_coordinates()
+    ]
 
 
 # --------------------------------------------------------------------------

@@ -243,6 +243,18 @@ def _execution_note(
     return note.strip()
 
 
+def _executor_note(provenance: dict | None) -> str | None:
+    """The executor sentence of the `**Execution**` bullet for a backend's
+    `provenance()`: the batch route's own, the local route's (a point split
+    across several ngspice invocations, issue #870), or `None` when the
+    backend contributes nothing."""
+    if not provenance:
+        return None
+    if provenance.get("executor") == cp_klt_mod.BATCH_EXECUTOR:
+        return cp_klt_mod.execution_note(provenance)
+    return executor_mod.local_execution_note(provenance)
+
+
 def _checkout_gone(
     exc: OSError, staging, record_id: str, args: argparse.Namespace, doing: str
 ) -> str:
@@ -682,6 +694,13 @@ def _run_experiment(
 
             try:
                 provenance = backend.provenance()
+                if provenance is None and executor_name == executor_mod.DEFAULT_EXECUTOR:
+                    # The local route runs each unit through a backend of its
+                    # own, so what it ran is read off the units: a point that
+                    # is more than one deck (issue #870) says so in the record.
+                    provenance = executor_mod.local_provenance(
+                        prepare_unit(manifest, netlist_text, unit, corners_dir) for unit in units
+                    )
                 record_md = render_record(
                     manifest=manifest,
                     slug=slug,
@@ -697,7 +716,7 @@ def _run_experiment(
                         jobs=jobs,
                         unit_noun=unit_noun,
                         record_id=record_id,
-                        executor_note=cp_klt_mod.execution_note(provenance) if provenance else None,
+                        executor_note=_executor_note(provenance),
                     ),
                 )
                 evidence = evidence_store_mod.stage_files(

@@ -904,12 +904,45 @@ class CpDispatchTests(unittest.TestCase):
         spec = cp_spec()
         self.assertEqual(unit.completion_marker, cp_mod.COMPLETION_MARKER)
         self.assertEqual(unit.timeout_s, spec.timeout_s)
-        self.assertIn(cp_mod.COMPLETION_MARKER, unit.netlist_text)
+        decks = (unit.netlist_text, *(d.netlist_text for d in unit.extra_decks))
+        for deck in decks:
+            self.assertIn(cp_mod.COMPLETION_MARKER, deck)
         for name in cp_mod.waveform_names(spec, f"{self.POINT.corner_id}-"):
-            self.assertIn(name, unit.netlist_text)
+            self.assertEqual(sum(name in deck for deck in decks), 1, name)  # promised by one deck
         # supply is patched per point and the control block uses that supply
         self.assertIn(".temp 27", unit.netlist_text)
         self.assertTrue(unit.netlist_text.index(".endc") < unit.netlist_text.rindex(".end"))
+
+    def test_prepare_point_keeps_the_diagnostic_reruns_in_a_deck_of_their_own(self):
+        # Issue #870: the unit's own deck is the operating point and the main
+        # grid; the finer-grid re-runs are one further deck, `<corner-id>-diag`,
+        # patched from the same netlist so nothing else differs between them.
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = runner.prepare_point(CP_MANIFEST, NETLIST, self.POINT, Path(tmp))
+        spec = cp_spec()
+        prefix = f"{self.POINT.corner_id}-"
+        (deck,) = unit.extra_decks
+        self.assertEqual(deck.suffix, cp_mod.DIAGNOSTIC_DECK_SUFFIX)
+        self.assertNotIn("cpdiag", unit.netlist_text)
+        self.assertNotIn("\nop\n", deck.netlist_text)
+        self.assertNotIn("-cp_v", deck.netlist_text)
+        self.assertEqual(
+            [ln.split()[1] for ln in deck.netlist_text.splitlines() if ln.startswith("wrdata ")],
+            cp_mod.diagnostic_waveform_names(spec, prefix),
+        )
+        self.assertEqual([ln for ln in deck.netlist_text.splitlines() if ln.startswith("tran ")],
+                         [f"tran {spec.diagnostic.dump_step_s:.10g} {spec.stop_s:.10g} 0 "
+                          f"{spec.diagnostic.max_step_s:.10g}"] * 3)
+        for text in (".temp 27", "V1 VDD GND 1.8", ".lib /fake/sky130.lib.spice tt",
+                     cp_mod.COMPLETION_MARKER):
+            self.assertIn(text, deck.netlist_text)
+        self.assertTrue(deck.netlist_text.rstrip().endswith(".end"))
+        # a manifest without a `diagnostic` block has no further deck
+        plain = copy.deepcopy(CP_MANIFEST)
+        plain["cp"].pop("diagnostic")
+        with tempfile.TemporaryDirectory() as tmp:
+            unit_plain = runner.prepare_point(plain, NETLIST, self.POINT, Path(tmp))
+        self.assertEqual(unit_plain.extra_decks, ())
 
     def test_prepare_point_is_pure(self):
         with tempfile.TemporaryDirectory() as tmp:
