@@ -290,6 +290,7 @@ still measures nothing open-loop -- but the deferral is no longer open.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from dataclasses import dataclass, replace
 from statistics import fmean
 
@@ -530,8 +531,7 @@ def measure_trace(
     0.90 V.
 
     `extra` maps each additional dumped node name to its values (sampled on
-    the same `times`); it is only consulted when the manifest carries a
-    `measure.ripple` block. Ripple never changes a point's pass/fail: it is
+    the same `times`) for quadrature and ripple measurements. Ripple is
     reported alongside the clock measurement, labelled with whether its
     window was in lock, and gating on it is a decision for whichever
     decision record eventually cites it.
@@ -545,17 +545,23 @@ def measure_trace(
         rv = values if spec.quadrature.ref == spec.node else extra.get(spec.quadrature.ref)
         if rv is None:
             raise MeasureError(f"quadrature node v({spec.quadrature.ref}) was not in the dump")
-        qr = measure_quadrature(times, rv, qv, spec, supply_v)
+        qr = measure_quadrature(times, rv, qv, spec, supply_v, t_from=m.lock_time_s)
         if qr.offset_mean_deg is not None:
+            duty_i = f"{qr.duty_ref:.1%}" if qr.duty_ref is not None else "-"
+            duty_q = f"{qr.duty_quad:.1%}" if qr.duty_quad is not None else "-"
             qnote = (
                 f"CLK90 offset {qr.offset_mean_deg:.1f} deg "
                 f"[{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}], duty "
-                f"{(qr.duty_ref or 0) * 100:.1f}%/{(qr.duty_quad or 0) * 100:.1f}%, "
-                f"grade {qr.grade}"
+                f"{duty_i}/{duty_q}, grade {qr.grade}"
             )
         else:
             qnote = f"quadrature {qr.grade}: {'; '.join(qr.reasons)}"
-        m = replace(m, quad=qr, note=f"{m.note}. {qnote}")
+        if spec.require_lock and qr.reasons and qr.offset_mean_deg is not None:
+            qnote += ": " + "; ".join(qr.reasons)
+        if spec.require_lock and not m.locked:
+            qnote = f"unlocked diagnostic: {qnote}"
+        m = replace(m, quad=qr, note=f"{m.note}. {qnote}",
+                    passed=m.passed and (not spec.require_lock or qr.grade == "PASS"))
     if spec.ripple is None:
         return m
 
@@ -608,38 +614,41 @@ class QuadResult:
     reasons: tuple
 
 
-def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float) -> QuadResult:
+def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float,
+                       *, t_from: float | None = None) -> QuadResult:
     """Reduce two nodes to the quad-vs-ref rising-edge offset and duties.
 
-    For each complete `ref` cycle at/after `settle_from`, the offset is the
-    time to the next `quad` rising edge divided by that cycle's `ref` period,
-    in degrees. Measured edge to edge from the waveforms: no closed form.
+    Measure from lock, or from `settle_from` without lock. Express the lag to
+    the next `quad` rising edge in degrees of that individual `ref` period.
     """
     q = spec.quadrature
     threshold = spec.threshold_frac * supply_v
     hyst = spec.hysteresis_frac * supply_v
     r_rise, r_fall = edge_times(times, ref_values, threshold, hyst)
     q_rise, q_fall = edge_times(times, quad_values, threshold, hyst)
-    settle = spec.settle_from_s
+    settle = spec.settle_from_s if t_from is None else t_from
     usable_r = [t for t in r_rise if t >= settle]
     usable_q = [t for t in q_rise if t >= settle]
-    reasons = []
-    if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
-        return QuadResult(
-            None, None, None, 0, None, None, None, None, "FAIL",
-            (f"no oscillation on v({q.ref}) ({len(usable_r)} edges) or "
-             f"v({q.quad}) ({len(usable_q)} edges) after settle",),
-        )
-    offsets = []
-    for k in range(len(usable_r) - 1):
-        r, nxt = usable_r[k], usable_r[k + 1]
-        qe = next((t for t in usable_q if t >= r), None)
-        if qe is None or qe >= nxt + (nxt - r):
-            continue
-        offsets.append((qe - r) / (nxt - r) * 360.0)
     f = mean_frequency(usable_r)
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
+    reasons = []
+    if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
+        return QuadResult(
+            None, None, None, 0, d_ref, d_q, f, None, "FAIL",
+            (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
+             f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
+        )
+    offsets = []
+    for r, nxt in zip(usable_r, usable_r[1:]):
+        i = bisect_left(usable_q, r)
+        if spec.require_lock and bisect_left(usable_q, nxt, lo=i) != i + 1:
+            continue
+        if i == len(usable_q) or usable_q[i] >= nxt + (nxt - r):
+            continue
+        offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
+    if spec.require_lock and len(offsets) != len(usable_r) - 1:
+        reasons.append("expected exactly one CLK90 rising edge per complete CLK cycle")
     if not offsets:
         return QuadResult(None, None, None, 0, d_ref, d_q, f, None, "FAIL",
                           ("no CLK90 edge could be paired with a CLK cycle",))

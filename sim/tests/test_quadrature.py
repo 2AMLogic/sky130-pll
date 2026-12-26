@@ -6,6 +6,7 @@ Synthetic waveforms with a known offset/duty -- no PDK, ngspice or xschem.
 
 from __future__ import annotations
 
+from dataclasses import replace
 import sys
 import unittest
 from pathlib import Path
@@ -14,7 +15,9 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness import measure  # noqa: E402
+from harness import measure, report_measure  # noqa: E402
+from harness.corners import PvtPoint
+from harness.runner import PointResult
 from test_measure import square_wave  # noqa: E402
 
 F = 25e6
@@ -93,6 +96,65 @@ class QuadratureTests(unittest.TestCase):
     def test_quad_nodes_are_dumped(self):
         spec = _spec()
         self.assertEqual(spec.dump_nodes[:2], ("clk", "clk90"))
+
+
+class ClosedLoopQuadratureTests(unittest.TestCase):
+    """A locked CLK alone cannot pass the loaded two-output interface."""
+
+    def setUp(self):
+        self.spec = replace(_spec(window_deg=81, target_freq_hz=F), sweep=(),
+                            lock=measure.LockSpec(F, 0.05, 4, 4), require_lock=True)
+
+    def test_locked_clk_with_bad_clk90_duty_fails_the_point(self):
+        t, clk, q = _waves(90, duty_q=0.60)
+        m = measure.measure_trace(t, clk, self.spec, 1.8, extra={"clk90": q})
+        self.assertTrue(m.locked)
+        passed, reason = measure.aggregate([m], self.spec)
+        self.assertFalse(passed)
+        self.assertIn("v(clk90) duty", reason)
+
+    def test_missing_quad_cycle_cannot_pass_on_average(self):
+        t, clk, q = _waves(90)
+        for i, ti in enumerate(t):
+            if 450e-9 <= ti < 490e-9:
+                q[i] = 0
+        m = measure.measure_trace(t, clk, self.spec, 1.8, extra={"clk90": q})
+        self.assertTrue(m.locked)
+        self.assertFalse(m.passed)
+        self.assertIn("exactly one", m.note)
+
+    def test_only_post_lock_cycles_contribute(self):
+        t, clk, q = _waves(90)
+        # Slow acquisition with a dead Q output before 480 ns.
+        for i, ti in enumerate(t):
+            if ti < 480e-9:
+                clk[i] = 1.8 if (ti % 80e-9) < 40e-9 else 0
+                q[i] = 0
+        m = measure.measure_trace(t, clk, self.spec, 1.8, extra={"clk90": q})
+        self.assertTrue(m.passed, m.note)
+        self.assertGreater(m.lock_time_s, 440e-9)
+        self.assertAlmostEqual(m.quad.freq_hz / F, 1.0, delta=0.01)
+        self.assertAlmostEqual(m.quad.offset_mean_deg, 90, delta=1)
+
+    def test_wrong_frequency_even_with_perfect_quadrature_fails(self):
+        t, clk, q = _waves(90)
+        spec = replace(self.spec, lock=measure.LockSpec(2 * F, 0.05, 4, 4))
+        m = measure.measure_trace(t, clk, spec, 1.8, extra={"clk90": q})
+        self.assertFalse(m.locked)
+        self.assertFalse(m.passed)
+        self.assertAlmostEqual(m.final_freq_hz / F, 1.0, delta=0.01)
+
+    def test_record_preserves_an_unlocked_frequency_and_a_timeout_row(self):
+        t, clk, q = _waves(90)
+        spec = replace(self.spec, lock=measure.LockSpec(2 * F, 0.05, 4, 4))
+        m = measure.measure_trace(t, clk, spec, 1.8, extra={"clk90": q})
+        rows = [PointResult(PvtPoint("tt", 27, 1.8), False, m.note, (m,)),
+                PointResult(PvtPoint("ss", 125, 1.62), False, "timed out")]
+        lines = []
+        report_measure._render_measured_points_table(lines.append, rows, spec)
+        self.assertIn("CLK90 duty", lines[0])
+        self.assertIn("FAIL | no | - | 25 MHz |", lines[2])
+        self.assertIn("FAIL | - | - | - | - | - | - | timed out", lines[3])
 
 
 class PerPointSweepTests(unittest.TestCase):

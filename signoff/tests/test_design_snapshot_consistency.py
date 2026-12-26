@@ -97,6 +97,20 @@ class TestConsistency(unittest.TestCase):
 
 
 class TestCommittedSnapshots(unittest.TestCase):
+    def test_iq_feedback_and_buffer_connections(self):
+        text = (_ROOT / "design/top/netlist/top_iq.spice").read_text()
+        definitions, errors = dsc.parse_definitions(text)
+        self.assertEqual(errors, [])
+        top, = definitions["top_iq"]
+        devices = {name: nodes for name, (nodes, _) in top["devices"].items()}
+        self.assertEqual(devices["XXVCO"], ("VDD", "GND", "VCTRL", "VCOCLK", "vco_ring5"))
+        self.assertEqual(devices["XXIQ"], ("VDD", "GND", "VCOCLK", "RESETB", "I", "Q", "divider_iq"))
+        self.assertEqual(devices["XXDIV"], ("VDD", "GND", "I", "RESETB", "NSEL0", "NSEL1",
+                                            "NSEL2", "NSEL3", "NSEL4", "NSEL5", "FBCLK", "divider_intN"))
+        self.assertEqual(devices["XXPFDCP"], ("VDD", "GND", "REF", "FBCLK", "CP", "pfd_cp"))
+        self.assertEqual(devices["XXBUF"], ("VDD", "GND", "I", "CLK", "clk_buf"))
+        self.assertEqual(devices["XXBUF90"], ("VDD", "GND", "Q", "CLK90", "clk_buf"))
+
     def test_repo_snapshots_agree(self):
         self.assertEqual(dsc.main(["--repo-root", str(_ROOT)]), 0)
 

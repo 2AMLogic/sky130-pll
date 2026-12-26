@@ -133,6 +133,11 @@ def _render_measurement_criteria(a, spec, methodology_note: str) -> None:
         "waveform data as regenerable from the frozen netlist plus the logged "
         "environment."
     )
+    if spec.require_lock and spec.quadrature is not None:
+        a(f"  - Loaded outputs: {spec.quadrature.summary}. A pass requires lock and "
+          "exactly one quadrature rising edge per complete reference-output cycle. "
+          "Phase and both duties are means after lock. For an unlocked point, the "
+          "table reports the available means after settling as diagnostics.")
     if _accuracy_line(spec) is not None:
         a(_accuracy_line(spec))
     if spec.ripple is not None:
@@ -193,8 +198,30 @@ def _format_transition(m) -> str:
     return f"{rise} / {fall}"
 
 
+def _render_loaded_iq_points(a, results) -> None:
+    a("  | Corner | Temp (C) | Supply (V) | Verdict | Locked | Time-to-lock | "
+      "Achieved CLK frequency | CLK90 lag (deg) | CLK duty | CLK90 duty | Detail |")
+    a("  |---|---|---|---|---|---|---|---|---|---|---|")
+    for r in results:
+        p = r.point
+        m = r.measurements[0] if r.measurements else None
+        q = m.quad if m else None
+        freq = q.freq_hz if q else None
+        lag = f"{q.offset_mean_deg:.2f}" if q and q.offset_mean_deg is not None else "-"
+        duty_i = f"{q.duty_ref:.2%}" if q and q.duty_ref is not None else "-"
+        duty_q = f"{q.duty_quad:.2%}" if q and q.duty_quad is not None else "-"
+        locked = "-" if m is None else ("yes" if m.locked else "no")
+        cells = [p.corner, f"{p.temp_c:g}", f"{p.supply_v:.2f}", "PASS" if r.passed else "FAIL",
+                 locked, format_s(m.lock_time_s if m else None), format_hz(freq),
+                 lag, duty_i, duty_q, r.reason]
+        a("  | " + " | ".join(cells) + " |")
+
+
 def _render_measured_points_table(a, results, spec) -> None:
     """Per-point result table for an unswept measurement record."""
+    if spec.require_lock and spec.quadrature is not None:
+        _render_loaded_iq_points(a, results)
+        return
     lock_mode = spec.lock is not None
     transition_mode = spec.transition is not None
     transition_col = " Transition (rise/fall) |" if transition_mode else ""

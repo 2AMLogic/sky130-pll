@@ -1,5 +1,33 @@
 # Top-level integration — design rationale (issue #28)
 
+## Dual-output closed loop
+
+`top_iq.sch` implements the DR-010 interface. The VCO clocks `divider_iq`
+at twice the output frequency. Its I output clocks `divider_intN` and the
+CLK buffer. Its Q output drives a second instance of the same buffer for
+CLK90. The integer counter returns FBCLK to the PFD. Both dividers share
+the active-low reset. The characterization loads connect at the exported pins.
+
+Use `top_iq.sym` for the loaded I/Q benches. The routed single-output design
+and its existing benches use `top.sym`. Layout and LVS records for that
+design apply to the single-output hierarchy. The I/Q campaign, including
+the connection of each 1 pF load, is described in the
+[campaign procedure](../../sim/pll-iq-25mhz/README.md).
+
+Regenerate the dual-output connectivity snapshot from the repository root:
+
+```sh
+source sim/bin/pdk-env.sh
+klt netlist --rcfile sim/xschemrc --erc --relative-paths \
+  -o design/top/netlist/top_iq.spice design/top/top_iq.sch
+```
+
+The I/Q snapshot preserves xschem's full precision for the CLK buffer's
+`nrd` and `nrs` expressions. The single-output snapshots express those
+two source/drain square counts to six decimal places.
+
+## Single-output closed loop
+
 Top-level closed-loop schematic for the sky130 PLL, the integration step of
 the `#14` decomposition. This document records the wiring rationale behind
 `top.sch`/`top.sym` — how the four already-standalone blocks (#24 VCO, #25
