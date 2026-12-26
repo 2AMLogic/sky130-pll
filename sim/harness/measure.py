@@ -297,7 +297,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from dataclasses import dataclass, replace
-from statistics import fmean
+from statistics import fmean, median
 
 # The spec/stimulus and waveform halves of this layer live in two sibling
 # modules (issue #640). Everything they define publicly is re-exported here by
@@ -627,6 +627,12 @@ def measure_trace(
     return replace(m, ripple=tuple(results), note=f"{m.note}. {ripple_note}")
 
 
+#: Longest silence, in median `ref` periods, a running `ref` clock may show
+#: inside the quadrature window. A normal partial cycle at either end is under
+#: one period; the margin covers cycle-to-cycle spread.
+_MAX_REF_GAP_PERIODS = 1.5
+
+
 @dataclass(frozen=True)
 class QuadResult:
     """One point's `measure.quadrature` reduction (see `QuadSpec`)."""
@@ -657,6 +663,14 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     `quad` rising edge -- in lock or not -- or the grade is FAIL: a `quad`
     output that stops, or one that runs at twice the rate, is not a
     quadrature output however well the cycles that happen to pair agree.
+
+    `ref` itself must run through the whole window: it defines which cycles
+    get counted, so a clock that stops takes its missing cycles with it. No
+    gap -- window start to first edge, edge to edge, last edge to the end of
+    the dump -- may exceed `_MAX_REF_GAP_PERIODS` median periods, or the grade
+    is FAIL and `freq_hz` is the running (median-period) rate. With fewer than
+    `min_edges` `ref` edges there is no frequency at all (`freq_hz` is None),
+    matching the clock measurement.
     """
     q = spec.quadrature
     threshold = spec.threshold_frac * supply_v
@@ -666,18 +680,31 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     settle = spec.settle_from_s if t_from is None else t_from
     usable_r = [t for t in r_rise if t >= settle]
     usable_q = [t for t in q_rise if t >= settle]
-    f = mean_frequency(usable_r)
+    f = None
+    reasons = []
+    if len(usable_r) >= spec.min_edges:
+        f = mean_frequency(usable_r)
+        period = median(b - a for a, b in zip(usable_r, usable_r[1:]))
+        marks = [settle, *usable_r, times[-1]]
+        gap, at = max((b - a, a) for a, b in zip(marks, marks[1:]))
+        if gap > _MAX_REF_GAP_PERIODS * period:
+            # A stall would drag the mean down and could move the point's
+            # graded row to a neighbour; report the rate it ran at.
+            f = 1.0 / period
+            reasons.append(
+                f"v({q.ref}) is not continuous over the measurement window: no rising "
+                f"edge for {_fmt_s(gap)} after {_fmt_s(at)} (period {_fmt_s(period)})"
+            )
     in_band = None
     if q.target_freq_hz is not None and f is not None:
         in_band = abs(f - q.target_freq_hz) <= q.freq_tolerance * q.target_freq_hz
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
     complete = max(0, len(usable_r) - 1)
-    reasons = []
     if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
         return QuadResult(
             None, None, None, 0, d_ref, d_q, f, in_band, "FAIL",
-            (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
+            (*reasons, f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
              f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
             complete,
         )

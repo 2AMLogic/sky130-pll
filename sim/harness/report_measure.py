@@ -423,7 +423,9 @@ def _render_quadrature_tables(a, results, spec) -> None:
     swept value whose `clk` itself did not oscillate has no frequency to
     compare and is listed as such. A point with no swept value inside the
     frequency tolerance is reported as a miss in the tally -- it is never
-    omitted.
+    omitted. A point with any swept value unmeasured (a missing or unreadable
+    dump) is a miss too: which value is nearest is then unknown, so no
+    measured neighbour is graded in its place.
     """
     q = spec.quadrature
     a("")
@@ -451,7 +453,16 @@ def _render_quadrature_tables(a, results, spec) -> None:
                 err = abs(qr.freq_hz - q.target_freq_hz)
                 if best is None or err < best[0]:
                     best = (err, sp, qr)
-        graded.append((p, best))
+        missing = sweep[len(r.measurements):]
+        for sp in missing:
+            a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | - | - | - | - | - | not measured |")
+        incomplete = None
+        if missing:
+            values = ", ".join(_fmt_sweep_v(sp.value) for sp in missing)
+            why = r.reason.replace("|", "/").replace("\n", " ")
+            incomplete = f"incomplete bracket, VCTRL {values} V not measured: {why}"
+            best = None
+        graded.append((p, best, incomplete))
     a("")
     a(f"- **Graded point per PVT point** (swept value nearest {format_hz(q.target_freq_hz)}; "
       f"must be within +/-{q.freq_tolerance * 100:g}% to count):")
@@ -459,7 +470,11 @@ def _render_quadrature_tables(a, results, spec) -> None:
     a("  | Corner | Temp (C) | Supply (V) | VCTRL (V) | f_out | Offset (deg) | CLK duty | CLK90 duty | Verdict | Why |")
     a("  |---|---|---|---|---|---|---|---|---|---|")
     n_pass = 0
-    for p, best in graded:
+    for p, best, incomplete in graded:
+        if incomplete:
+            a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | - | - | - | - | - | **FAIL** | "
+              f"{incomplete} |")
+            continue
         if best is None or not best[2].freq_in_band:
             f_txt = format_hz(best[2].freq_hz) if best else "-"
             a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | - | {f_txt} | - | - | - | **FAIL** | "
