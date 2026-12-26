@@ -80,13 +80,14 @@ class PfdCpManifestTests(unittest.TestCase):
     def test_local_timeout_is_preserved_and_shard_budget_is_for_batch_decks(self):
         # Issue #625: `cp.timeout_s` (21600 s) stays the whole-point local
         # timeout for all 135 transients, while `cp.shard_timeout_s` (1800 s)
-        # bounds one 5-transient shard deck on the batch route (about 6 fleet
-        # minutes at the measured 72 s per transient). The whole-point job
-        # bound is scheduled from the indivisible shard costs over the pool
-        # the fleet's runner gave a deck-list request on 2026-11-30 (2,
-        # whatever was asked for), and at that pool the 135-transient point
-        # exceeds the default `sim` ceiling: the harness refuses it before
-        # billing. At the pool the request asks for it fits.
+        # bounds one 5-transient shard deck on the batch route (about 7.5
+        # fleet minutes at the measured 90 s per transient with one thread per
+        # deck). The whole-point job bound is scheduled from the indivisible
+        # shard costs over the pool the fleet's runner gives a deck-list
+        # request (8, the one asked for, measured 2026-12-25), and at that
+        # pool the 135-transient point fits the default `sim` ceiling. At the
+        # pool of 2 the 0.9.0 runner gave every request it exceeds it: the
+        # harness refuses it before billing.
         from harness import cp_klt
 
         plan = cp_klt.shard_plan(self.spec)
@@ -96,9 +97,12 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertEqual(self.spec.shard_timeout_s, 1800)
         self.assertEqual(cp_klt.shard_timeout_s_of(self.spec, self.spec.timeout_s), 1800)
         self.assertLess(self.spec.shard_timeout_s, 3600)
-        self.assertGreater(cp_klt.estimate_job_timeout_s(self.spec, plan), 3600)
-        self.assertLess(
-            cp_klt.estimate_job_timeout_s(self.spec, plan, workers=cp_klt.FLEET_PHYSICAL_CORES), 3600)
+        bound = cp_klt.estimate_job_timeout_s(self.spec, plan)
+        self.assertEqual(bound, 2550)  # 4 waves of 5 x 90 s, x1.25 + 300 s
+        self.assertEqual(
+            bound, cp_klt.estimate_job_timeout_s(self.spec, plan, workers=cp_klt.FLEET_PHYSICAL_CORES))
+        self.assertLess(bound, 3600)
+        self.assertGreater(cp_klt.estimate_job_timeout_s(self.spec, plan, workers=2), 3600)
         dumps = [n for s in plan for n in s.outputs(self.spec, "tt_27c_1.80v-")]
         self.assertEqual(dumps, cpmeasure.waveform_names(self.spec, "tt_27c_1.80v-"))
         self.assertEqual(len(dumps), 136)
