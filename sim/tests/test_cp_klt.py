@@ -658,7 +658,7 @@ class RequestShapeTests(unittest.TestCase):
                      "refused by the harness before anything is submitted",
                      "`options.max_workers` = 5", "the pool that ran was 5",
                      "min 300 s / max 304 s", "klt 9.9.9",
-                     "one thread per shard deck (`set num_threads=1`"):
+                     "The shipped `.spiceinit` appends `set num_threads=1`"):
             self.assertIn(text, note)
 
 
@@ -1131,6 +1131,43 @@ class CheckpointPerPointTests(unittest.TestCase):
     so a submission failure on point 2 resumes at point 2 without re-submitting
     point 1 and carries both jobs' provenance into the final record."""
 
+    def test_resume_across_shard_settings_change(self):
+        # Before #625, a checkpoint stored the bound and pool but neither
+        # the 72 s estimate nor whether the shipped init pinned threads.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = make_units(root, "tt_27C_1.80V", "ss_27C_1.80V")
+            fleet = FakeKlt(SPEC)
+            original = make_backend(root, SPEC, fleet)
+            original.stage_unit(first)
+            saved = original.job_for(first.corner_id)
+            saved["sharding"] = {
+                "shards_per_point": 5, "transients_per_shard": 5, "transient_count": 25,
+                "job_timeout_s": 2190, "assumed_in_job_workers": 2, "requested_max_workers": 5,
+                "max_workers": 2, "shard_duration_s": saved["sharding"]["shard_duration_s"],
+                "job_ceiling": {"basis": "caller_job_timeout", "job_bound_s": 2190,
+                                "max_job_seconds": 3600, "exceeds_ceiling": False},
+            }
+            resumed = make_backend(root, SPEC, fleet)
+            resumed.restore_jobs({first.corner_id: saved})
+            old_note = K.execution_note(resumed.provenance())
+            self.assertIn("2190 s whole-job bound", old_note)
+            self.assertIn("over the 2 concurrent deck(s)", old_note)
+            self.assertNotIn("s per transient", old_note)
+            self.assertNotIn("num_threads", old_note)
+            self.assertNotIn("default 8", old_note)
+
+            resumed.stage_unit(second)
+            note = K.execution_note(resumed.provenance())
+            old, new = note.split("Job `job-2`")
+            self.assertIn("Job `job-1`", old)
+            self.assertIn("2190 s whole-job bound", old)
+            self.assertNotIn("s per transient", old)
+            self.assertNotIn("num_threads", old)
+            self.assertIn("1538 s whole-job bound", new)
+            self.assertIn("90 s per transient", new)
+            self.assertIn("set num_threads=1", new)
+
     def test_completed_point_and_job_provenance_are_checkpointed_before_next_submit(self):
         from test_execution import fake_put
 
@@ -1230,6 +1267,16 @@ class CheckpointPerPointTests(unittest.TestCase):
             self.assertTrue(done["tt_27c_1.80v"].passed)
             self.assertEqual(list(header["jobs"]), ["tt_27c_1.80v"])
             self.assertEqual(header["jobs"]["tt_27c_1.80v"]["job_id"], "job-1")
+            settings = header["jobs"]["tt_27c_1.80v"]["sharding"]
+            self.assertEqual(settings["transient_s"], 90)
+            self.assertEqual(settings["shard_spiceinit_pin"], "set num_threads=1")
+            restored = make_backend(root, SPEC, klt)
+            restored.restore_jobs(header["jobs"])
+            with mock.patch.object(K, "FLEET_TRANSIENT_S", 123), \
+                 mock.patch.object(K, "SHARD_SPICEINIT_PIN", "set num_threads=2"):
+                note = K.execution_note(restored.provenance())
+            self.assertIn("90 s per transient", note)
+            self.assertIn("set num_threads=1", note)
 
             # Segment 2: --resume submits ONLY point 2 (ss_27c_1.80v) and carries
             # both jobs' provenance into the final record.

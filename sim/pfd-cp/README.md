@@ -41,7 +41,7 @@ interpolated.
 ```sh
 python3 sim/run_corners.py pfd-cp --executor batch      # full 45-point grid: one fleet job per point (#250)
 python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --supply-tol 0 \
-  --subset-reason "#625 nominal point"                  # the nominal point alone (a subset needs a reason)
+  --subset-reason "#625 nominal point" --supersedes 20261225-231501-edafc9b
 python3 sim/run_corners.py pfd-cp-resolution            # nominal 2.5 ps vs 5 ps diagnostic
 ```
 
@@ -93,10 +93,14 @@ was 8, all 136 declared dumps (the operating point and the 135
 transients) returned, judged by the unchanged `runner.judge` and reduced by
 the unchanged `cpmeasure` reducer: **1/1 PASS**, every coordinate settled. The operating point (NB 0.65229 V, PB 0.71265 V, IREF -1.8074e-06 A) equals the `pfd-cp-smoke` record's to the printed digits. It is a
 one-point subset of the grid (tt / 27 degC / 1.80 V), recorded as such; no
-other PVT point is measured by it. The job stated a 3450 s bound (the pool
-assumed as 4, the loosest bound the harness admitted before the pinned cost
-at 8 was measured); with that cost measured, the route's default now
-states 2550 s for this point.
+other PVT point is measured by it.
+
+The submitted revision `edafc9b8` used 72 s per transient and
+`--batch-in-job-workers 4`. The busiest worker was scheduled for seven
+five-transient decks, giving the recorded bound of 3450 s
+(35 × 72 s × 1.25 + 300 s). At eight workers that estimate gave 2100 s,
+291 s above the observed wall time. The current default uses the measured
+90 s per transient at eight workers and gives a 2550 s bound.
 
 **History (2026-11-30).** The route was first proven end to end on the
 fleet by the one-point smoke `../pfd-cp-smoke/` -- this campaign's nominal

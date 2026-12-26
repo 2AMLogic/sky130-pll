@@ -892,7 +892,7 @@ python3 sim/run_corners.py pfd-cp --executor batch      # explicit; the full 45-
 KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically for cp
 python3 sim/run_corners.py pfd-cp --executor batch --batch-transients-per-shard 5  # the default, explicit
 python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --supply-tol 0 \
-  --subset-reason "#625 nominal point"                  # one point of the grid (a subset needs a reason)
+  --subset-reason "#625 nominal point" --supersedes 20261225-231501-edafc9b
 ```
 
 - **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
@@ -967,14 +967,18 @@ python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --sup
   `klt-sim-bed1d405999d`). The request still states the bound under
   `enforce` -- and the bound is also the job's kill time (`job.json`'s
   `timeout_seconds`, clamped to the ceiling), so the record of 2026-12-25 was
-  run with `--batch-in-job-workers 4` (a 3450 s bound, the loosest the
-  harness admitted) until the pinned cost at 8 was measured. The
+  run with `--batch-in-job-workers 4` and the then-current 72 s estimate
+  (a 3450 s bound) until the pinned cost at 8 was measured. At 90 s the
+  same four-worker assumption gives 4238 s and the harness refuses it. The
   request asks for `options.max_workers` = `min(shards,
   cp_klt.FLEET_PHYSICAL_CORES)` (8 being the physical-core count of the
   fleet's smallest `sim` instance). Passing an override above
   `options.max_workers` is capped at the pool the request actually asks
   for. The record's execution note carries the shard count, both knobs, the
   stated bound, the pool the job's report shows and the shard durations.
+  Each checkpointed job also carries the cost used for its bound and the
+  thread pin shipped with its decks. On resume, the note identifies jobs
+  with different settings and omits details absent from older checkpoints.
 - **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
   `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
   (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a

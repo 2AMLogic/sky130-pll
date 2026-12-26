@@ -28,7 +28,7 @@ Sharded `cp` points (issue #625)
 --------------------------------
 
 One whole `cp` point in one deck outruns the batch fleet's whole-job ceiling:
-135 transients of about 72 s each on the fleet is about 2.7 h against a
+135 transients of about 90 s each on the fleet is about 3.4 h against a
 3600 s ceiling, and a job the fleet kills at the ceiling returns *every* unit
 as `batch_job_timeout` and recovers nothing. The batch route therefore runs a
 `cp` point as **several shard decks of one job**: the point's transients, in
@@ -130,7 +130,7 @@ REQUEST_NAME = "request.json"
 
 #: Transient analyses per shard deck of a `cp` point on the batch route
 #: (#625). Five makes the 135-transient `pfd-cp` point 27 shards of about
-#: six fleet minutes each (at the measured `FLEET_TRANSIENT_S`), a deck that
+#: 7.5 fleet minutes each (at the measured `FLEET_TRANSIENT_S`), a deck that
 #: fits the per-deck budget with margin whichever pool the runner gives it.
 #: A `run_corners.py --batch-transients-per-shard` override replaces it and
 #: is recorded in the record's execution note.
@@ -656,8 +656,15 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         plan = shard_plan(spec, self.transients_per_shard)
         requested_workers = requested_in_job_workers(plan)
         effective_workers = min(self.in_job_workers, requested_workers)
+        # Use the same inputs for scheduling and for the checkpoint. A later
+        # segment may run with different estimates or a different init.
+        estimate = {
+            "transient_s": FLEET_TRANSIENT_S,
+            "margin": JOB_BOUND_MARGIN,
+            "slack_s": JOB_BOUND_SLACK_S,
+        }
         job_timeout_s = estimate_job_timeout_s(
-            spec, plan, workers=effective_workers, max_workers=requested_workers,
+            spec, plan, workers=effective_workers, max_workers=requested_workers, **estimate,
         )
         ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
         if job_timeout_s > ceiling_s:
@@ -717,6 +724,11 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 "job_timeout_s": job_timeout_s,
                 "assumed_in_job_workers": effective_workers,
                 "requested_max_workers": requested_workers,
+                **estimate,
+                "measured_in_job_workers": MEASURED_IN_JOB_WORKERS,
+                "measured_date": MEASURED_DATE,
+                "ceiling_s": ceiling_s,
+                "shard_spiceinit_pin": SHARD_SPICEINIT_PIN,
             },
         )
         self._jobs_by_unit[unit.corner_id] = record
@@ -997,8 +1009,14 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
         workers = sorted({
             j["sharding"].get("max_workers") for j in jobs if j["sharding"].get("max_workers") is not None
         })
+        # A resumed campaign can span a change in settings. Only describe
+        # them once if every job agrees, including which facts were saved.
+        settings = [
+            {k: v for k, v in j["sharding"].items()
+             if k not in ("shard_duration_s", "max_workers", "job_ceiling")}
+            for j in jobs
+        ]
         rollup["sharding"] = {
-            **{k: v for k, v in sharding.items() if k not in ("shard_duration_s", "max_workers")},
             "max_workers": workers,
             "shard_duration_s": (
                 {"min": min(d["min"] for d in durations), "max": max(d["max"] for d in durations),
@@ -1006,6 +1024,12 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
                 if durations else None
             ),
         }
+        if all(s == settings[0] for s in settings):
+            rollup["sharding"].update(settings[0], job_ceiling=sharding.get("job_ceiling"))
+        else:
+            rollup["sharding"]["by_job"] = [
+                {"job_id": j.get("job_id"), **s} for j, s in zip(jobs, settings)
+            ]
     return rollup
 
 
@@ -1109,6 +1133,29 @@ def _pool_note(job: dict) -> str:
     return note
 
 
+def _shard_settings_note(settings: dict) -> str:
+    """Describe the saved request, leaving out facts older checkpoints lack."""
+    cost = settings.get("transient_s")
+    estimate = f"at {cost:g} s per transient " if cost is not None else ""
+    estimate += (f"over the {settings['assumed_in_job_workers']} concurrent deck(s) "
+                 "the runner is assumed to give it (`--batch-in-job-workers`")
+    if "measured_in_job_workers" in settings and "measured_date" in settings:
+        estimate += f", default {settings['measured_in_job_workers']} measured {settings['measured_date']}"
+    estimate += ")"
+    if "margin" in settings and "slack_s" in settings:
+        estimate += f", x{settings['margin']:g} plus {settings['slack_s']} s"
+    note = (
+        f"{settings['shards_per_point']} shard decks for {settings['transient_count']} transients, "
+        f"at most {settings['transients_per_shard']} per deck (`--batch-transients-per-shard`). "
+        f"The request states a {settings['job_timeout_s']} s whole-job bound (estimated {estimate}). "
+        f"The request asks for `options.max_workers` = {settings['requested_max_workers']}."
+    )
+    pin = settings.get("shard_spiceinit_pin")
+    if pin:
+        note += f" The shipped `.spiceinit` appends `{pin}` for each shard deck."
+    return note
+
+
 def execution_note(prov: dict) -> str:
     job = prov.get("job") or {}
     sharding = job.get("sharding")
@@ -1161,41 +1208,35 @@ def execution_note(prov: dict) -> str:
     )
     n_jobs = int(job.get("job_count", 1) or 1)
     jobs_phrase = "one job" if n_jobs == 1 else f"{n_jobs} job(s)"
-    n = sharding.get("transients_per_shard")
     workers = sharding.get("max_workers") or []
-    requested = sharding.get("requested_max_workers")
     durations = sharding.get("shard_duration_s") or {}
-    ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+    if "by_job" in sharding:
+        settings_note = " ".join(
+            f"Job `{s['job_id']}`: {_shard_settings_note(s)}" for s in sharding["by_job"]
+        )
+    else:
+        settings_note = _shard_settings_note(sharding)
+    ceiling_s = sharding.get("ceiling_s")
+    ceiling = f"{ceiling_s} s " if ceiling_s is not None else ""
     return (
         "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
         f"contract), {job.get('deck_count', '?')} deck(s) in {jobs_phrase}, "
         + identity + versions +
-        f"Each PVT point runs as {sharding.get('shards_per_point')} shard decks in one job: its "
-        f"{sharding.get('transient_count')} transients, in execution order, cut into contiguous "
-        f"shards of at most {n} (`--batch-transients-per-shard`), the operating point in the first "
-        "and the finer-grid diagnostic re-runs in the last. Each shard is the point's own patched "
+        "Each PVT point runs in one job, with transients cut into contiguous shards in execution "
+        "order, the operating point in the first and the finer-grid diagnostic re-runs in the last. "
+        "Each shard is the point's own patched "
         "netlist with only its share of the `.control` block -- same header, `save` set and "
         "completion marker -- and every transient keeps its dump name, so the returned files are "
-        "reduced and judged by exactly the code a local unit uses. The request states a "
-        f"{sharding.get('job_timeout_s')} s whole-job bound (an estimate: "
-        f"{FLEET_TRANSIENT_S:g} s per transient, the fleet-measured cost, over the "
-        f"{sharding.get('assumed_in_job_workers')} concurrent deck(s) the runner is assumed to "
-        f"give it (`--batch-in-job-workers`, default {MEASURED_IN_JOB_WORKERS}: the pool the "
-        f"fleet's runner gave a request asking for it, measured {MEASURED_DATE}), "
-        f"x{JOB_BOUND_MARGIN:g} "
-        f"plus {JOB_BOUND_SLACK_S} s); a point bound over the fleet's {ceiling_s} s "
+        "reduced and judged by exactly the code a local unit uses. "
+        + settings_note +
+        f" A point bound over the fleet's {ceiling}"
         "whole-job ceiling is refused by the harness before anything is submitted (`klt` does "
-        "not enforce its ceiling for a deck-list request). The request asks for "
-        f"`options.max_workers` = {requested} (one worker per shard up to the "
-        f"{FLEET_PHYSICAL_CORES} physical cores of the fleet's smallest `sim` instance); the "
-        "job's report says the pool that ran was "
+        "not enforce its ceiling for a deck-list request). The job's report says the pool that ran was "
         + (", ".join(str(w) for w in workers) or "unset")
         + ". Shard duration "
         + (f"min {durations['min']:.0f} s / max {durations['max']:.0f} s, {durations['sum']:.0f} s "
            "of engine time in all." if durations else "not reported.")
-        + " Two differences from the local run: this host's absolute PDK root rewritten "
+        + " The local host's absolute PDK root is rewritten "
         "to `$PDK_ROOT`, which the fleet resolves from its own image (the model identity is "
-        "the image's, not the local pinned install), and one thread per shard deck "
-        "(`set num_threads=1` appended to the shipped `.spiceinit`; unpinned, the ngspice "
-        "processes of the pool a point asks for oversubscribe the fleet instance)."
+        "the image's, not the local pinned install)."
     )
