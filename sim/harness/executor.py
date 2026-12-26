@@ -170,6 +170,9 @@ class ExecutionBackend(abc.ABC):
         """Stage one unit on demand (used when `stages_per_unit` is True)."""
         self.stage([unit])
 
+    def finish_unit(self, work_dir: Path, corner_id: str) -> None:
+        """Release a staged unit's temporary files after its result is saved."""
+
     def job_for(self, corner_id: str) -> dict | None:
         """Per-unit job provenance recorded alongside a checkpointed unit, or
         `None` when the backend has none to persist per unit."""
@@ -356,6 +359,7 @@ def batch_admits(manifest: dict) -> bool:
 def build(
     name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
     transients_per_shard: int | None = None, in_job_workers: int | None = None,
+    repo_root: Path | None = None,
 ) -> ExecutionBackend:
     """Construct the backend `name` names. Never touches the network.
 
@@ -392,6 +396,7 @@ def build(
             )
         return cp_klt.CpBatchBackend(
             pdk=pdk,
+            repo_root=repo_root,
             spiceinit=spiceinit,
             cp_spec=cp_spec,
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),

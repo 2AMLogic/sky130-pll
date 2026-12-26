@@ -83,8 +83,23 @@ class PfdCpManifestTests(unittest.TestCase):
         parser = cli.build_parser()
         start, resume = (parser.parse_args(shlex.split(command)) for command in commands)
         self.assertIsNone(start.resume)
-        self.assertEqual(resume.resume, "20261226-070849-bc00b17")
+        self.assertEqual(resume.resume, "20261226-132539-8c82b07")
         self.assertEqual(start.supersedes, "20261225-231501-edafc9b")
+        self.assertEqual(resume.stage_dir, start.stage_dir)
+        self.assertEqual((resume.batch_transients_per_shard, resume.batch_in_job_workers), (3, 5))
+
+        # An operator following the handoff must encounter the hold and the
+        # recovery steps before the command that can submit the next point.
+        handoff = guide.split("## Status of the evidence (issue #250)", 1)[1]
+        before_resume = handoff.split("--resume " + resume.resume, 1)[0]
+        points = corners.build_matrix(self.m, VALID)
+        self.assertIn(f"hold the replacement before `{points[1].corner_id}`", before_resume)
+        self.assertIn("20261226-070849-bc00b17", before_resume)
+        self.assertIn("host-9524ea06", before_resume)
+        self.assertIn("unit=sky130-pll-pfd-cp-" + resume.resume, before_resume)
+        steps = ["systemctl --user stop", "cp -a", "--job-status", "--attach", "Only after both requests"]
+        offsets = [before_resume.index(step) for step in steps]
+        self.assertEqual(offsets, sorted(offsets))
 
         footer = []
         report._render_footer(

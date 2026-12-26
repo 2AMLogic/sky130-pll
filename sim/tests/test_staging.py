@@ -51,9 +51,12 @@ for _p in (str(SIM_DIR), str(TESTS_DIR), str(SIM_DIR.parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from harness import checkpoint as checkpoint_mod  # noqa: E402
-from harness import corners as corners_mod  # noqa: E402
-from harness import staging as staging_mod  # noqa: E402
+from harness import (  # noqa: E402
+    checkpoint as checkpoint_mod,
+    corners as corners_mod,
+    evidence_store,
+    staging as staging_mod,
+)
 from test_execution import (  # noqa: E402
     MANIFEST,
     NETLIST,
@@ -310,47 +313,59 @@ class ResolveTests(unittest.TestCase):
                     self.assertEqual(got.work_dir, expected_root / "fake-exp" / RECORD_ID)
 
 
-class PromotableTests(unittest.TestCase):
-    """Which work-directory files cross into the committed evidence.
+class EvidenceSelectionTests(unittest.TestCase):
+    def _stage(self, work: Path):
+        return evidence_store.stage_files(
+            work, "corners/run", skip=staging_mod.is_scratch_file
+        )
 
-    `promotable()` is the filter `cli.py` hands to
-    `evidence_store.stage_files()`, so what it selects is what the run's
-    manifest names in the artifact store (DR-012). Nothing is copied into the
-    checkout, so this is the whole of the staged-vs-committed decision.
-    """
-
-    def _work_dir(self, tmp: Path) -> Path:
-        work = tmp / "stage"
-        work.mkdir()
-        (work / "tb_fake.spice").write_text("* netlisted DUT\n")
-        (work / "tt_27c_1.80v.spice").write_text("* patched\n")
-        (work / "tt_27c_1.80v.log").write_text("Total analysis time\n")
-        (work / ".spiceinit").write_text("set ngbehavior=hsa\n")
-        (work / "tt_27c_1.80v-v-clk.raw").write_text("0 1\n")
-        (work / checkpoint_mod.CHECKPOINT_NAME).write_text("{}")
-        (work / ".checkpoint-abc.tmp").write_text("{}")
-        return work
-
-    def test_selects_the_committed_classes_only(self):
+    def test_selects_evidence_by_default_at_every_depth(self):
         with tempfile.TemporaryDirectory() as tmp:
-            work = self._work_dir(Path(tmp))
+            work = Path(tmp)
+            nested = work / "nested"
+            nested.mkdir()
+            for directory in (work, nested):
+                for name in (
+                    ".spiceinit",
+                    "wave.raw",
+                    checkpoint_mod.CHECKPOINT_NAME,
+                    ".write.tmp",
+                ):
+                    (directory / name).touch()
+            kept = [
+                "nested/new.trace",
+                "nested/ordinary.tmp",
+                "tb_fake.spice",
+                "tt.log",
+                "tt.spice",
+            ]
+            for rel in reversed(kept):
+                (work / rel).touch()
+
             self.assertEqual(
-                sorted(str(rel) for rel in staging_mod.promotable(work)),
-                [".spiceinit", "tb_fake.spice", "tt_27c_1.80v.log", "tt_27c_1.80v.spice"],
+                self._stage(work), [(work / rel, f"corners/run/{rel}") for rel in kept]
             )
-            # The waveform dump is left out (sim/README.md's retention
-            # policy), and so is the transient checkpoint -- storing it would
-            # put run state into the append-only evidence trail. Both stay in
-            # the work directory, which is scratch, and the in-flight atomic
-            # write is not an artifact at all.
-            self.assertTrue((work / "tt_27c_1.80v-v-clk.raw").is_file())
+            self.assertTrue((work / "wave.raw").is_file())
             self.assertTrue((work / checkpoint_mod.CHECKPOINT_NAME).is_file())
 
-    def test_a_work_dir_that_does_not_exist_selects_nothing(self):
-        """A run that failed before its first unit wrote anything selects an
-        empty set rather than raising."""
+    def test_empty_or_missing_directory_selects_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(staging_mod.promotable(Path(tmp) / "never-created"), [])
+            work = Path(tmp)
+            self.assertEqual(self._stage(work), [])
+            self.assertEqual(self._stage(work / "never-created"), [])
+
+    def test_refuses_symlinks_even_with_a_scratch_suffix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            target = work / "tt.log"
+            target.touch()
+            for name in ("link.log", "link.raw"):
+                with self.subTest(name=name):
+                    link = work / name
+                    link.symlink_to(target)
+                    with self.assertRaisesRegex(evidence_store.StoreError, "symlink"):
+                        self._stage(work)
+                    link.unlink()
 
 
 class FingerprintPortabilityTests(unittest.TestCase):
@@ -397,6 +412,25 @@ class FingerprintPortabilityTests(unittest.TestCase):
         root = "/tmp/repo"
         text = "** sch_path: /opt/shared/tb_fake.sch\n" + NETLIST
         self.assertEqual(checkpoint_mod.canonical_netlist_text(text, root), text)
+
+    def test_recovery_allows_only_a_consistent_checkout_prefix_change(self):
+        staged = (
+            "** sch_path: /old/sim/pfd-cp/testbench/tb_pfd_cp.sch\n"
+            "** sym_path: /old/design/pfd-cp/pfd_cp.sym\n"
+            "** sch_path: /opt/shared/part.sch\n"
+            "V1 VDD GND 1.8\n"
+        )
+        current = staged.replace("/old/", "/new/")
+        matches = checkpoint_mod.same_netlist_across_checkouts
+        self.assertTrue(matches(staged, current, Path("/new")))
+        for before, after in (
+            ("1.8", "1.62"),
+            ("pfd_cp.sym", "different.sym"),
+            ("/new/design/", "/other/design/"),
+            ("/opt/shared/", "/elsewhere/"),
+        ):
+            with self.subTest(before=before):
+                self.assertFalse(matches(staged, current.replace(before, after), Path("/new")))
 
 
 class CheckpointSchemaVersionTests(unittest.TestCase):
