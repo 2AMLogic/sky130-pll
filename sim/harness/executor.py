@@ -359,6 +359,7 @@ def batch_admits(manifest: dict) -> bool:
 def build(
     name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
     transients_per_shard: int | None = None, in_job_workers: int | None = None,
+    repo_root: Path | None = None,
 ) -> ExecutionBackend:
     """Construct the backend `name` names. Never touches the network.
 
@@ -395,6 +396,7 @@ def build(
             )
         return cp_klt.CpBatchBackend(
             pdk=pdk,
+            repo_root=repo_root,
             spiceinit=spiceinit,
             cp_spec=cp_spec,
             measure_spec=measure_mod.MeasureSpec.from_manifest(manifest),

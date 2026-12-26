@@ -269,7 +269,9 @@ answered with a new record with a longer manifest window, not an edit.
          -o "$collection/out" > "$collection/report.json"
      ```
 
-     Verify the job ID, shard IDs, streams and dumps. If the ID is missing,
+     Verify the job ID, shard IDs, streams and dumps. Keep each shard's
+     `unit.json` with its outputs. Recovery requires its input and waveform
+     digests to match the original staged bytes. If the ID is missing,
      require confirmation from the operator that the request never launched.
      A failed lookup or an incomplete collection leaves the hold in place.
      Keep the original and recovered files together for the operator. Never

@@ -134,7 +134,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import acmeasure as ac_mod
+from . import checkpoint as checkpoint_mod
 from . import cpmeasure as cp_mod
+from . import evidence_store as evidence_store_mod
 from . import executor as executor_mod
 from . import measure as measure_mod
 from . import report as report_mod
@@ -534,8 +536,9 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                  image_profile: str | None = None,
                  transients_per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD,
                  supply_pattern: str | None = None,
-                 in_job_workers: int = MEASURED_IN_JOB_WORKERS):
+                 in_job_workers: int = MEASURED_IN_JOB_WORKERS, repo_root: Path | None = None):
         self._pdk = pdk
+        self._repo_root = repo_root
         self._spiceinit = Path(spiceinit)
         # Exactly one analysis spec names the dumps a unit promises; a bare
         # plumbing deck promises none, which `plumbing=True` says explicitly
@@ -767,7 +770,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         try:
             bdir.mkdir(parents=True)
         except FileExistsError:
-            report = _recover_cp_report(bdir, inputs, req)
+            report = _recover_cp_report(bdir, inputs, req, self._repo_root)
             self._log(f"run_corners.py: recovering {unit.corner_id} from {bdir / 'report.json'}")
         else:
             for name, content in inputs.items():
@@ -964,12 +967,45 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         return {"executor": BATCH_EXECUTOR, "job": dict(self.job)}
 
 
-def _recover_cp_report(bdir: Path, inputs: dict, request: dict) -> dict:
+def _verify_cp_shard(bdir: Path, deck: dict, entry: dict, current: str, repo_root: Path | None) -> None:
+    """Bind a complete klt unit to its original inputs and every returned dump."""
+    label = deck["id"]
+    udir = bdir / "out" / label
+    record = json.loads((udir / "unit.json").read_bytes())
+    key = record["key"]
+    result = record["result"]
+    if record["record_version"] != 1 or result["id"] != label or result["status"] != "pass":
+        raise ValueError(f"{label} has no matching completion record")
+
+    # Hash the submitted bytes before allowing a checkout prefix to change.
+    name = deck["deck"]
+    staged = (bdir / name).read_bytes()
+    digest = report_mod.sha256_bytes(staged)
+    if any(item["deck_sha256"] != digest for item in (entry, key, result)):
+        raise ValueError(f"{label} has a different deck digest")
+    if not checkpoint_mod.same_netlist_across_checkouts(staged.decode(), current, repo_root):
+        raise ValueError(f"{name} differs from the current inputs")
+    input_hashes = {i["name"]: report_mod.sha256_file(bdir / i["path"]) for i in deck["inputs"]}
+    if key["inputs"] != input_hashes or key["includes"]:
+        raise ValueError(f"{label} has different input digests")
+
+    outputs = sorted(deck["outputs"])
+    hashes = record["output_sha256"]
+    if (key["outputs"] != outputs or sorted(result["outputs"]) != outputs
+            or sorted(hashes) != outputs):
+        raise ValueError(f"{label} has incomplete output proof")
+    for name in outputs:
+        digest, size = evidence_store_mod.sha256_file_with_size(udir / name)
+        if not size or digest != hashes[name]:
+            raise ValueError(f"{label} has an empty or mismatched dump {name}")
+
+
+def _recover_cp_report(bdir: Path, inputs: dict, request: dict, repo_root: Path | None) -> dict:
     """An existing point may still be running. Only a complete collection for
     the same inputs can be ingested. Leave every other attempt for reconciliation."""
     try:
-        for name, content in inputs.items():
-            if (bdir / name).read_bytes() != content.encode():
+        for name in (REQUEST_NAME, ".spiceinit"):
+            if (bdir / name).read_bytes() != inputs[name].encode():
                 raise ValueError(f"{name} differs from the current inputs")
         report = json.loads((bdir / "report.json").read_bytes())
         job_id = report["environment"]["remote"]["job_id"]
@@ -986,20 +1022,14 @@ def _recover_cp_report(bdir: Path, inputs: dict, request: dict) -> dict:
         for deck in request["decks"]:
             entry = entries[deck["id"]]
             _check_entry(deck["id"], entry)
-            digest = entry.get("deck_sha256")
-            if digest is not None and digest != report_mod.sha256_file(bdir / deck["deck"]):
-                raise ValueError(f"{deck['id']} has a different deck digest")
             if (entry["status"] not in ("ok", "pass") or _exit_code(entry) != 0
-                    or entry["missing_outputs"] or set(entry["outputs"]) != set(deck["outputs"])):
+                    or entry["missing_outputs"] or sorted(entry["outputs"]) != sorted(deck["outputs"])):
                 raise ValueError(f"{deck['id']} did not return a complete result")
             for stream in ("stdout", "stderr"):
                 path = out / entry[stream]
                 if path.parent != out / deck["id"] or not path.is_file():
                     raise ValueError(f"missing {entry[stream]}")
-            for name in deck["outputs"]:
-                dump = out / deck["id"] / name
-                if not dump.is_file() or not dump.stat().st_size:
-                    raise ValueError(f"missing {name}")
+            _verify_cp_shard(bdir, deck, entry, inputs[deck["deck"]], repo_root)
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise CpBatchError(
             f"{bdir}: cannot recover the staged point ({exc}). Preserve the files and "

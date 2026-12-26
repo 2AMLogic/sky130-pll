@@ -398,6 +398,25 @@ class FingerprintPortabilityTests(unittest.TestCase):
         text = "** sch_path: /opt/shared/tb_fake.sch\n" + NETLIST
         self.assertEqual(checkpoint_mod.canonical_netlist_text(text, root), text)
 
+    def test_recovery_allows_only_a_consistent_checkout_prefix_change(self):
+        staged = (
+            "** sch_path: /old/sim/pfd-cp/testbench/tb_pfd_cp.sch\n"
+            "** sym_path: /old/design/pfd-cp/pfd_cp.sym\n"
+            "** sch_path: /opt/shared/part.sch\n"
+            "V1 VDD GND 1.8\n"
+        )
+        current = staged.replace("/old/", "/new/")
+        matches = checkpoint_mod.same_netlist_across_checkouts
+        self.assertTrue(matches(staged, current, Path("/new")))
+        for before, after in (
+            ("1.8", "1.62"),
+            ("pfd_cp.sym", "different.sym"),
+            ("/new/design/", "/other/design/"),
+            ("/opt/shared/", "/elsewhere/"),
+        ):
+            with self.subTest(before=before):
+                self.assertFalse(matches(staged, current.replace(before, after), Path("/new")))
+
 
 class CheckpointSchemaVersionTests(unittest.TestCase):
     """The only checkpoint schema this harness reads is the one it writes.

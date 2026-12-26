@@ -40,6 +40,7 @@ from harness import cp_klt as K  # noqa: E402
 from harness import cpmeasure as cp_mod  # noqa: E402
 from harness import corners  # noqa: E402
 from harness import executor as executor_mod  # noqa: E402
+from harness import report as report_mod  # noqa: E402
 from harness import runner  # noqa: E402
 from harness.corners import PvtPoint  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
@@ -190,13 +191,26 @@ class FakeKlt:
                     missing.append(name)
                     continue
                 (udir / name).write_text(self._dump(name))
-            units.append({
+            entry = {
                 "id": d["id"], "status": status, "exit_code": exit_code, "timed_out": timed_out,
                 "duration_s": (300.0 + len(units)) if is_cp else 12.5,
+                "deck": d["deck"], "deck_sha256": report_mod.sha256_file(req_path.parent / d["deck"]),
                 "stdout": f"{d['id']}/stdout.bin", "stderr": f"{d['id']}/stderr.bin",
                 "outputs": [n for n in d["outputs"] if n not in missing],
                 "missing_outputs": missing, "diagnostics": [],
-            })
+            }
+            units.append(entry)
+            # klt 0.10.0 writes a completion record in each returned unit tree.
+            key = {
+                "engine": "ngspice", "deck": d["deck"], "deck_sha256": entry["deck_sha256"],
+                "inputs": {i["name"]: report_mod.sha256_file(req_path.parent / i["path"])
+                           for i in d["inputs"]},
+                "includes": {}, "outputs": sorted(d["outputs"]), "timeout_s": d["timeout_s"],
+            }
+            (udir / "unit.json").write_text(json.dumps({
+                "record_version": 1, "key": key, "result": entry,
+                "output_sha256": {name: report_mod.sha256_file(udir / name) for name in entry["outputs"]},
+            }))
         if self.mode == "drop_shard":
             units = [u for u in units if not u["id"].endswith("-s02")]
         if self.mode == "job_error":
@@ -1570,6 +1584,51 @@ class CheckpointPerPointTests(unittest.TestCase):
     so a reconciled failure on point 2 resumes at point 2 without re-submitting
     point 1 and carries both jobs' provenance into the final record."""
 
+    def test_recovery_requires_proof_for_every_shard_before_purging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (unit,) = make_units(root)
+            fleet = FakeKlt(SPEC)
+            make_backend(root, SPEC, fleet).stage_unit(unit)
+            bdir = root / K.BATCH_DIR / unit.corner_id
+            out = bdir / "out"
+            shard = out / f"{unit.corner_id}-s00"
+            op = shard / f"{unit.corner_id}-cp_op.raw"
+            derived = root / op.name
+            original = derived.read_bytes()
+            proof = shard / "unit.json"
+            record = json.loads(proof.read_bytes())
+            key = record["key"]
+            deck = bdir / key["deck"]
+            for case, path, changed in (
+                ("altered IREF", op, b"0 0.7 0.8 2e-05\n"),
+                ("missing proof", proof, None),
+                ("missing hashes", proof, {**record, "output_sha256": {}}),
+                ("missing init digest", proof, {**record, "key": {**key, "inputs": {}}}),
+                ("wrong deck digest", proof, {**record, "key": {**key, "deck_sha256": "wrong"}}),
+            ):
+                with self.subTest(case=case):
+                    saved = path.read_bytes()
+                    if changed is None:
+                        path.unlink()
+                    elif path == proof:
+                        path.write_text(json.dumps(changed))
+                    else:
+                        path.write_bytes(changed)
+                    with self.assertRaisesRegex(K.CpBatchError, "reconcile the fleet job"):
+                        make_backend(root, SPEC, fleet).stage_unit(unit)
+                    self.assertEqual(derived.read_bytes(), original)
+                    self.assertTrue(out.is_dir())
+                    self.assertEqual(len(fleet.sim_calls()), 1)
+                    path.write_bytes(saved)
+
+            # Even a path-only edit to the staged deck breaks the job's
+            # original byte digest. Only the regenerated deck may move.
+            deck.write_text("** sch_path: /other/tb.sch\n" + deck.read_text())
+            with self.assertRaisesRegex(K.CpBatchError, "different deck digest"):
+                make_backend(root, SPEC, fleet).stage_unit(unit)
+            self.assertEqual(derived.read_bytes(), original)
+
     def test_interrupted_collection_keeps_the_request_and_reuses_the_job(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1723,7 +1782,7 @@ class CheckpointPerPointTests(unittest.TestCase):
             def fake_store_files(files, **kw):
                 return real_store_files(files, **dict(kw, repo_root=root, put=fake_put))
 
-            def run_cli(extra_argv):
+            def run_cli(extra_argv, netlist):
                 out = io.StringIO()
                 env = {
                     **os.environ,
@@ -1732,7 +1791,7 @@ class CheckpointPerPointTests(unittest.TestCase):
                 }
                 with mock.patch.object(cli.pdk_mod, "resolve", return_value=PDK), \
                      mock.patch.object(cli.pdk_mod, "tool_versions", return_value={"ngspice": "stub", "xschem": "stub"}), \
-                     mock.patch.object(cli.runner_mod, "netlist_schematic", return_value=TB), \
+                     mock.patch.object(cli.runner_mod, "netlist_schematic", return_value=netlist), \
                      mock.patch.object(cli.report_mod, "make_record_id", return_value=record_id), \
                      mock.patch.object(cli.evidence_store_mod, "preflight", return_value=None), \
                      mock.patch.object(cli.evidence_store_mod, "store_files", fake_store_files), \
@@ -1743,7 +1802,13 @@ class CheckpointPerPointTests(unittest.TestCase):
                 return rc, out.getvalue()
 
             # Segment 1: point 1 (tt_27c_1.80v) completes; point 2 fails to submit.
-            rc1, out1 = run_cli([])
+            paths = (
+                "** sch_path: /old/sim/pfd-cp/testbench/tb_pfd_cp.sch\n"
+                "** sym_path: /old/design/pfd-cp/pfd_cp.sym\n"
+                "** sch_path: /old/design/pfd-cp/pfd_cp.sch\n"
+            )
+            old_netlist = paths.replace("/old/", f"{cli.REPO_ROOT}/") + TB
+            rc1, out1 = run_cli([], old_netlist)
             self.assertEqual(rc1, 1, out1)
             self.assertIn("upload denied", out1)
             self.assertEqual(len(klt.sim_calls()), 2)
@@ -1775,7 +1840,7 @@ class CheckpointPerPointTests(unittest.TestCase):
             staged = ckpt_path.parent / K.BATCH_DIR / "ss_27c_1.80v"
             request = (staged / K.REQUEST_NAME).read_bytes()
             klt.fail_on_call = None
-            blocked, message = run_cli(["--resume", record_id])
+            blocked, message = run_cli(["--resume", record_id], old_netlist)
             self.assertEqual(blocked, 1, message)
             self.assertIn("reconcile the fleet job", message)
             self.assertEqual(len(klt.sim_calls()), 2)
@@ -1788,10 +1853,42 @@ class CheckpointPerPointTests(unittest.TestCase):
             # must leave the original job available to the next --resume.
             with mock.patch.object(checkpoint_mod.Checkpoint, "record", side_effect=KeyboardInterrupt):
                 with self.assertRaises(KeyboardInterrupt):
-                    run_cli(["--resume", record_id])
+                    run_cli(["--resume", record_id], old_netlist)
             self.assertTrue((staged / "out").is_dir())
             self.assertEqual(len(klt.sim_calls()), 3)
-            rc2, out2 = run_cli(["--resume", record_id])
+            # The original checkout is gone. The new one produces the same
+            # circuit and shard controls with different xschem path comments.
+            replacement = root / "replacement"
+            (replacement / "sim").mkdir(parents=True)
+            (replacement / "sim/spiceinit").write_bytes((cli.REPO_ROOT / "sim/spiceinit").read_bytes())
+            current_netlist = paths.replace("/old/", f"{replacement}/") + TB
+            resume = ["--resume", record_id]
+            recover = K._recover_cp_report
+            finish = K.CpBatchBackend.finish_unit
+
+            def check_exclusive():
+                # A second CLI invocation must stop before loading a stale
+                # checkpoint, even with the first driver's collection intact.
+                with mock.patch.object(checkpoint_mod, "resume") as load:
+                    rc, message = run_cli(resume, current_netlist)
+                    self.assertEqual(rc, 1, message)
+                    self.assertIn("another driver", message)
+                    load.assert_not_called()
+
+            def pause_after_validation(*args, **kwargs):
+                report = recover(*args, **kwargs)
+                check_exclusive()
+                return report
+
+            def pause_before_cleanup(*args):
+                check_exclusive()
+                finish(*args)
+
+            with mock.patch.object(cli, "REPO_ROOT", replacement), \
+                 mock.patch.object(cli.report_mod, "git_info", return_value={"sha": "abcdef0", "dirty": False}), \
+                 mock.patch.object(K, "_recover_cp_report", side_effect=pause_after_validation), \
+                 mock.patch.object(K.CpBatchBackend, "finish_unit", pause_before_cleanup):
+                rc2, out2 = run_cli(resume, current_netlist)
             self.assertEqual(rc2, 0, out2)
             self.assertEqual(len(klt.sim_calls()), 3)  # +1 for point 2 only; point 1 never resubmitted
             self.assertEqual(len(klt.requests), 2)

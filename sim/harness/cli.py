@@ -5,7 +5,9 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
+import fcntl
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -114,7 +116,14 @@ def _corners_dir(write: bool, exp_dir: Path, record_id: str, staging=None):
     if write:
         path = staging.work_dir if staging is not None else exp_dir / "corners" / record_id
         path.mkdir(parents=True, exist_ok=True)
-        yield path
+        # Lock the directory itself so the lock never becomes evidence. Each
+        # driver opens its own descriptor, released even on interruption.
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield path
+        finally:
+            os.close(fd)
     else:
         with tempfile.TemporaryDirectory(prefix=f"sky130-pll-harness-{record_id}-") as tmp:
             yield Path(tmp)
@@ -426,19 +435,6 @@ def _run_experiment(
     exp_dir = manifest_path.parent.parent
     records_dir = exp_dir / "records"
     record_path = records_dir / f"{record_id}.md"
-    if args.write and record_path.exists():
-        # Reachable via `--resume <id>` of an id that already finished (its
-        # checkpoint would be gone, but say so before simulating anything),
-        # and in principle via two runs minting the same record id in the
-        # same second at the same commit.
-        print(
-            f"run_corners.py: {record_path} already exists -- sim/README.md's "
-            "append-only rule forbids overwriting a record; a re-run mints a new "
-            "record id and names this one with --supersedes",
-            file=sys.stderr,
-        )
-        return 1
-
     # Where this campaign's work lives while it runs (issue #212). `None` is
     # the status quo: straight into sim/<slug>/corners/<record-id>/. A
     # checkout something else can delete -- a Loom-managed worktree -- stages
@@ -474,7 +470,24 @@ def _run_experiment(
                 "store when the record is written"
             )
 
-    with _corners_dir(args.write, exp_dir, record_id, staging) as corners_dir:
+    with contextlib.ExitStack() as stack:
+        try:
+            corners_dir = stack.enter_context(_corners_dir(args.write, exp_dir, record_id, staging))
+        except BlockingIOError:
+            print(f"run_corners.py: another driver owns campaign {record_id}", file=sys.stderr)
+            return 1
+        except OSError as e:
+            print(f"run_corners.py: cannot open campaign {record_id}: {e}", file=sys.stderr)
+            return 1
+        # Check under the lock in case another driver just published the record.
+        if args.write and record_path.exists():
+            print(
+                f"run_corners.py: {record_path} already exists -- sim/README.md's "
+                "append-only rule forbids overwriting a record; a re-run mints a new "
+                "record id and names this one with --supersedes",
+                file=sys.stderr,
+            )
+            return 1
         print(f"run_corners.py: netlisting {schematic} ...")
         try:
             netlist_text = runner_mod.netlist_schematic(
@@ -588,6 +601,7 @@ def _run_experiment(
         backend = executor_mod.build(
             executor_name,
             pdk=pdk,
+            repo_root=REPO_ROOT,
             spiceinit=spiceinit,
             jobs=jobs,
             manifest=manifest,
