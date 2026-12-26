@@ -288,15 +288,28 @@ answered with a new record with a longer manifest window, not an edit.
      A failed lookup or an incomplete collection leaves the hold in place.
      Keep the original and recovered files together for the operator. Never
      mix checkpoints or outputs from different campaigns.
-  4. Use the revised harness on the original staging tree or a restored copy.
-     It skips checkpointed points and can ingest a matching staged
-     `report.json` and `out/` without submitting again. If a collection was
-     recovered separately, put the verified pair beside its original request
-     in the working copy, retaining the backup. For an attempt confirmed
-     never launched or terminal with no usable result, document its outcome
-     and move the point's staging directory outside the campaign before
-     retrying. The harness stops on an unresolved staged request. The
-     original driver would erase that directory and resubmit.
+  4. Use the current harness on the original staging tree or a restored
+     copy. It skips checkpointed points. It ingests a staged `report.json`
+     and `out/` without submitting again only if the staged `request.json`
+     and `.spiceinit` match, byte for byte, what it would write now. A
+     request staged before #876 states an earlier bound (3450 s for the
+     14:41 UTC retry, 2550 s for a five-shard request), so the current
+     harness stops on it with `differs from the current inputs` and submits
+     nothing.
+
+     **Keep such a collection on hold.** There is no verified way to
+     checkpoint it without also submitting a new job, so do not resume an
+     earlier harness revision on the staging tree. A revision from before
+     #876 that recovers the point goes straight on to submit the next
+     pending point at the old bound, in the same invocation, and `8c82b071`
+     erases the staged point directory and resubmits it.
+
+     To continue past a held collection, or past an attempt confirmed never
+     launched or terminal with no usable result, document its outcome and
+     move the point's staging directory outside the campaign, keeping it
+     and the backup. The point then runs as a new fleet job; for a held
+     collection that repeats work already done, so it is the #250
+     operator's decision. The harness stops on an unresolved staged request.
 
   **Only after both requests are reconciled**, choose one campaign. Use the
   earlier checkpoint if recoverable: its recorded point keeps the settings
@@ -314,16 +327,9 @@ answered with a new record with a longer manifest window, not an edit.
   Since #876 the harness states 142 s per transient and three transients
   per shard by default, so this command states a 3495 s bound and asks for
   eight workers. The retry's `--batch-in-job-workers 5` is refused at that
-  cost (a 5270 s bound), as is five transients per shard (3850 s). A
-  request staged before that change states a different bound (3450 s for
-  the 14:41 UTC retry, 2550 s for a five-shard request), so the current
-  harness regenerates a request that differs from it and stops with
-  `differs from the current inputs` instead of ingesting its collection.
-  To ingest such a collection, run the resume with a harness revision from
-  before #876 and the settings it was staged with
-  (`--batch-transients-per-shard 3 --batch-in-job-workers 5` for the retry,
-  `--batch-transients-per-shard 5` for the earlier request), which state
-  the same bound. Then continue with the command above.
+  cost (a 5270 s bound), as is five transients per shard (3850 s). These
+  settings apply to new jobs; a collection staged at an earlier bound stays
+  on hold (step 4).
 
   The record is rendered once, from the full point list in manifest order,
   after the last point lands; an interrupted run mints nothing, so the

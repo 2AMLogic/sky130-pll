@@ -935,9 +935,11 @@ bound (#250). A point's measured wall time is shorter and is not the bound:
 1809 s on 2026-12-25 and 2442 s on 2026-12-26. The **historical** figures
 predate that measurement and are kept only for the records that cite them:
 the nominal point's 1809 s of job wall (27 five-transient shards on
-`c7i.4xlarge`, 90 s per transient) extrapolates to 22.6 hours for 45 points,
-and the 2550 s bound it was submitted under is what the 2026-12-26 job was
-killed at.
+`c7i.4xlarge`, about 90 s per transient) extrapolates to 22.6 hours for 45
+points. That job was submitted under a 3450 s bound (72 s per transient, four
+assumed workers). The 2550 s bound is what 90 s later gave for the same 27
+shards at eight workers, and the separate 2026-12-26 job
+`klt-sim-67e127176813` was killed at it.
 
 - **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
   the fleet's whole-job ceiling (`BATCH_MAX_JOB_SECONDS`, 3600 s on the
@@ -1042,8 +1044,8 @@ killed at.
   (job `klt-sim-67e127176813`). The earlier figures are historical, kept for
   the records that cite them: the record of 2026-12-25 was run with
   `--batch-in-job-workers 4` and the then-current 72 s estimate (a 3450 s
-  bound, refused today), took 1809 s, and its 27 five-transient shards at
-  90 s gave the 2550 s bound. The
+  bound, refused today) and took 1809 s. The 2550 s bound is the later
+  estimate for 27 five-transient shards at 90 s and eight workers. The
   request asks for `options.max_workers` = `min(shards,
   cp_klt.FLEET_PHYSICAL_CORES)` (8 being the physical-core count of the
   fleet's smallest `sim` instance). Passing an override above
@@ -1163,8 +1165,8 @@ killed at.
 - **Fleet status of the sharded `cp` route (2026-12-25)**: proven end to end on
   a whole point. `sim/pfd-cp/records/20261225-231501-edafc9b.md` (job `klt-sim-9062aed27879`, `c7i.4xlarge` spot,
   default `sim` profile, runner klt 0.10.0, ngspice 47; 27 pinned shard
-  decks at the pool of 8 the report shows -- the historical sizing, 90 s per
-  transient on a `c7i.4xlarge`, bound 2550 s; 1809 s of job wall;
+  decks at the pool of 8 the report shows; the historical sizing, 72 s per
+  transient over four assumed workers, bound 3450 s; 1809 s of job wall;
   12061 s of engine time; PASS): all 136 declared dumps of the
   `pfd-cp` nominal point came back, and the unchanged judge and reducer read
   them. A first run of the same request without the pin (job

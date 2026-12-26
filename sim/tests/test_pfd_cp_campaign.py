@@ -139,8 +139,14 @@ class PfdCpManifestTests(unittest.TestCase):
         flat = " ".join(after_resume.split())
         self.assertIn("`--batch-in-job-workers 5` is refused at that cost (a 5270 s bound)", flat)
         self.assertIn("five transients per shard (3850 s)", flat)
-        # a request staged at an earlier bound is not ingested by the current harness
-        self.assertIn("differs from the current inputs", flat)
+        # A request staged at an earlier bound is not ingested by the current
+        # harness, and an earlier one goes on to submit the next point, so the
+        # handoff holds the collection instead of sending the operator there.
+        before = " ".join(before_resume.split())
+        self.assertIn("differs from the current inputs", before)
+        self.assertIn("**Keep such a collection on hold.**", before)
+        self.assertIn("do not resume an earlier harness revision", before)
+        self.assertNotIn("run the resume with a harness revision", flat)
 
         footer = []
         report._render_footer(
