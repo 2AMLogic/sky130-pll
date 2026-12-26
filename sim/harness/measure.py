@@ -64,7 +64,12 @@ satisfied by the final window of a run that is still slewing: without it, a
 loop that first touches the target band one cycle before the transient ends
 would be reported as locked. The "through the end of the simulated window"
 term is what stops a loop that locks and then falls back out from being
-reported as locked at its first excursion into the band.
+reported as locked at its first excursion into the band. A clock that stops
+leaves only completed, in-band windows behind, so the pending window counts
+too: lock is lost once it is already too long at `tran_stop` to reach the
+lower frequency bound. This is measured the same way whether or not
+`require_lock` gates the verdict. A dump that does not reach `tran_stop` is
+refused as incomplete evidence.
 
 ## What "period jitter" means here
 
@@ -515,6 +520,26 @@ def _measure_levels(
     return v_oh, v_ol, clause
 
 
+def _require_coverage(times, spec: MeasureSpec) -> None:
+    """Refuse a dump that does not cover the requested measurement span.
+
+    Every edge count and end-of-run condition below assumes the samples reach
+    `tran_stop`, so a dump cut short could hide a clock that stopped. One
+    `tran_step` of slack covers the dump grid, and one part per million of
+    `tran_stop` covers the printed timestamp precision.
+    """
+    if not times:
+        raise MeasureError("incomplete evidence: the waveform dump has no samples")
+    stop = spec.tran_stop_s
+    slack = parse_spice_time(spec.tran_step) + 1e-6 * stop
+    if times[0] > spec.settle_from_s + slack or times[-1] < stop - slack:
+        raise MeasureError(
+            f"incomplete evidence: the waveform dump spans {_fmt_s(times[0])} to "
+            f"{_fmt_s(times[-1])}, but this manifest measures from "
+            f"{_fmt_s(spec.settle_from_s)} to tran_stop {_fmt_s(stop)}"
+        )
+
+
 def measure_trace(
     times,
     values,
@@ -535,7 +560,11 @@ def measure_trace(
     reported alongside the clock measurement, labelled with whether its
     window was in lock, and gating on it is a decision for whichever
     decision record eventually cites it.
+
+    Raises `MeasureError` for a dump that does not span `settle_from` through
+    `tran_stop`: a short trace is incomplete evidence and is never graded.
     """
+    _require_coverage(times, spec)
     m = _measure_clock(times, values, spec, supply_v, label)
     if spec.quadrature is not None:
         extra = extra or {}
@@ -726,7 +755,9 @@ def _measure_clock(
         # A stopped CLK can leave only in-band completed windows in the trace.
         # Bound the pending window even if its closing edge never arrives.
         final_window_late = False
-        if locked and spec.require_lock and spec.quadrature is not None:
+        # This is part of the measured lock status, so `require_lock` (pass
+        # policy) has no say in it.
+        if locked:
             w = spec.lock.window_cycles
             slowest_hz = spec.lock.target_hz * (1 - spec.lock.tolerance_frac)
             final_window_late = (spec.tran_stop_s - usable[-w]) * slowest_hz > w
@@ -739,7 +770,7 @@ def _measure_clock(
             )
             if final_window_late:
                 note = (f"**no lock** at {_fmt_s(spec.tran_stop_s)}: the final incomplete "
-                        f"CLK window exceeded the allowed duration. Last complete "
+                        f"output window exceeded the allowed duration. Last complete "
                         f"window mean: {_fmt_hz(final_f)}")
             if spec.jitter is not None:
                 # Row 9 is stated "in lock". A point that never locked has no

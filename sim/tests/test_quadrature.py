@@ -7,6 +7,7 @@ Synthetic waveforms with a known offset/duty -- no PDK, ngspice or xschem.
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -145,6 +146,46 @@ class ClosedLoopQuadratureTests(unittest.TestCase):
         self.assertFalse(m.locked)
         self.assertFalse(m.passed)
         self.assertIn("final", m.note)
+
+    def test_truncated_dump_is_incomplete_evidence_not_a_pass(self):
+        t, clk, q = _waves(90)
+        for i, ti in enumerate(t):
+            if ti >= 724e-9:
+                q[i] = 0
+        self.assertFalse(measure.measure_trace(
+            t, clk, self.spec, 1.8, extra={"clk90": q}).passed)
+        n = sum(ti < 724e-9 for ti in t)
+        with self.assertRaisesRegex(measure.MeasureError, "incomplete evidence"):
+            measure.measure_trace(t[:n], clk[:n], self.spec, 1.8, extra={"clk90": q[:n]})
+
+    def test_dump_missing_the_start_of_the_measurement_is_refused(self):
+        t, clk, q = _waves(90)
+        n = sum(ti < 300e-9 for ti in t)
+        with self.assertRaisesRegex(measure.MeasureError, "incomplete evidence"):
+            measure.measure_trace(t[n:], clk[n:], self.spec, 1.8, extra={"clk90": q[n:]})
+
+    def test_dump_one_grid_step_short_is_still_complete(self):
+        t, clk, q = _waves(90)
+        m = measure.measure_trace(t[:-1], clk[:-1], self.spec, 1.8, extra={"clk90": q[:-1]})
+        self.assertTrue(m.passed, m.note)
+
+    def test_require_lock_does_not_change_the_measured_lock_status(self):
+        t, clk, q = _waves(90)
+        for i, ti in enumerate(t):
+            if ti > 640e-9:
+                clk[i] = q[i] = 0
+        reporting = replace(self.spec, require_lock=False)
+        for spec in (self.spec, reporting, replace(reporting, quadrature=None)):
+            m = measure.measure_trace(t, clk, spec, 1.8, extra={"clk90": q})
+            self.assertIs(m.locked, False, m.note)
+            self.assertEqual(m.passed, not spec.require_lock)
+
+    def test_require_lock_without_a_lock_block_is_refused(self):
+        path = SIM_DIR / "pll-iq-25mhz" / "testbench" / "tb.json"
+        manifest = json.loads(path.read_text())
+        del manifest["measure"]["lock"]
+        with self.assertRaisesRegex(measure.MeasureError, "require_lock"):
+            measure.MeasureSpec.from_manifest(manifest)
 
     def test_wrong_frequency_even_with_perfect_quadrature_fails(self):
         t, clk, q = _waves(90)
