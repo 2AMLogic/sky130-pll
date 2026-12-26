@@ -538,7 +538,11 @@ it was understood (measured 2026-11-14 on klt 0.9.2.dev1022).
   without producing any corner result, so it is re-launched up to
   `INTERRUPT_RETRIES` times. Neither is ever reduced to a FAIL: a reclaim that
   will not clear aborts the campaign instead of publishing a boundary. Any
-  other job-level failure (e.g. runner skew) aborts on the first reply.
+  other job-level failure (e.g. runner skew) aborts on the first reply. Each
+  retry the harness makes, and the abort after the last one, logs one line
+  saying why the fleet refused (`klt_submit.capacity_diagnostic`): the klt
+  error envelope's `code`, `limit` and message, or the client's last stderr
+  line for plain output, and the job the attempt staged.
 
 The driver refuses to simulate a grid on the host it was started on: if
 `--executor local` is asked for more than `--max-local-probes` (default 1)

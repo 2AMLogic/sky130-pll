@@ -41,6 +41,9 @@ from harness import fmax_klt as K  # noqa: E402
 from harness import report as R  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from test_fmax import MANIFEST, SPEC, make_cells, output_edges, trace  # noqa: E402
+from test_klt_submit import (  # noqa: E402
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
+)
 
 NETLIST = """* fake testbench
 **.subckt tb
@@ -55,6 +58,15 @@ V3 RESETB GND pwl(0 0 5n 0 6n 1.8)
 .GLOBAL GND
 .end
 """
+
+REFUSED = ("batch backend failed: error: 12 vCPU(s) already running + 8 requested exceeds "
+           "BATCH_MAX_VCPU=16")
+
+
+def refusal(n):
+    """The diagnostic the harness prints for the fake's n-th invocation's refusal."""
+    return (f"fleet at capacity (batch_no_capacity, limit shared_vcpu_budget: {REFUSED}; "
+            f"staged job klt-sim-{n:04x})")
 
 
 def _attempts_per_group(fake, calls=None) -> dict:
@@ -133,6 +145,21 @@ class FakeKlt:
         if self.mode == "capacity_forever":
             return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps({"error": {
                 "message": "batch_no_capacity", "code": "batch_no_capacity"}}))
+        if callable(self.mode):
+            return self.mode(f"job-{len(self.calls)}")
+        if self.mode == "capacity_staged_forever":
+            job = f"klt-sim-{len(self.calls):04x}"
+            return SimpleNamespace(returncode=1, stdout="", stderr=(
+                f"klt: batch job {job} submitting to <bucket>/jobs/{job}\n" + json.dumps({
+                    "schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
+                                                   "limit": "shared_vcpu_budget",
+                                                   "message": REFUSED}}, indent=2) + "\n"))
+        if self.mode == "capacity_corners":
+            # Only tt is reported, even if the request included ss.
+            corner = {"process": "tt", "temperature_c": 27, "status": "error",
+                      "diagnostics": [{"code": "batch_no_capacity", "message": "refused"}]}
+            return SimpleNamespace(returncode=1, stdout=json.dumps({"corners": [corner]}), stderr=(
+                f"klt: batch job job-{len(self.calls)} submitting to x\nbatch_no_capacity: all workers busy\n"))
         if self.mode == "no_json":
             return SimpleNamespace(returncode=1, stdout="", stderr="boom: no credentials")
         # launch succeeded: from here the job exists on the fleet whatever the client does
@@ -667,6 +694,102 @@ class CampaignViaFakeKlt(unittest.TestCase):
                                netlists={25: NETLIST}, work_dir=Path(tmp), backend=backend,
                                jobs=1, log=lambda *_: None)
         self.assertIn("batch_no_capacity", str(cm.exception))
+        self.assertIn(": fleet at capacity (batch_no_capacity: batch_no_capacity)",
+                      str(cm.exception))
+
+    def test_persistent_staged_refusal_aborts_naming_the_bound_and_the_staged_job(self):
+        """The abort carries the same diagnostic as every retry line: the bound
+        the fleet named, in its own words, and the job the last attempt staged.
+        Groups run concurrently, so the test reads the job ids off the output
+        instead of assuming an invocation order; every attempt but each group's
+        last is logged as a retry, and a refused launch is never a recorded job
+        (issue #869)."""
+        cells = make_cells(ns=(25,), corners=("tt",))
+        fake = FakeKlt(mode="capacity_staged_forever")
+        lines = []
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = backend_for(tmp, fake)
+            backend.log = lines.append
+            backend.sleep = lambda s: None
+            backend.capacity_retries = 2
+            backend.preflight = lambda: None
+            with self.assertRaises(K.KltBatchError) as cm:
+                C.run_campaign(cells, F.grid(SPEC.search), manifest=MANIFEST, spec=SPEC,
+                               netlists={25: NETLIST}, work_dir=Path(tmp), backend=backend,
+                               jobs=1, log=lambda *_: None)
+        gkey, diagnostic = re.fullmatch(r"(\S+): klt sim exit 1 with no JSON report: (.*)",
+                                        str(cm.exception)).groups()
+        final = int(re.search(r"staged job klt-sim-([0-9a-f]+)\)$", diagnostic)[1], 16)
+        self.assertEqual(diagnostic, refusal(final))
+        retried = [l for l in lines if "fleet at capacity" in l]
+        self.assertEqual(len(retried), len(fake.calls) - len(_attempts_per_group(fake)))
+        earlier = [int(n, 16) for n, _ in re.findall(
+            rf"^  {re.escape(gkey)}: fleet at capacity .*staged job klt-sim-([0-9a-f]+)\); "
+            r"retry (\d)/2 in 120s$", "\n".join(retried), re.M)]
+        self.assertEqual(len(earlier), 2)
+        self.assertLess(earlier[0], earlier[1])
+        self.assertLess(earlier[1], final)
+        self.assertIn(f"  {gkey}: {refusal(earlier[0])}; retry 1/2 in 120s", retried)
+        self.assertIn(f"  {gkey}: {refusal(earlier[1])}; retry 2/2 in 120s", retried)
+        self.assertFalse(backend.jobs)
+
+    def test_refusal_in_corner_report_keeps_the_diagnostic_and_final_staged_job(self):
+        for corners, reason in (
+                (("tt",), "batch_no_capacity: refused"),
+                (("tt", "ss"), "incomplete report, not cached: no usable record for corner ss 27C")):
+            with self.subTest(corners=corners), tempfile.TemporaryDirectory() as tmp:
+                cells = make_cells(corners=corners)
+                backend = backend_for(tmp, FakeKlt(mode="capacity_corners"))
+                backend.preflight = lambda: None
+                backend.sleep = lambda s: None
+                backend.capacity_retries = 1
+                lines = []
+                backend.log = lines.append
+                with self.assertRaises(K.KltBatchError) as cm:
+                    backend.run([(cell, 0, 1e9) for cell in cells], netlists={25: NETLIST},
+                                stage_no=1, probe_id=C.probe_id)
+                self.assertIn(reason, str(cm.exception))
+                detail = "fleet at capacity (batch_no_capacity: all workers busy; staged job"
+                self.assertIn(f"{detail} job-2)", str(cm.exception))
+                self.assertIn(f"{detail} job-1); retry 1/1 in 120s", "\n".join(lines))
+                if "ss" in corners:
+                    self.assertEqual(list(backend.cache_dir.glob("*/report.json")), [])
+
+    def failure_after_wait(self, response):
+        fake = FakeKlt(mode=response)
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = backend_for(tmp, fake)
+            backend.preflight = lambda: None
+            backend.sleep = lambda s: None
+            backend.capacity_retries = 1
+            with self.assertRaises(K.KltBatchError) as caught:
+                backend.run([(c, 0, 1e9) for c in make_cells(corners=("tt",))],
+                            netlists={25: NETLIST}, stage_no=1, probe_id=C.probe_id)
+        self.assertEqual(len(fake.calls), 2)
+        return str(caught.exception)
+
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        failure = self.failure_after_wait(collection_failure_after_wait)
+        self.assertIn("batch_collect_credentials", failure)
+        self.assertIn("job finished but the artifact download was denied", failure)
+        self.assertNotIn("fleet at capacity", failure)
+        failure = self.failure_after_wait(plain_collection_failure)
+        self.assertIn(COLLECT_ERROR, failure)
+        self.assertNotIn("fleet at capacity", failure)
+
+    def test_exhausted_wait_raises_with_final_refusal_and_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-2)", self.failure_after_wait(response))
+
+    def test_nonobject_report_keeps_final_staged_refusal_on_validation_error(self):
+        def refused(job_id):
+            return SimpleNamespace(returncode=4, stdout="[]", stderr=(
+                f"klt: batch job {job_id} submitting to x\nbatch_no_capacity: all workers busy\n"))
+
+        error = self.failure_after_wait(refused)
+        self.assertIn("expected a report object with a corners array", error)
+        self.assertIn("fleet at capacity (batch_no_capacity: all workers busy; staged job job-2)", error)
 
     def test_missing_report_aborts(self):
         cells = make_cells(ns=(25,), corners=("tt",))
@@ -1513,6 +1636,54 @@ class CacheHandoff(unittest.TestCase):
                 self.assertIn("corner timed out", bad.verdict.reason)
                 self.assertEqual(backend.jobs[-1]["collected_by"], collected_by)
             self.assertEqual((len(fake.calls), len(fake.attaches)), (1, 1))
+
+    def test_all_shards_refused_abort_and_their_report_cannot_supply_a_cache_hit(self):
+        corners = ("tt", "ss")
+        for coded in (False, True):
+            with self.subTest(coded=coded), tempfile.TemporaryDirectory() as tmp:
+                def refused(job_id):
+                    proc = refused_shards(job_id, coded=coded, processes=corners)
+                    if coded:
+                        proc.stderr += "klt: previous job: batch_job_interrupted\n"
+                    return proc
+
+                fake = FakeKlt(mode=refused)
+                cache = Path(tmp) / "cache"
+                backend = self._backend(tmp, cache, fake, capacity_retries=1, sleep=lambda _: None)
+                with self.assertRaises(K.KltBatchError) as caught:
+                    self._probe(backend, corners=corners)
+                self.assertIn("fleet at capacity", str(caught.exception))
+                self.assertIn("all workers busy", str(caught.exception))
+                self.assertIn("staged job job-2", str(caught.exception))
+                self.assertEqual(len(fake.calls), 2)
+                self.assertFalse(backend.jobs)
+
+                # Older harnesses saved this report as collected. A rerun must resubmit.
+                group, = cache.iterdir()
+                (group / "report.json").write_text(refused("job-2").stdout)
+                fake.mode = None
+                probes = self._probe(backend, corners=corners)
+                self.assertEqual([p.verdict.status for p in probes], [F.PASS, F.PASS])
+                self.assertEqual((len(fake.calls), backend.jobs[-1]["collected_by"]), (3, "submit"))
+
+    def test_repeated_refusals_on_one_corner_preserve_its_usable_peer(self):
+        fake = FakeKlt()
+
+        def mixed(cmd, **kw):
+            proc = fake(cmd, **kw)
+            report = json.loads(proc.stdout)
+            corner = next(c for c in report["corners"] if c["process"] == "ss")
+            corner.update(status="error", artifacts={}, diagnostics=[
+                {"code": "lost_shard", "cause_code": "batch_no_capacity", "message": "shard lost"},
+                {"code": "batch_no_capacity", "message": "first pool full"},
+                {"code": "batch_no_capacity", "message": "second pool full"}])
+            return SimpleNamespace(returncode=4, stdout=json.dumps(report), stderr=proc.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = self._backend(tmp, Path(tmp) / "cache", mixed, capacity_retries=1, sleep=lambda _: None)
+            good, refused = self._probe(backend, corners=("tt", "ss"))
+            self.assertEqual((good.verdict.status, refused.verdict.status), (F.PASS, F.INCONCLUSIVE))
+            self.assertIn("second pool full", refused.verdict.reason)
 
     def test_a_nested_or_truncated_envelope_is_not_evidence_the_job_is_gone(self):
         text = '{"diagnostics":[\n  {"error":{"code":"batch_unknown_job"}}\n'

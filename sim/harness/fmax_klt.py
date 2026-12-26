@@ -78,7 +78,10 @@ from . import checkpoint as checkpoint_mod
 from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
-from .klt_submit import preflight_batch, resolve_klt, submit_with_capacity_retry
+from .klt_submit import (
+    JobFailure, error_envelope, job_level_failure, preflight_batch, resolve_klt, submit_with_capacity_retry,
+    terminal_capacity_diagnostic,
+)
 from .klt_waveform import WaveformRowError, read_klt_waveform
 
 #: Executor name accepted by `run_fmax.py --executor`.
@@ -186,20 +189,6 @@ def klt_version_tuple(text: str) -> tuple | None:
     suffix is ignored (`0.10.1.dev779+g2a47560fb31d` is 0.10.1)."""
     m = re.search(r"(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else None
-
-
-def error_envelope(text: str) -> dict | None:
-    """Read a complete JSON error document after klt's progress lines."""
-    start = re.search(r"(?m)^[ \t]*[\[{]", text or "")
-    if start is None:
-        return None
-    try:
-        doc = json.loads(text[start.start():])
-    except ValueError:
-        return None
-    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
-        return doc["error"]
-    return None
 
 
 def read_receipt(gdir: Path):
@@ -457,23 +446,6 @@ def find_corner(report: dict, process: str, temp_c: float):
     return None
 
 
-def job_level_failure(report: dict) -> str | None:
-    """A message when the report shows the job itself did not run (no usable
-    simulator result for any corner), else None."""
-    corners = report.get("corners") or []
-    if not corners:
-        err = (report.get("error") or {}).get("message", "no corners in report")
-        return f"no usable report: {err}"
-    job_codes = []
-    for c in corners:
-        for d in c.get("diagnostics") or []:
-            if str(d.get("code", "")).startswith("batch_"):
-                job_codes.append(d)
-    if len(job_codes) >= len(corners):
-        return "; ".join(sorted({f"{d['code']}: {d.get('message', '')}" for d in job_codes}))
-    return None
-
-
 _SIMULATOR_TROUBLE = ("error", "inconclusive", "not_checked")
 _COMPLETED_CORNER = ("pass", "fail")
 
@@ -493,11 +465,31 @@ def artifact_path(path, gdir: Path):
 
 
 def validate_report(report, group: Group, gdir: Path, expected_job_id: str | None,
-                    *, for_reuse: bool = False) -> str | None:
+                    *, for_reuse: bool = False, proc=None) -> JobFailure | None:
     """Raise for an incomplete collection or return the fleet failure diagnostic.
     Freshly collected malformed samples can still be graded per corner (#602).
     Re-collect them on a later run instead of reusing that report.
     """
+    has_corners = isinstance(report, dict) and bool(report.get("corners"))
+    failure = job_level_failure(report) if has_corners else None
+    refusal = None
+    if proc is not None:
+        refusal = terminal_capacity_diagnostic(proc, _USABLE_EXIT, has_results=has_corners, job_failure=failure)
+    try:
+        # A job that never ran can omit its id. Still check the requested corners.
+        _check_collection(report, group, gdir, None if failure else expected_job_id, for_reuse)
+    except ValueError as exc:
+        if refusal:
+            raise ValueError(f"{exc}; {refusal}") from exc
+        raise
+    if refusal:
+        detail = f"{refusal}; {failure.reason}" if failure.reason not in refusal else refusal
+        return JobFailure(detail, capacity_refused=True)
+    return failure
+
+
+def _check_collection(report, group: Group, gdir: Path, expected_job_id: str | None,
+                      for_reuse: bool) -> None:
     if not isinstance(report, dict) or not isinstance(report.get("corners"), list):
         raise ValueError("expected a report object with a corners array")
     environment = report.get("environment", {})
@@ -505,8 +497,6 @@ def validate_report(report, group: Group, gdir: Path, expected_job_id: str | Non
         raise ValueError("invalid report environment")
     seen = set()
     for corner in report["corners"]:
-        if not isinstance(corner, dict):
-            raise ValueError("expected a corner object")
         process, temp = corner.get("process"), corner.get("temperature_c")
         try:
             valid_temp = type(temp) in (int, float) and math.isfinite(temp)
@@ -520,17 +510,12 @@ def validate_report(report, group: Group, gdir: Path, expected_job_id: str | Non
         status = corner.get("status")
         if status not in _COMPLETED_CORNER + _SIMULATOR_TROUBLE:
             raise ValueError(f"unsupported status {status!r} for corner {process} {temp}C")
-        diagnostics = corner.get("diagnostics", [])
-        if not isinstance(diagnostics, list) or any(not isinstance(d, dict) for d in diagnostics):
-            raise ValueError(f"invalid diagnostics for corner {process} {temp}C")
         if not isinstance(corner.get("artifacts", {}), dict):
             raise ValueError(f"invalid artifacts for corner {process} {temp}C")
     if not report["corners"]:
         raise ValueError("no corner records in report")
-    # Job-level failures can omit the id. Preserve their fleet diagnostics.
-    failure = job_level_failure(report)
     reported_job = environment.get("remote", {}).get("job_id")
-    if not failure and expected_job_id is not None and reported_job != expected_job_id:
+    if expected_job_id is not None and reported_job != expected_job_id:
         raise ValueError(f"report names job {reported_job!r}, expected {expected_job_id!r}")
 
     for process, temp_c in sorted(group.needed):
@@ -542,8 +527,6 @@ def validate_report(report, group: Group, gdir: Path, expected_job_id: str | Non
             complete = _check_corner_artifacts(corner.get("artifacts", {}), group, gdir, where)
             if for_reuse and not complete:
                 raise ValueError(f"incomplete waveform samples for {where}")
-
-    return failure
 
 
 def _check_corner_artifacts(artifacts, group: Group, gdir: Path, where: str) -> bool:
@@ -576,15 +559,15 @@ def _check_corner_artifacts(artifacts, group: Group, gdir: Path, where: str) -> 
 
 
 def save_collected_report(report, group: Group, gdir: Path, job_id: str | None,
-                          *, attached: bool) -> str | None:
+                          *, attached: bool, proc=None) -> JobFailure | None:
     source = f"klt sim --attach {job_id}" if attached else "klt sim"
     try:
-        failure = validate_report(report, group, gdir, job_id)
+        failure = validate_report(report, group, gdir, job_id, proc=proc)
     except ValueError as exc:
         raise KltBatchError(f"{gdir.name}: {source}: incomplete report, not cached: {exc}") from exc
     if failure and attached:
         raise KltBatchError(f"{gdir.name}: {source}: the job produced no usable "
-                            f"corner results: {failure}")
+                            f"corner results: {failure.reason}")
     (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     return failure
 
@@ -863,27 +846,28 @@ class KltBatchBackend:
             try:
                 report = json.loads(proc.stdout)
             except ValueError:
+                refusal = terminal_capacity_diagnostic(proc, _USABLE_EXIT)
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
-                    f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
+                    f"{refusal or (proc.stderr or proc.stdout or '').strip()[-1500:]}"
                 ) from None
-            if (proc.returncode not in _USABLE_EXIT
-                    and isinstance(report, dict) and not report.get("corners")):
+            if proc.returncode not in _USABLE_EXIT and isinstance(report, dict) and not report.get("corners"):
+                refusal = terminal_capacity_diagnostic(proc, _USABLE_EXIT)
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode}: "
-                    f"{json.dumps(report.get('error', report))[:1500]}"
+                    f"{refusal or json.dumps(report.get('error', report))[:1500]}"
                 )
             job_id, _ = receipt_job_id(gdir, body, request_text)
-            failure = save_collected_report(report, group, gdir, job_id, attached=False)
-            if (failure and attempt < self.interrupt_retries
-                    and is_job_interruption(failure)):
+            failure = save_collected_report(report, group, gdir, job_id, attached=False, proc=proc)
+            if (failure and not failure.capacity_refused and attempt < self.interrupt_retries
+                    and is_job_interruption(failure.reason)):
                 attempt += 1
-                self.log(f"  {gkey}: fleet lost the job ({failure[:200]}); "
+                self.log(f"  {gkey}: fleet lost the job ({failure.reason[:200]}); "
                          f"re-launch {attempt}/{self.interrupt_retries} in "
                          f"{self.interrupt_wait_s:g}s")
                 self.sleep(self.interrupt_wait_s)
                 continue
-            return report, failure
+            return report, failure.reason if failure else None
 
     # -- re-collecting a submitted job (issue #765) ----------------------- #
 

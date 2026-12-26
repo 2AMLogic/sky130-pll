@@ -151,7 +151,8 @@ def waveform_only_exit(report: dict) -> bool:
 def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, sleep, log) -> dict:
     """Submit one group; -> {"job": provenance, "report": dict | None, "gdir": Path}.
     The capacity retry is the shared `submit_with_capacity_retry`, but a failure
-    is recorded on the job instead of aborting the campaign."""
+    is recorded on the job instead of aborting the campaign; a refusal that
+    outlasts the retries names, as `job_id`, the job the last attempt staged."""
     cand, g, gdir = item["cand"], item["group"], work / item["key"]
     gdir.mkdir(parents=True, exist_ok=True)
     body = body_for(cand, g.supply_v)
@@ -178,10 +179,27 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
     try:
         report = json.loads(proc.stdout)
     except ValueError:
+        report = None
+    else:  # kept as evidence whatever the outcome, a refusal included
+        (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+    has_report = isinstance(report, dict)
+    has_corners = has_report and bool(report.get("corners"))
+    try:
+        job_failure = klt_submit.job_level_failure(report) if has_report else None
+    except ValueError as exc:
+        job_failure = klt_submit.JobFailure(f"invalid klt report: {exc}")
+        refusal = None
+    else:
+        refusal = klt_submit.terminal_capacity_diagnostic(
+            proc, K._USABLE_EXIT, has_results=has_corners, job_failure=job_failure)
+    if refusal:
+        job["job_id"] = klt_submit.staged_job_id(proc)
+        job["failure"] = f"klt sim exit {proc.returncode}: {refusal}"
+        return out
+    if not has_report:
         job["failure"] = (f"klt sim exit {proc.returncode} with no JSON report: "
                           f"{(proc.stderr or proc.stdout or '').strip()[-500:]}")
         return out
-    (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     env = report.get("environment") or {}
     rm = env.get("remote") or {}
     job.update(job_id=rm.get("job_id"), engine_version=env.get("engine_version"),
@@ -189,7 +207,7 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
                client_klt_version=rm.get("client_klt_version"),
                version_skew=rm.get("runner_klt_version") != rm.get("client_klt_version"),
                instance_type=rm.get("instance_type"))
-    job["failure"] = K.job_level_failure(report) or (
+    job["failure"] = job_failure.reason if job_failure else (
         None if proc.returncode in K._USABLE_EXIT or (
             proc.returncode == 4 and waveform_only_exit(report))
         else f"klt sim exit {proc.returncode}")
