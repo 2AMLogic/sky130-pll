@@ -89,13 +89,6 @@ from . import checkpoint as checkpoint_mod
 #: default cache directory. `--stage-dir` wins over this.
 ENV_ROOT = "SKY130_PLL_SIM_SCRATCH"
 
-#: Artifact classes that are *never* part of the committed evidence: waveform
-#: dumps (regenerable, and `sim/README.md`'s retention policy excludes them),
-#: the transient resume checkpoint, and the atomic-write temp files
-#: `checkpoint.py`/`runner.py` create and rename.
-_NO_PROMOTE_SUFFIXES = (".raw",)
-_NO_PROMOTE_NAMES = (checkpoint_mod.CHECKPOINT_NAME,)
-
 
 class StagingError(RuntimeError):
     """A staging root was named but cannot be used."""
@@ -264,30 +257,11 @@ def _check_usable(work_dir: Path) -> None:
         ) from e
 
 
-def promotable(work_dir: Path) -> list[Path]:
-    """The work-directory files that belong in the committed evidence, as
-    paths relative to `work_dir`.
-
-    This is the filter `cli.py` hands to `evidence_store.stage_files()`, so
-    what it returns is what the run's manifest names in the artifact store
-    (DR-012). Inclusive by default and exclusive only about the two classes
-    that are deliberately not evidence (waveform dumps and the resume
-    checkpoint), so an artifact class the harness grows later is stored
-    without this function having to learn about it -- the failure mode of a
-    whitelist here would be a record whose cited `corners/<record-id>/` object
-    set is quietly missing a file an earlier run committed.
-    """
-    work_dir = Path(work_dir)
-    if not work_dir.is_dir():
-        return []
-    out = []
-    for path in sorted(work_dir.rglob("*")):
-        if not path.is_file():
-            continue
-        name = path.name
-        if name in _NO_PROMOTE_NAMES or path.suffix in _NO_PROMOTE_SUFFIXES:
-            continue
-        if name.startswith(".") and name.endswith(".tmp"):
-            continue  # an in-flight atomic write, not an artifact
-        out.append(path.relative_to(work_dir))
-    return out
+def is_scratch_file(path: Path) -> bool:
+    """Skip the resume checkpoint, waveform dumps and in-flight atomic writes."""
+    name = path.name
+    return (
+        name == checkpoint_mod.CHECKPOINT_NAME
+        or path.suffix == ".raw"
+        or (name.startswith(".") and name.endswith(".tmp"))
+    )
