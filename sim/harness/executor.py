@@ -14,7 +14,10 @@ Backends
 
 - :class:`LocalBackend` (``--executor local``, the default) runs
   ``ngspice -b`` as a subprocess on this host. It is byte-for-byte the code
-  path every record in `sim/` was minted by, and it is stdlib-only.
+  path every record in `sim/` was minted by, and it is stdlib-only. A unit
+  whose manifest gives it further decks (a ``cp`` point with diagnostic
+  re-runs, issue #870) runs one invocation per deck, never two decks in one
+  process.
 - The ``batch`` backend (``--executor batch``, `sim/harness/cp_klt.py`, issue
   #290) submits the unit set to the Spot batch fleet as `klt sim`
   ``decks[]`` requests: a ``cp`` point as one request of shard decks per
@@ -67,12 +70,34 @@ DEFAULT_EXECUTOR = "local"
 
 
 @dataclass(frozen=True)
+class NgspiceDeck:
+    """A further deck of a unit that runs in an ngspice invocation of its
+    own, never together with the unit's own netlist (issue #870: a `cp`
+    point's finer-grid diagnostic re-runs).
+
+    `suffix` is appended to the unit's corner id to name the invocation and
+    its files on both routes: the local path writes `<corner-id><suffix>.spice`
+    and `.log`, the batch route ships it as the `decks[]` entry of that id.
+    Both are matched by `runner.purge_unit_artifacts`'s `<corner-id>-*`
+    pattern, so a re-run of the unit starts the pair from a clean slate."""
+
+    suffix: str
+    netlist_text: str
+
+
+@dataclass(frozen=True)
 class NgspiceUnit:
     """One patched netlist to run, plus the judge's own two inputs.
 
     `completion_marker` and `timeout_s` travel with the unit rather than
     being re-derived per backend, so a unit run elsewhere is judged against exactly
     the marker and budget its manifest declares.
+
+    `extra_decks` are the unit's other invocations (empty for every manifest
+    but a `cp` one with a `diagnostic` block). An executor runs each of them
+    as its own ngspice process, after and apart from `netlist_text`, and hands
+    back one outcome whose `shards` are the invocations, so the judge checks
+    each one individually.
     """
 
     corner_id: str
@@ -80,6 +105,7 @@ class NgspiceUnit:
     work_dir: Path
     completion_marker: str
     timeout_s: int
+    extra_decks: tuple[NgspiceDeck, ...] = ()
 
     @property
     def spice_path(self) -> Path:
@@ -96,11 +122,13 @@ class NgspiceOutcome:
 
     Deliberately *not* a verdict -- `runner.judge` turns this into
     (passed, reason), identically for every backend. When a point was split
-    across several shard decks (`cp` on the batch route), `shards` holds one
-    `NgspiceOutcome` per shard so the judge applies the ordinary completion
-    check to every shard individually rather than letting one shard's marker
-    mask another's failure; `timeout_s` carries a shard's own per-deck budget
-    when it differs from the whole-point budget.
+    across several ngspice invocations (`cp` on the batch route, one per
+    shard deck; a `cp` point with diagnostic re-runs on the local route, one
+    per deck), `shards` holds one `NgspiceOutcome` per invocation so the
+    judge applies the ordinary completion check to every one individually
+    rather than letting one invocation's marker mask another's failure;
+    `timeout_s` carries an invocation's own budget when it differs from the
+    whole-point budget.
     """
 
     corner_id: str
@@ -172,7 +200,10 @@ class ExecutionBackend(abc.ABC):
 
 class LocalBackend(ExecutionBackend):
     """`ngspice -b` as a subprocess on this host -- today's behaviour,
-    unchanged."""
+    unchanged for a unit that is one deck. A unit with `extra_decks` (issue
+    #870) is one invocation per deck, run by `runner.run_ngspice_locally`;
+    what ran is read off the units themselves (`local_provenance`), so this
+    backend stays stateless."""
 
     name = "local"
 
@@ -186,6 +217,72 @@ class LocalBackend(ExecutionBackend):
         return runner_mod.run_ngspice_locally(
             unit, pdk=self._pdk, spiceinit=self._spiceinit
         )
+
+
+def local_provenance(units) -> dict | None:
+    """The local route's provenance: the ngspice invocations each of `units`
+    ran as, when a unit is more than one deck (`NgspiceUnit.extra_decks`,
+    issue #870); `None` when every unit is one deck, which is what leaves a
+    plain local record's shape unchanged.
+
+    Read off the units rather than off a backend: the local route runs every
+    unit through a `LocalBackend` of its own, and `runner.prepare_point` is
+    pure, so a unit's decks *are* the invocations it ran -- for the units of
+    an earlier resumed segment too, whose manifest and netlist the checkpoint
+    fingerprint holds identical.
+    """
+    split = {
+        u.corner_id: [u.corner_id, *(u.corner_id + d.suffix for d in u.extra_decks)]
+        for u in sorted(units, key=lambda u: u.corner_id)
+        if u.extra_decks
+    }
+    if not split:
+        return None
+    return {"executor": LocalBackend.name, "invocations": split}
+
+
+def local_execution_note(provenance: dict | None) -> str | None:
+    """The record's executor note for the local route's provenance
+    (:func:`local_provenance`): the ngspice invocations each PVT point ran
+    as, when a point is more than one deck (a `cp` point with diagnostic
+    re-runs, issue #870). `None` when no such unit exists, which is what
+    leaves a plain local record's shape unchanged."""
+    invocations = (provenance or {}).get("invocations") or {}
+    if not invocations:
+        return None
+    from . import cpmeasure as cp_mod  # lazy: names the one deck suffix in use
+
+    why = {
+        cp_mod.DIAGNOSTIC_DECK_SUFFIX:
+            "the finer-grid diagnostic re-runs alone, never in the same invocation "
+            "as a main-grid transient",
+    }
+
+    def decks_of(cid: str, suffixes) -> str:
+        """The files one point ran, from its corner id and its decks' suffixes."""
+        text = f"`{cid}.spice` (the operating point and every main-grid transient)"
+        for suffix in suffixes[1:]:
+            text += f", then `{cid}{suffix}.spice` ({why.get(suffix, 'run alone')})"
+        return text
+
+    shapes = {cid: tuple(deck[len(cid):] for deck in ran) for cid, ran in invocations.items()}
+    if len(set(shapes.values())) == 1:
+        example, suffixes = next(iter(shapes.items()))
+        # One point: name its files. Several: they differ only in corner id.
+        shown = example if len(shapes) == 1 else "<corner-id>"
+        ran = (f"Each of the {len(shapes)} PVT point(s) ran as {len(suffixes)} ngspice "
+               "invocation(s): " + decks_of(shown, suffixes))
+    else:
+        ran = "The PVT points ran as different sets of ngspice invocations: " + "; ".join(
+            f"`{cid}` as {len(suffixes)}: {decks_of(cid, suffixes)}" for cid, suffixes in sorted(shapes.items())
+        )
+    return (
+        "executor: `local` (`ngspice -b` on this host, one process per deck). " + ran +
+        " (issue #870). Each invocation is judged on its own -- exit code, completion "
+        "marker, no `Error:` line -- so a failure in any of them fails the point naming "
+        "that invocation; every dump lands beside the unit under its own name, and the "
+        "set is reduced by the unchanged reducer."
+    )
 
 
 # --------------------------------------------------------------------------- #

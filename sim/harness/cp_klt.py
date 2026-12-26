@@ -33,13 +33,12 @@ One whole `cp` point in one deck outruns the batch fleet's whole-job ceiling:
 as `batch_job_timeout` and recovers nothing. The batch route therefore runs a
 `cp` point as **several shard decks of one job**: the point's transients, in
 execution order, are cut into contiguous shards of at most
-`transients_per_shard` (the operating point rides in the first shard, the
-finer-grid diagnostic re-runs in the last), so that the decks *can* execute
-concurrently on the job instance. Every shard is the point's own patched
-netlist with only its share of the `.control` block -- same header, same
-`save` set, same completion marker -- and every transient keeps its dump
-name, so the reducer and the judge are unchanged. Each PVT point is its own
-`klt sim` request and its own job.
+`transients_per_shard` (the operating point rides in the first shard), so
+that the decks *can* execute concurrently on the job instance. Every shard is
+the point's own patched netlist with only its share of the `.control` block
+-- same header, same `save` set, same completion marker -- and every
+transient keeps its dump name, so the reducer and the judge are unchanged.
+Each PVT point is its own `klt sim` request and its own job.
 
 Whether they *do* run concurrently is the fleet runner's decision. On
 2026-11-30 it was **no**: the runner's `klt` (0.9.0) ran every deck-list
@@ -64,8 +63,31 @@ knob (`--batch-in-job-workers`), defaulting to the measured one, so a runner
 that gives fewer workers than the request asks for (`options.max_workers` =
 `min(shards, FLEET_PHYSICAL_CORES)`) is a smaller knob value, not a code
 change; the record carries the assumption and the pool the job's report
-shows. The local path is untouched: `--executor local` still runs the point
-as one deck.
+shows. The local path is unsharded: `--executor local` still runs the point's
+main grid as one deck (and the diagnostic re-runs, when the manifest has
+them, as one more invocation: below).
+
+Diagnostic re-runs get a deck of their own (issue #870)
+-------------------------------------------------------
+
+A manifest's finer-grid `diagnostic` re-runs are never composed into a deck
+that also holds a main-grid transient. In every record of
+`sim/pfd-cp-resolution` the re-runs at the +/-0.1 ns offsets, composed after
+the operating point and the main grid in one deck, abort with "Timestep too
+small" (`xx1.rstpre`, 2.05-2.10 us), while a fleet probe ran the -0.1 ns
+re-run alone in an invocation to the end of its 3.2 us: what precedes a
+re-run in the same ngspice process is the difference the harness controls.
+The re-runs therefore travel as one more shard deck of the point's job,
+`<corner_id>-diag`, holding only the re-run lines (no operating point, no
+main-grid transient): `shard_plan` appends it when the manifest declares a
+`diagnostic` block, `shard_cost_s` prices it, the job bound schedules it,
+the per-deck timeout check names it, and `_ingest_cp_point` and the judge
+treat it as any other shard -- so a failing re-run deck fails the point as
+`<corner_id>-diag: ...`. A manifest without a `diagnostic` block gets no
+such deck and its plan is unchanged. The local route mirrors it with one
+ngspice invocation per deck (`runner.cp_diagnostic_deck`,
+`runner.run_ngspice_locally`); both run the one block
+`cpmeasure.build_cp_diagnostic_block` composes.
 
 Two deliberate differences from the local netlist, both mechanical:
 
@@ -322,8 +344,9 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
 @dataclass(frozen=True)
 class CpShard:
     """One shard deck of a PVT point: a contiguous run of its main-grid
-    transients in execution order, plus (first shard) the operating point
-    and (last shard) the finer-grid diagnostic re-runs."""
+    transients in execution order plus (first shard) the operating point --
+    or, alone, the point's finer-grid diagnostic re-runs (issue #870): no
+    coordinates, no operating point, `include_diagnostic` set."""
 
     index: int
     coordinates: tuple  # (vi, pj) pairs, execution order
@@ -331,8 +354,19 @@ class CpShard:
     include_diagnostic: bool
 
     @property
+    def is_diagnostic(self) -> bool:
+        """True for the deck holding the finer-grid diagnostic re-runs and
+        nothing else (a shard never mixes them with a main-grid transient)."""
+        return self.include_diagnostic
+
+    @property
     def deck_suffix(self) -> str:
-        """Appended to the point's corner id: the shard's `decks[]` id."""
+        """Appended to the point's corner id: the shard's `decks[]` id. The
+        diagnostic deck is named for what it runs, not by its position, so a
+        failure in it reads `<corner_id>-diag: ...` on this route and on the
+        local one alike."""
+        if self.is_diagnostic:
+            return cp_mod.DIAGNOSTIC_DECK_SUFFIX
         return f"-s{self.index:02d}"
 
     def control_block(self, spec, vdd: float, prefix: str) -> str:
@@ -362,19 +396,23 @@ def shard_plan(spec, per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD) -> list:
     """Cut one `cp` point's transients into shard decks.
 
     The main grid's coordinates in execution order are split into contiguous
-    runs of at most `per_shard`; the shards partition the grid exactly once.
-    The operating point rides in the first shard and the diagnostic re-runs
-    in the last, so neither adds a deck of its own."""
+    runs of at most `per_shard`; the shards partition the grid exactly once,
+    and the operating point rides in the first. When the manifest declares a
+    `diagnostic` block its finer-grid re-runs are appended as one deck of
+    their own (issue #870), after the last main-grid shard and never mixed
+    into one; a manifest without the block gets no such deck."""
     per_shard = int(per_shard)
     if per_shard < 1:
         raise CpBatchError(f"transients per shard must be at least 1, got {per_shard}")
     coords = cp_mod.sweep_coordinates(spec)
     chunks = [coords[i:i + per_shard] for i in range(0, len(coords), per_shard)]
-    last = len(chunks) - 1
-    return [
-        CpShard(k, tuple(chunk), include_op=(k == 0), include_diagnostic=(k == last))
+    plan = [
+        CpShard(k, tuple(chunk), include_op=(k == 0), include_diagnostic=False)
         for k, chunk in enumerate(chunks)
     ]
+    if spec.diagnostic is not None:
+        plan.append(CpShard(len(chunks), (), include_op=False, include_diagnostic=True))
+    return plan
 
 
 def shard_timeout_s_of(spec, unit_timeout_s: int) -> int:
@@ -646,7 +684,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
-        shards, ship each as its own deck, state the job's wall bound, and
+        shards (the finer-grid diagnostic re-runs, if any, as a deck of their
+        own), ship each as its own deck, state the job's wall bound, and
         refuse the point before staging if the job exceeds the fleet ceiling
         or a shard exceeds its per-deck timeout."""
         from . import runner as runner_mod  # lazy: runner imports executor
@@ -654,6 +693,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         spec = self.spec
         prefix = f"{unit.corner_id}-"
         plan = shard_plan(spec, self.transients_per_shard)
+        diagnostic = [shard for shard in plan if shard.is_diagnostic]
         requested_workers = requested_in_job_workers(plan)
         effective_workers = min(self.in_job_workers, requested_workers)
         # Use the same inputs for scheduling and for the checkpoint. A later
@@ -688,10 +728,14 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         for shard in plan:
             cost_s = shard_cost_s(spec, shard, transient_s=estimate["transient_s"])
             if cost_s > shard_timeout_s:
+                if shard.is_diagnostic:
+                    remedy = ("The diagnostic re-runs are one deck of their own whatever the shard "
+                              "size (issue #870); review the configured deck timeout.")
+                else:
+                    remedy = "Reduce --batch-transients-per-shard or review the configured deck timeout."
                 violations.append(
                     f"shard {unit.corner_id}{shard.deck_suffix} is estimated at {cost_s:g} s, "
-                    f"exceeding its {shard_timeout_s} s per-deck timeout. "
-                    "Reduce --batch-transients-per-shard or review the configured deck timeout.")
+                    f"exceeding its {shard_timeout_s} s per-deck timeout. " + remedy)
                 break
         if violations:
             raise CpBatchError(f"{unit.corner_id}: refusing to submit: " + " ".join(violations))
@@ -722,8 +766,11 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         )
         (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
         self._log(f"run_corners.py: submitting {unit.corner_id} to the batch fleet as "
-                  f"{len(plan)} shard deck(s) of at most {self.transients_per_shard} transient(s) "
-                  f"(klt {version or 'version unknown'})")
+                  f"{len(plan) - len(diagnostic)} shard deck(s) of at most "
+                  f"{self.transients_per_shard} transient(s)"
+                  + (f" plus the {len(spec.diagnostic_coordinates())} diagnostic re-run(s) alone in "
+                     f"{unit.corner_id}{diagnostic[0].deck_suffix}" if diagnostic else "")
+                  + f" (klt {version or 'version unknown'})")
         report = self._submit(bdir, job_timeout_s + WAIT_FOR_CAPACITY_S + 3600)
         self._ingest_cp_point(report, unit, bdir, plan, shard_timeout_s=shard_timeout_s)
         shutil.rmtree(bdir / "out", ignore_errors=True)
@@ -740,6 +787,13 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 "measured_date": MEASURED_DATE,
                 "ceiling_s": ceiling_s,
                 "shard_spiceinit_pin": SHARD_SPICEINIT_PIN,
+                # Where the finer-grid diagnostic re-runs ran (issue #870):
+                # their own deck of the job, or absent when the manifest has none.
+                "diagnostic_deck": (
+                    {"suffix": diagnostic[0].deck_suffix,
+                     "rerun_count": len(spec.diagnostic_coordinates())}
+                    if diagnostic else None
+                ),
             },
         )
         self._jobs_by_unit[unit.corner_id] = record
@@ -1155,9 +1209,24 @@ def _shard_settings_note(settings: dict) -> str:
     estimate += ")"
     if "margin" in settings and "slack_s" in settings:
         estimate += f", x{settings['margin']:g} plus {settings['slack_s']} s"
-    note = (
-        f"{settings['shards_per_point']} shard decks for {settings['transient_count']} transients, "
-        f"at most {settings['transients_per_shard']} per deck (`--batch-transients-per-shard`). "
+    diagnostic = settings.get("diagnostic_deck")
+    if diagnostic:
+        # Issue #870: the re-runs are a deck of their own, so the count of
+        # decks is one more than the count of transient shards.
+        note = (
+            f"{settings['shards_per_point']} decks for {settings['transient_count']} transients: "
+            f"{settings['shards_per_point'] - 1} shard decks of at most "
+            f"{settings['transients_per_shard']} (`--batch-transients-per-shard`) and, alone in the "
+            f"last, the {diagnostic['rerun_count']} finer-grid diagnostic re-run(s) in the deck "
+            f"`<corner-id>{diagnostic['suffix']}` -- never in the same ngspice invocation as a "
+            "main-grid transient (issue #870). "
+        )
+    else:
+        note = (
+            f"{settings['shards_per_point']} shard decks for {settings['transient_count']} transients, "
+            f"at most {settings['transients_per_shard']} per deck (`--batch-transients-per-shard`). "
+        )
+    note += (
         f"The request states a {settings['job_timeout_s']} s whole-job bound (estimated {estimate}). "
         f"The request asks for `options.max_workers` = {settings['requested_max_workers']}."
     )
@@ -1234,8 +1303,7 @@ def execution_note(prov: dict) -> str:
         f"contract), {job.get('deck_count', '?')} deck(s) in {jobs_phrase}, "
         + identity + versions +
         "Each PVT point runs in one job, with transients cut into contiguous shards in execution "
-        "order, the operating point in the first and the finer-grid diagnostic re-runs in the last. "
-        "Each shard is the point's own patched "
+        "order, the operating point in the first. Each deck is the point's own patched "
         "netlist with only its share of the `.control` block -- same header, `save` set and "
         "completion marker -- and every transient keeps its dump name, so the returned files are "
         "reduced and judged by exactly the code a local unit uses. "

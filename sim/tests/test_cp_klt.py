@@ -19,6 +19,7 @@ import copy
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -231,20 +232,30 @@ def control_block(deck_text: str) -> list:
 
 
 class ShardPlanTests(unittest.TestCase):
-    def test_default_plan_partitions_the_grid_once_with_op_first_and_diagnostic_last(self):
+    def test_default_plan_partitions_the_grid_once_with_op_first_and_the_reruns_alone(self):
         plan = K.shard_plan(SPEC)
-        self.assertEqual([len(s.coordinates) for s in plan], [5, 5, 5, 5, 5])
+        self.assertEqual([len(s.coordinates) for s in plan], [5, 5, 5, 5, 5, 0])
         self.assertEqual([c for s in plan for c in s.coordinates], GRID)  # exactly once, in order
-        self.assertEqual([s.include_op for s in plan], [True, False, False, False, False])
-        self.assertEqual([s.include_diagnostic for s in plan], [False, False, False, False, True])
-        self.assertEqual([s.deck_suffix for s in plan], ["-s00", "-s01", "-s02", "-s03", "-s04"])
+        self.assertEqual([s.include_op for s in plan], [True, False, False, False, False, False])
+        self.assertEqual([s.include_diagnostic for s in plan], [False, False, False, False, False, True])
+        self.assertEqual([s.is_diagnostic for s in plan], [False] * 5 + [True])
+        self.assertEqual([s.deck_suffix for s in plan], ["-s00", "-s01", "-s02", "-s03", "-s04", "-diag"])
 
     def test_knob_sets_the_shard_count_and_a_short_tail_is_kept(self):
-        self.assertEqual(len(K.shard_plan(SPEC, 25)), 1)
-        self.assertEqual(len(K.shard_plan(SPEC, 6)), 5)  # 6, 6, 6, 6, 1
-        self.assertEqual(len(K.shard_plan(SPEC, 6)[-1].coordinates), 1)
+        self.assertEqual([len(s.coordinates) for s in K.shard_plan(SPEC, 25)], [25, 0])
+        self.assertEqual([len(s.coordinates) for s in K.shard_plan(SPEC, 6)], [6, 6, 6, 6, 1, 0])
+        self.assertEqual(K.shard_plan(SPEC, 6)[-2].deck_suffix, "-s04")  # the short tail is a shard
+        self.assertEqual(K.shard_plan(SPEC, 6)[-1].deck_suffix, "-diag")  # the re-runs follow it, alone
         with self.assertRaises(K.CpBatchError):
             K.shard_plan(SPEC, 0)
+
+    def test_a_manifest_without_a_diagnostic_block_gets_no_diagnostic_deck(self):
+        pfd = cp_mod.CpSpec.from_manifest(json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text()))
+        plan = K.shard_plan(pfd)
+        self.assertEqual(len(plan), 27)
+        self.assertFalse(any(s.is_diagnostic or s.include_diagnostic for s in plan))
+        self.assertEqual([s.deck_suffix for s in plan][:2], ["-s00", "-s01"])
+        self.assertEqual(plan[-1].deck_suffix, "-s26")
 
     def test_shard_outputs_partition_the_points_dumps(self):
         plan = K.shard_plan(SPEC, 6)
@@ -252,19 +263,38 @@ class ShardPlanTests(unittest.TestCase):
         self.assertEqual(set().union(*outs), set(cp_mod.waveform_names(SPEC, "p-")))
         self.assertEqual(sum(len(o) for o in outs), len(cp_mod.waveform_names(SPEC, "p-")))
         self.assertIn("p-cp_op.raw", outs[0])
-        self.assertTrue({n for n in outs[-1] if "cpdiag" in n})
+        self.assertEqual(outs[-1], {"p-cpdiag_v02_p01.raw", "p-cpdiag_v02_p02.raw", "p-cpdiag_v02_p03.raw"})
+        self.assertFalse(any({"p-cpdiag_v02_p01.raw"} & o for o in outs[:-1]))
 
     def test_stated_job_bound_uses_the_measured_pool_and_cost(self):
         plan = K.shard_plan(SPEC)
-        # Indivisible shard costs at c = 90 s per transient: s00 = 6c = 540,
-        # s01..s03 = 5c = 450, s04 = (5 + 3*2)c = 990.
-        # On the measured pool (min(5 shards, 8 cores) = 5): each shard gets a
-        # worker, makespan = max shard = s04 = 990 s, x1.25 + 300 s = 1538 s.
+        # Indivisible deck costs at c = 90 s per transient: s00 = 6c = 540,
+        # s01..s04 = 5c = 450, and the diagnostic deck = 3 x 2c = 540 (#870).
+        # On the measured pool (min(6 decks, 8 cores) = 6): each deck gets a
+        # worker, makespan = max deck = 540 s, x1.25 + 300 s = 975 s.
         self.assertEqual(K.MEASURED_IN_JOB_WORKERS, K.FLEET_PHYSICAL_CORES)
-        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 1538)
-        # On the 2 workers the 0.9.0 runner gave every request: w0 = 6c + 5c,
-        # w1 = 5c + 5c + 11c = 21c = 1890 s, x1.25 + 300 s = 2663 s.
-        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=OLD_RUNNER_POOL), 2663)
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan), 975)
+        # On the 2 workers the 0.9.0 runner gave every request: w0 = 6c + 5c
+        # + 6c (the diagnostic deck), w1 = 5c + 5c + 5c = 15c; makespan 17c =
+        # 1530 s, x1.25 + 300 s = 2213 s.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=OLD_RUNNER_POOL), 2213)
+
+    def test_the_diagnostic_deck_is_priced_and_scheduled_like_any_other_deck(self):
+        plan = K.shard_plan(SPEC)
+        self.assertEqual([K.shard_cost_s(SPEC, s) for s in plan], [540, 450, 450, 450, 450, 540])
+        # Without the diagnostic deck the same plan on 2 workers is 15c =
+        # 1350 s (1988 s with margin and slack): the deck is counted, not
+        # assumed away.
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan[:-1], workers=OLD_RUNNER_POOL), 1988)
+        self.assertEqual(K.estimate_job_timeout_s(SPEC, plan, workers=OLD_RUNNER_POOL), 2213)
+        res = json.loads((SIM_DIR / "pfd-cp-resolution" / "testbench" / "tb.json").read_text())
+        res_spec = cp_mod.CpSpec.from_manifest(res)
+        res_plan = K.shard_plan(res_spec)
+        self.assertEqual([s.deck_suffix for s in res_plan], ["-s00", "-diag"])
+        self.assertEqual([K.shard_cost_s(res_spec, s) for s in res_plan], [540, 540])
+        self.assertEqual(K.requested_in_job_workers(res_plan), 2)
+        self.assertEqual(K.estimate_job_timeout_s(res_spec, res_plan), 975)  # both decks at once
+        self.assertEqual(K.estimate_job_timeout_s(res_spec, res_plan, workers=1), 1650)  # one after the other
 
     def test_the_nominal_point_fits_the_default_ceiling_at_the_measured_pool(self):
         # The fleet could not finish the 135-transient point in one job on
@@ -325,9 +355,9 @@ class RequestShapeTests(unittest.TestCase):
             self.assertEqual(entry["deck"], f"{entry['id']}.spice")
             self.assertEqual(entry["timeout_s"], SPEC.timeout_s)
             self.assertEqual(entry["inputs"], [{"path": ".spiceinit", "name": ".spiceinit"}])
-        self.assertEqual(req["options"], {"timeout_s": SPEC.timeout_s, "max_workers": 5})
-        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 1538,
-                                        "job_ceiling_check": "enforce"})  # 990 s x1.25 + 300 s
+        self.assertEqual(req["options"], {"timeout_s": SPEC.timeout_s, "max_workers": 6})
+        self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 975,
+                                        "job_ceiling_check": "enforce"})  # 540 s x1.25 + 300 s
         for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
             self.assertNotIn(field, req)
         self.assertEqual(req["backend"], "batch")
@@ -343,9 +373,11 @@ class RequestShapeTests(unittest.TestCase):
             (req, decks), = klt.requests
             cid = unit.corner_id
         vdd = 1.8
-        whole = cp_mod.build_cp_control_block(SPEC, vdd, f"{cid}-")
-        self.assertIn(whole, unit.netlist_text)  # the local deck carries the whole point
-        header = unit.netlist_text.replace(whole, "").replace(LOCAL_ROOT, "$PDK_ROOT")
+        main = cp_mod.build_cp_control_block(SPEC, vdd, f"{cid}-", include_diagnostic=False)
+        self.assertIn(main, unit.netlist_text)  # the unit's own deck: operating point and main grid
+        self.assertNotIn("cpdiag", unit.netlist_text)  # ... and no re-run (#870)
+        header = unit.netlist_text.replace(main, "").replace(LOCAL_ROOT, "$PDK_ROOT")
+        whole = cp_mod.build_cp_control_block(SPEC, vdd, f"{cid}-")  # every line of the point
         all_tran = [ln for ln in whole.splitlines() if ln.startswith(("alter VCLAMP", "tran ", "wrdata "))]
         seen = []
         for shard in K.shard_plan(SPEC):
@@ -365,6 +397,17 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(sum(ln.startswith(f"wrdata {cid}-cp_op.raw ") for ln in seen), 1)
         self.assertEqual(control_block(decks[cid + "-s00"])[4], "alter VCLAMP 0.9")  # the op at midrail, once
         self.assertEqual(sum(ln.startswith("tran ") for ln in seen), 25 + 3)
+        reruns = control_block(decks[cid + "-diag"])
+        self.assertNotIn("op", reruns)  # the re-runs alone: no operating point, no main-grid transient
+        self.assertEqual(sum(ln.startswith("tran ") for ln in reruns), 3)
+        self.assertEqual([ln.split()[1] for ln in reruns if ln.startswith("wrdata ")],
+                         cp_mod.diagnostic_waveform_names(SPEC, f"{cid}-"))
+        self.assertEqual(reruns[0], ".control")
+        self.assertIn('echo "sim/harness: analysis complete"', reruns)
+        # the same deck the local route patches for its own invocation, PDK root aside
+        (deck,) = unit.extra_decks
+        self.assertEqual(deck.suffix, "-diag")
+        self.assertEqual(decks[cid + "-diag"], K.reroot_pdk(deck.netlist_text, LOCAL_ROOT))
 
     def test_unit_netlist_text_is_untouched_by_staging(self):
         with tempfile.TemporaryDirectory() as d:
@@ -383,8 +426,9 @@ class RequestShapeTests(unittest.TestCase):
             (unit,) = make_units(root)
             make_backend(root, SPEC, klt, transients_per_shard=13).stage([unit])
             (req, decks), = klt.requests
-        self.assertEqual([x["id"] for x in req["decks"]], [f"{unit.corner_id}-s00", f"{unit.corner_id}-s01"])
-        # the shards' dumps are the whole point's, each once, in order
+        self.assertEqual([x["id"] for x in req["decks"]],
+                         [f"{unit.corner_id}-s00", f"{unit.corner_id}-s01", f"{unit.corner_id}-diag"])
+        # the decks' dumps are the whole point's, each once, in order
         self.assertEqual(sum((x["outputs"] for x in req["decks"]), []),
                          cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"))
 
@@ -472,20 +516,60 @@ class RequestShapeTests(unittest.TestCase):
             self.assertFalse((root / K.BATCH_DIR).exists())
             self.assertEqual(unit.log_path.read_text(), "previous run\n")
 
-    def test_diagnostic_reruns_can_put_the_last_deck_over_its_timeout(self):
+    def test_the_diagnostic_deck_is_checked_against_the_deck_timeout_on_its_own(self):
+        # The re-runs are one deck (#870), priced at twice a transient each:
+        # 3 x 2 x 90 s = 540 s. One transient per shard keeps every main-grid
+        # deck at 180 s or less, so a 500 s budget is exceeded by the
+        # diagnostic deck alone -- and it is that deck the refusal names, with
+        # the remedy that applies to it (the shard-size knob cannot split it).
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (unit,) = make_units(root)
-            # Without an explicit shard timeout the unit supplies the budget.
-            # The first four decks fit, but three diagnostic re-runs take the
-            # last five-transient deck from 450 s to 990 s.
-            unit = replace(unit, timeout_s=989)
+            unit = replace(unit, timeout_s=500)
             klt = FakeKlt(SPEC)
             with self.assertRaises(K.CpBatchError) as caught:
-                make_backend(root, SPEC, klt).stage([unit])
-            for detail in (f"{unit.corner_id}-s04", "990 s", "989 s"):
-                self.assertIn(detail, str(caught.exception))
+                make_backend(root, SPEC, klt, transients_per_shard=1).stage([unit])
+            message = str(caught.exception)
+            for detail in (f"{unit.corner_id}-diag", "540 s", "500 s", "one deck of their own"):
+                self.assertIn(detail, message)
+            self.assertNotIn("-s00", message)
+            self.assertNotIn("--batch-transients-per-shard", message)
             self.assertEqual(klt.sim_calls(), [])
+        # A budget that fits it lets the same point be submitted.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (unit,) = make_units(root)
+            klt = FakeKlt(SPEC)
+            make_backend(root, SPEC, klt, transients_per_shard=1).stage([replace(unit, timeout_s=540)])
+            self.assertEqual(len(klt.requests), 1)
+
+    def test_no_deck_holds_both_a_main_grid_transient_and_a_diagnostic_rerun(self):
+        """Issue #870, batch path: a manifest with a `cp.diagnostic` block
+        ships its re-runs in a deck of their own; no `decks[]` entry holds a
+        main-grid transient and a re-run together, every dump keeps its name
+        and is promised exactly once."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = FakeKlt(SPEC)
+            (unit,) = make_units(root)
+            make_backend(root, SPEC, klt).stage([unit])
+            (req, decks), = klt.requests
+            cid = unit.corner_id
+        main = {cp_mod.sweep_dump_name(vi, pj, f"{cid}-") for vi, pj in GRID}
+        diag = set(cp_mod.diagnostic_waveform_names(SPEC, f"{cid}-"))
+        self.assertEqual(main | diag | {f"{cid}-cp_op.raw"}, set(cp_mod.waveform_names(SPEC, f"{cid}-")))
+        promised = []
+        for entry in req["decks"]:
+            block = control_block(decks[entry["id"]])
+            wrdata = [ln.split()[1] for ln in block if ln.startswith("wrdata ")]
+            self.assertEqual(entry["outputs"], wrdata)  # the deck promises what its block writes
+            promised += wrdata
+            self.assertFalse(set(wrdata) & main and set(wrdata) & diag, entry["id"])
+            if set(wrdata) & diag:
+                self.assertEqual(entry["id"], f"{cid}-diag")
+                self.assertEqual(set(wrdata), diag)
+        self.assertEqual(promised, cp_mod.waveform_names(SPEC, f"{cid}-"))  # each dump once, names unchanged
+        self.assertEqual(len(promised), len(set(promised)))
 
     def test_the_default_pool_states_the_bound_and_lets_the_point_be_submitted(self):
         # What the fleet does since its runner honours `options.max_workers`
@@ -652,8 +736,8 @@ class RequestShapeTests(unittest.TestCase):
             be.stage(units)
             self.assertEqual(len(klt.requests), 2)
             for (req, decks), unit in zip(klt.requests, units):
-                self.assertEqual(len(req["decks"]), 5)
-                self.assertTrue(all(x["id"].startswith(unit.corner_id + "-s") for x in req["decks"]))
+                self.assertEqual(len(req["decks"]), 6)
+                self.assertEqual([x["id"] for x in req["decks"]][-1], unit.corner_id + "-diag")
                 first = decks[f"{unit.corner_id}-s00"]
                 self.assertIn(f".temp {unit is units[1] and 125 or 27}", first)
                 self.assertIn(f"sky130.lib.spice {unit is units[1] and 'ss' or 'tt'}", first)
@@ -665,7 +749,7 @@ class RequestShapeTests(unittest.TestCase):
         self.assertIsNone(job["job_id"])
         self.assertEqual(job["job_count"], 2)
         self.assertEqual(job["unit_count"], 2)
-        self.assertEqual(job["deck_count"], 10)
+        self.assertEqual(job["deck_count"], 12)
         self.assertIn("`job-1`, `job-2`", note)
         self.assertIn("c7i.4xlarge", note)
 
@@ -681,20 +765,26 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(job["job_id"], "job-1")
         self.assertEqual(job["job_ids"], ["job-1"])
         self.assertEqual(job["instance_type"], "c7i.4xlarge")
-        self.assertEqual(job["deck_count"], 5)
+        self.assertEqual(job["deck_count"], 6)
         sh = job["sharding"]
-        self.assertEqual((sh["shards_per_point"], sh["transients_per_shard"], sh["transient_count"]), (5, 5, 25))
-        self.assertEqual(sh["job_timeout_s"], 1538)
-        self.assertEqual(sh["assumed_in_job_workers"], 5)  # min(5 shards, 8 cores)
-        self.assertEqual(sh["requested_max_workers"], 5)
-        self.assertEqual(sh["max_workers"], [5])  # the pool the report says ran
+        self.assertEqual((sh["shards_per_point"], sh["transients_per_shard"], sh["transient_count"]), (6, 5, 25))
+        self.assertEqual(sh["job_timeout_s"], 975)
+        self.assertEqual(sh["assumed_in_job_workers"], 6)  # min(6 decks, 8 cores)
+        self.assertEqual(sh["requested_max_workers"], 6)
+        self.assertEqual(sh["max_workers"], [6])  # the pool the report says ran
         self.assertEqual(sh["job_ceiling"]["basis"], "caller_job_timeout")
-        self.assertEqual(sh["shard_duration_s"], {"min": 300.0, "max": 304.0, "sum": 1510.0})
-        for text in ("job-1", "5 shard decks", "at most 5", "1538 s whole-job bound",
-                     "over the 5 concurrent deck(s)", "`--batch-in-job-workers`",
+        self.assertEqual(sh["shard_duration_s"], {"min": 300.0, "max": 305.0, "sum": 1815.0})
+        # the record's execution note says where the re-runs ran (#870)
+        self.assertEqual(sh["diagnostic_deck"], {"suffix": "-diag", "rerun_count": 3})
+        for text in ("job-1", "6 decks for 25 transients", "5 shard decks of at most 5",
+                     "`--batch-transients-per-shard`",
+                     "3 finer-grid diagnostic re-run(s) in the deck `<corner-id>-diag`",
+                     "never in the same ngspice invocation as a main-grid transient",
+                     "975 s whole-job bound",
+                     "over the 6 concurrent deck(s)", "`--batch-in-job-workers`",
                      "refused by the harness before anything is submitted",
-                     "`options.max_workers` = 5", "the pool that ran was 5",
-                     "min 300 s / max 304 s", "klt 9.9.9",
+                     "`options.max_workers` = 6", "the pool that ran was 6",
+                     "min 300 s / max 305 s", "klt 9.9.9",
                      "The shipped `.spiceinit` appends `set num_threads=1`"):
             self.assertIn(text, note)
 
@@ -724,9 +814,9 @@ class IngestTests(unittest.TestCase):
         for name in cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"):
             self.assertTrue((root / name).is_file(), name)
         log = unit.log_path.read_text()
-        for shard in K.shard_plan(SPEC):  # every shard's stream, headed by its deck id
+        for shard in K.shard_plan(SPEC):  # every deck's stream, headed by its deck id
             self.assertIn(f"===== {unit.corner_id}{shard.deck_suffix} =====", log)
-        self.assertEqual(log.count(cp_mod.COMPLETION_MARKER), 5)
+        self.assertEqual(log.count(cp_mod.COMPLETION_MARKER), 6)
         self.assertEqual(unit.spice_path.read_text(), unit.netlist_text.replace(LOCAL_ROOT, "$PDK_ROOT"))
         self.assertFalse((root / K.BATCH_DIR / unit.corner_id / "out").exists())  # collected tree dropped
         self.assertTrue((root / K.BATCH_DIR / unit.corner_id / K.REQUEST_NAME).is_file())
@@ -758,7 +848,7 @@ class IngestTests(unittest.TestCase):
         root, klt, be, unit = self.stage("shard_missing_marker")
         outcome = be.execute(unit)
         self.assertEqual(outcome.returncode, 0)
-        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 4)
+        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 5)
         passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
         self.assertFalse(passed)
         self.assertIn(f"{unit.corner_id}-s02", reason)
@@ -798,9 +888,244 @@ class IngestTests(unittest.TestCase):
         outcome = be.execute(unit)
         passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
         self.assertTrue(passed, reason)
-        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 5)
+        self.assertEqual(outcome.log_text.count(cp_mod.COMPLETION_MARKER), 6)
         for name in cp_mod.waveform_names(SPEC, f"{unit.corner_id}-"):
             self.assertTrue((root / name).is_file(), name)
+
+
+#: The diagnostic re-runs' abort as the committed logs of
+#: `sim/pfd-cp-resolution` carry it on stderr (the block's own marker has
+#: already gone to stdout): the shape a failing re-run invocation takes.
+RERUN_ABORTS = (
+    'doAnalyses: TRAN:  Timestep too small; time = 2.09995e-06, timestep = 3.125e-24: '
+    'trouble with node "xx1.rstpre"\n\n\ntran simulation(s) aborted\n'
+    'doAnalyses: TRAN:  Timestep too small; time = 2.05005e-06, timestep = 3.125e-24: '
+    'trouble with node "xx1.rstpre"\n\n\ntran simulation(s) aborted\n'
+    "Error: incomplete or empty netlist\n"
+)
+
+
+def promised_dumps(deck_text: str) -> list:
+    """The dump names a deck's `wrdata` lines write, in order."""
+    return [ln.split()[1] for ln in deck_text.splitlines() if ln.startswith("wrdata ")]
+
+
+class LocalDiagnosticDeckTests(unittest.TestCase):
+    """Issue #870, local path: a `cp` point whose manifest declares a
+    `diagnostic` block runs as one `ngspice -b` per deck -- the operating
+    point and the main grid, then the re-runs alone -- through the unchanged
+    `LocalBackend` and `runner.judge`, which checks each invocation on its
+    own and names the one that failed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.spiceinit = self.root / "spiceinit-src"
+        self.spiceinit.write_text("set ngbehavior=hsa\n")
+        (self.unit,) = make_units(self.root)
+        self.cid = self.unit.corner_id
+        self.prefix = f"{self.cid}-"
+        self.calls = []
+
+    def ngspice(self, *, fail=None, times_out=None, dumps=True):
+        """A `subprocess.run` stand-in for `ngspice -b <deck>`: records each
+        invocation (deck file, deck text, the timeout it was given), writes
+        the dumps its deck promises, returns the re-runs' committed abort for
+        the deck `fail` names, and raises `TimeoutExpired` for `times_out`."""
+        def run(cmd, *, capture_output, text, cwd, env, timeout):
+            name = cmd[2]
+            deck = (Path(cwd) / name).read_text()
+            self.calls.append({"deck": name, "text": deck, "timeout": timeout})
+            if dumps:
+                for dump in promised_dumps(deck):
+                    (Path(cwd) / dump).write_text(FakeKlt(SPEC)._dump(dump))
+            if name == times_out:
+                raise subprocess.TimeoutExpired(cmd, timeout, output=None, stderr=None)
+            if name == fail:
+                return SimpleNamespace(returncode=1, stdout=f"{cp_mod.COMPLETION_MARKER}\n",
+                                       stderr=RERUN_ABORTS)
+            return SimpleNamespace(returncode=0, stdout=f"{cp_mod.COMPLETION_MARKER}\n", stderr="")
+
+        return run
+
+    def execute(self, unit=None, runner_fn=None, **kw):
+        unit = unit or self.unit
+        backend = executor_mod.LocalBackend(pdk=PDK, spiceinit=self.spiceinit)
+        with mock.patch.object(runner.subprocess, "run", side_effect=runner_fn or self.ngspice(**kw)):
+            outcome = backend.execute(unit)
+        return backend, outcome
+
+    def judge(self, outcome, unit=None):
+        unit = unit or self.unit
+        return runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+
+    def test_a_point_with_a_diagnostic_block_runs_one_invocation_per_deck(self):
+        _, outcome = self.execute()
+        cid = self.cid
+        self.assertEqual([c["deck"] for c in self.calls], [f"{cid}.spice", f"{cid}-diag.spice"])
+        self.assertEqual({c["timeout"] for c in self.calls}, {self.unit.timeout_s})
+        main, reruns = (c["text"] for c in self.calls)
+        # no invocation holds both a main-grid transient and a re-run
+        self.assertIn(f"wrdata {cid}-cp_op.raw", main)
+        self.assertIn(f"wrdata {cid}-cp_v00_p00.raw", main)
+        self.assertNotIn("cpdiag", main)
+        self.assertEqual(promised_dumps(reruns), cp_mod.diagnostic_waveform_names(SPEC, self.prefix))
+        self.assertNotIn("\nop\n", reruns)
+        self.assertEqual(promised_dumps(main) + promised_dumps(reruns),
+                         cp_mod.waveform_names(SPEC, self.prefix))  # each dump once, names unchanged
+        for name in cp_mod.waveform_names(SPEC, self.prefix):
+            self.assertTrue((self.root / name).is_file(), name)  # where a one-deck run writes them
+        # one outcome for the point, one entry per invocation, the ordinary judge
+        self.assertEqual(outcome.corner_id, cid)
+        self.assertEqual(outcome.returncode, 0)
+        self.assertEqual([s.corner_id for s in outcome.shards], [cid, f"{cid}-diag"])
+        passed, reason = self.judge(outcome)
+        self.assertTrue(passed, reason)
+        (result,), ok, why = runner._reduce_cp_measurements(SPEC, 1.8, self.root, self.prefix)
+        self.assertTrue(ok, why)
+        self.assertEqual(len(result.diagnostic_points), 3)
+        # both decks and both logs beside the unit; the unit's log is every invocation's
+        self.assertEqual((self.root / f"{cid}.spice").read_text(), self.unit.netlist_text)
+        self.assertEqual((self.root / f"{cid}-diag.spice").read_text(),
+                         self.unit.extra_decks[0].netlist_text)
+        self.assertTrue((self.root / f"{cid}-diag.log").is_file())
+        log = self.unit.log_path.read_text()
+        self.assertIn(f"===== {cid} =====\n", log)
+        self.assertIn(f"===== {cid}-diag =====\n", log)
+        self.assertEqual(log.count(cp_mod.COMPLETION_MARKER), 2)
+
+    def test_the_local_invocations_judge_and_reduce_like_the_batch_decks(self):
+        # The same synthetic dumps through both routes: the same verdict from
+        # the same judge, the same reduction from the same reducer, and the
+        # re-run deck byte-identical to the one the fleet would run.
+        _, outcome = self.execute()
+        local = self.judge(outcome)
+        (local_result,), local_ok, _ = runner._reduce_cp_measurements(SPEC, 1.8, self.root, self.prefix)
+        with tempfile.TemporaryDirectory() as d:
+            klt = FakeKlt(SPEC)
+            (unit,) = make_units(Path(d))
+            be = make_backend(Path(d), SPEC, klt)
+            be.stage([unit])
+            batch = self.judge(be.execute(unit), unit)
+            (batch_result,), batch_ok, _ = runner._reduce_cp_measurements(
+                SPEC, 1.8, Path(d), f"{unit.corner_id}-")
+            (req, decks), = klt.requests
+        self.assertEqual(local, batch)
+        self.assertEqual(local, (True, "ok"))
+        self.assertEqual((local_ok, batch_ok), (True, True))
+        self.assertEqual(local_result, batch_result)
+        self.assertEqual(decks[f"{self.cid}-diag"], K.reroot_pdk(self.calls[1]["text"], LOCAL_ROOT))
+        self.assertEqual(req["decks"][-1]["id"], f"{self.cid}-diag")
+
+    def test_a_failing_diagnostic_invocation_fails_the_point_naming_it(self):
+        _, outcome = self.execute(fail=f"{self.cid}-diag.spice")
+        passed, reason = self.judge(outcome)
+        self.assertFalse(passed)
+        self.assertTrue(reason.startswith(f"{self.cid}-diag: "), reason)
+        self.assertIn("ngspice aborted 2 analyses", reason)
+        self.assertIn('trouble with node "xx1.rstpre"', reason)
+        # the main-grid invocation passed and is not blamed
+        self.assertTrue(self.judge(outcome.shards[0])[0])
+        self.assertNotIn(f"{self.cid}: ", reason)
+        self.assertNotIn("did not print", reason)
+        # ... and through `run_point` the point FAILS with that reason, unreduced
+        res = runner.run_point(PDK, self.spiceinit, MANIFEST, TB, corners.PvtPoint("tt", 27.0, 1.8),
+                               self.root, execute=lambda _unit: outcome)
+        self.assertFalse(res.passed)
+        self.assertEqual(res.reason, reason)
+        self.assertEqual(res.measurements, ())
+
+    def test_a_failing_main_grid_invocation_is_named_as_the_units_own_deck(self):
+        _, outcome = self.execute(fail=f"{self.cid}.spice")
+        passed, reason = self.judge(outcome)
+        self.assertFalse(passed)
+        self.assertTrue(reason.startswith(f"{self.cid}: "), reason)
+        self.assertIn("ngspice aborted 2 analyses", reason)
+        self.assertNotIn("-diag", reason)
+
+    def test_a_diagnostic_invocation_that_times_out_fails_the_point_naming_it(self):
+        _, outcome = self.execute(times_out=f"{self.cid}-diag.spice")
+        self.assertTrue(outcome.timed_out)
+        self.assertEqual(outcome.returncode, -1)
+        passed, reason = self.judge(outcome)
+        self.assertFalse(passed)
+        self.assertEqual(
+            reason,
+            f"{self.cid}-diag: ngspice exceeded this manifest's {SPEC.timeout_s} s per-point timeout",
+        )
+
+    def test_a_rerun_of_the_unit_starts_from_a_clean_slate_including_the_diagnostic_files(self):
+        stale = {name: "stale\n" for name in (
+            f"{self.cid}.log", f"{self.cid}-diag.spice", f"{self.cid}-diag.log",
+            f"{self.cid}-cp_op.raw", *cp_mod.diagnostic_waveform_names(SPEC, self.prefix),
+        )}
+        for name, text in stale.items():
+            (self.root / name).write_text(text)
+        base, present = self.ngspice(), {}
+
+        def run(cmd, **kw):
+            present.setdefault(cmd[2], [n for n in stale if (Path(kw["cwd"]) / n).exists()])
+            return base(cmd, **kw)
+
+        self.execute(runner_fn=run)
+        self.assertEqual(present[self.cid + ".spice"], [])  # nothing stale before the first deck
+        self.assertEqual([c["deck"] for c in self.calls], [f"{self.cid}.spice", f"{self.cid}-diag.spice"])
+        for name in stale:  # every stale file is the new attempt's, none erased between the decks
+            self.assertNotEqual((self.root / name).read_text(), "stale\n", name)
+        self.assertEqual((self.root / f"{self.cid}-cp_op.raw").read_text(), "0 0.7 0.8 1e-05\n")
+        self.assertEqual([c["deck"] for c in self.calls], [f"{self.cid}.spice", f"{self.cid}-diag.spice"])
+
+    def test_the_record_note_says_where_the_reruns_ran_on_the_local_route(self):
+        # The local route runs each unit through a backend of its own, so the
+        # record's facts are read off the units (`local_provenance`), which
+        # are pure: the same manifest and netlist give the same decks.
+        self.execute()
+        prov = executor_mod.local_provenance([self.unit])
+        self.assertEqual(prov, {"executor": "local",
+                                "invocations": {self.cid: [self.cid, f"{self.cid}-diag"]}})
+        note = executor_mod.local_execution_note(prov)
+        self.assertEqual(cli._executor_note(prov), note)
+        self.assertIsNone(cli._executor_note(None))
+        for text in ("executor: `local` (`ngspice -b` on this host, one process per deck)",
+                     "Each of the 1 PVT point(s) ran as 2 ngspice invocation(s)",
+                     f"`{self.cid}.spice` (the operating point and every main-grid transient)",
+                     f"`{self.cid}-diag.spice` (the finer-grid diagnostic re-runs alone, never in the "
+                     "same invocation as a main-grid transient)",
+                     "issue #870", "fails the point naming that invocation"):
+            self.assertIn(text, note)
+        second = replace(self.unit, corner_id="ss_125c_1.98v")
+        two = executor_mod.local_execution_note(executor_mod.local_provenance([second, self.unit]))
+        self.assertIn("Each of the 2 PVT point(s) ran as 2 ngspice invocation(s): "
+                      "`<corner-id>.spice` (the operating point and every main-grid transient), "
+                      "then `<corner-id>-diag.spice` (the finer-grid diagnostic re-runs alone", two)
+        # unlike deck sets (no manifest produces them) are listed point by point
+        mixed = executor_mod.local_execution_note({
+            "executor": "local",
+            "invocations": {self.cid: [self.cid, f"{self.cid}-diag"], "x": ["x", "x-other"]},
+        })
+        self.assertIn("different sets of ngspice invocations: `tt_27c_1.80v` as 2: ", mixed)
+        self.assertIn("; `x` as 2: `x.spice` (the operating point and every main-grid transient), "
+                      "then `x-other.spice` (run alone)", mixed)
+        # a point that is one deck contributes nothing, so a plain local record is unchanged
+        plain = replace(self.unit, extra_decks=())
+        self.assertIsNone(executor_mod.local_provenance([plain]))
+        self.assertIsNone(executor_mod.local_execution_note(None))
+        backend = executor_mod.LocalBackend(pdk=PDK, spiceinit=self.spiceinit)
+        self.assertIsNone(backend.provenance())
+
+    def test_a_manifest_without_a_diagnostic_block_is_still_one_local_invocation(self):
+        pfd = json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text())
+        pfd.update(corner_pattern=MANIFEST["corner_pattern"], supply_pattern=MANIFEST["supply_pattern"])
+        (unit,) = [runner.prepare_point(pfd, TB, corners.PvtPoint("tt", 27.0, 1.8), self.root)]
+        self.assertEqual(unit.extra_decks, ())
+        self.assertIn(f"wrdata {unit.corner_id}-cp_v08_p14.raw", unit.netlist_text)  # the whole main grid
+        _, outcome = self.execute(unit=unit, dumps=False)
+        self.assertEqual([c["deck"] for c in self.calls], [f"{unit.corner_id}.spice"])
+        self.assertEqual(outcome.shards, ())
+        self.assertEqual(outcome.returncode, 0)
+        self.assertTrue(self.judge(outcome, unit)[0])
+        self.assertIsNone(executor_mod.local_provenance([unit]))
 
 
 class FailurePathTests(unittest.TestCase):
@@ -1142,8 +1467,9 @@ class SelectionTests(unittest.TestCase):
             be._environ = {"KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
             be.stage(make_units(root))
             (req, _), = klt.requests
-        self.assertEqual([x["id"] for x in req["decks"]], ["tt_27c_1.80v-s00", "tt_27c_1.80v-s01"])
-        self.assertEqual(req["options"]["max_workers"], 2)  # one worker per shard, both under 8
+        self.assertEqual([x["id"] for x in req["decks"]],
+                         ["tt_27c_1.80v-s00", "tt_27c_1.80v-s01", "tt_27c_1.80v-diag"])
+        self.assertEqual(req["options"]["max_workers"], 3)  # one worker per deck, all under 8
 
     def test_build_batch_returns_the_cp_backend_and_honours_jobs(self):
         # `--jobs` is the fleet job's worker-pool width: a campaign sized to the
@@ -1201,8 +1527,12 @@ class CheckpointPerPointTests(unittest.TestCase):
             self.assertIn("2190 s whole-job bound", old)
             self.assertNotIn("s per transient", old)
             self.assertNotIn("num_threads", old)
-            self.assertIn("1538 s whole-job bound", new)
+            self.assertIn("975 s whole-job bound", new)
             self.assertIn("90 s per transient", new)
+            # the old job's settings predate the diagnostic deck (#870) and are
+            # described without it; the new job says where the re-runs ran
+            self.assertNotIn("-diag", old)
+            self.assertIn("diagnostic re-run(s) in the deck `<corner-id>-diag`", new)
             self.assertIn("set num_threads=1", new)
 
     def test_completed_point_and_job_provenance_are_checkpointed_before_next_submit(self):
@@ -1293,7 +1623,8 @@ class CheckpointPerPointTests(unittest.TestCase):
             self.assertIn("upload denied", out1)
             self.assertEqual(len(klt.sim_calls()), 2)
             self.assertEqual(len(klt.requests), 1)
-            self.assertTrue(all(d["id"].startswith("tt_27c_1.80v-s") for d in klt.requests[0][0]["decks"]))
+            self.assertTrue(all(d["id"].startswith("tt_27c_1.80v-") for d in klt.requests[0][0]["decks"]))
+            self.assertEqual([d["id"] for d in klt.requests[0][0]["decks"]][-1], "tt_27c_1.80v-diag")
 
             record_path = exp_dir / "records" / f"{record_id}.md"
             ckpt_path = root / "build" / "cp-ckpt" / record_id / checkpoint_mod.CHECKPOINT_NAME
@@ -1322,13 +1653,13 @@ class CheckpointPerPointTests(unittest.TestCase):
             self.assertEqual(rc2, 0, out2)
             self.assertEqual(len(klt.sim_calls()), 3)  # +1 for point 2 only; point 1 never resubmitted
             self.assertEqual(len(klt.requests), 2)
-            self.assertTrue(all(d["id"].startswith("ss_27c_1.80v-s") for d in klt.requests[1][0]["decks"]))
+            self.assertTrue(all(d["id"].startswith("ss_27c_1.80v-") for d in klt.requests[1][0]["decks"]))
             self.assertTrue(record_path.is_file())
             self.assertFalse(ckpt_path.exists())
             record_text = record_path.read_text()
             self.assertIn("`job-1`, `job-2`", record_text)
             self.assertIn("2 job(s)", record_text)
-            self.assertIn("10 deck(s)", record_text)
+            self.assertIn("12 deck(s)", record_text)
 
 
 if __name__ == "__main__":
