@@ -617,7 +617,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68",
+        "content_hash": "sha256:b07697ebfa55a9822bce70a08f63f66dbbf838e4e959b949ad6c32e92c8e6137",
         "input_verified": true,
         "exit_status": 0,
         "artifact_binding": {
@@ -626,15 +626,15 @@
             "path": "signoff/inventory/item9-analog.json",
             "scope": "repo"
           },
-          "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68",
+          "content_hash": "sha256:b07697ebfa55a9822bce70a08f63f66dbbf838e4e959b949ad6c32e92c8e6137",
           "input_verified": true,
-          "summary": "T1 item 9 (Testbenches shipped): 96/96 attestation checks passed (klt signoff --attest)",
+          "summary": "T1 item 9 (Testbenches shipped): 164/164 attestation checks passed (klt signoff --attest)",
           "source": "signoff/inventory/item9-analog.json",
           "attestation": {
             "producer": "klt signoff --attest",
             "inventory_schema_version": 1,
-            "check_count": 96,
-            "passed_count": 96,
+            "check_count": 164,
+            "passed_count": 164,
             "description": "Item 9, analog partition: testbench definitions backing the claimed figures, the headless cold start, and the PDK/tool pins (sim/pdk.json). The cold start is the PDK-free default of sim/selftest.sh; the PDK-gated smoke stages are not declared."
           }
         }

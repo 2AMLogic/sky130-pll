@@ -3,14 +3,14 @@
   "kind": "generic",
   "status": "pass",
   "t1_item": 9,
-  "summary": "T1 item 9 (Testbenches shipped): 96/96 attestation checks passed (klt signoff --attest)",
+  "summary": "T1 item 9 (Testbenches shipped): 164/164 attestation checks passed (klt signoff --attest)",
   "source": "signoff/inventory/item9-analog.json",
   "attestation": {
     "producer": "klt signoff --attest",
     "inventory_schema_version": 1,
     "hash_algorithm": "sha256-raw-bytes",
-    "check_count": 96,
-    "passed_count": 96,
+    "check_count": 164,
+    "passed_count": 164,
     "checks": [
       {
         "check": "present",
@@ -274,6 +274,27 @@
       {
         "check": "present",
         "role": "testbench",
+        "path": "sim/power/testbench/clk-buf.body.spice",
+        "passed": true,
+        "content_hash": "sha256:1e1533906946b0cc64dfaaab97e7c9adcc57d5e501b070e147aea3d5ac24957a"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/clk-buf.request.json",
+        "passed": true,
+        "content_hash": "sha256:f774f5850e57337336aa9803119c9cdcba54e7b4cc8568d2ac8ee84c88db9d1a"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/clk-buf.stages.json",
+        "passed": true,
+        "content_hash": "sha256:ca0359553fa9f817f108ab89d8d84d7ea13e6265213c87c4c796343d30221674"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
         "path": "sim/power/testbench/divider-n4.request.json",
         "passed": true,
         "content_hash": "sha256:a5a9e37f18f093cb1e1a381b46141c43d56e64c704ac21f8dc4ca67e429a5184"
@@ -291,6 +312,13 @@
         "path": "sim/power/testbench/pfd-cp.request.json",
         "passed": true,
         "content_hash": "sha256:077af3063e72201b4638b2075de0b6fc7d166509e4b4eb3020ad6486033909db"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/tb_power_clk_buf.sch",
+        "passed": true,
+        "content_hash": "sha256:f0989b6f6fa9325baa5093164be539fbb69be547a6bd231c76a6de6b4297125c"
       },
       {
         "check": "present",
@@ -323,9 +351,219 @@
       {
         "check": "present",
         "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_125.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ad7c2e6db60f02136f9c188922f479cca0c42dd954dbcac2c174cf40b25e6ba"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_125.request.json",
+        "passed": true,
+        "content_hash": "sha256:f09fc6283b544820a2bf20519c6c081230cdc1f2b18401990506c41759e283fe"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_27.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ad7c2e6db60f02136f9c188922f479cca0c42dd954dbcac2c174cf40b25e6ba"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_27.request.json",
+        "passed": true,
+        "content_hash": "sha256:be95badf78ead837b7e40afdaa76839550aa1312d0a0e83c3baf9b8787fd4a63"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_m40.body.spice",
+        "passed": true,
+        "content_hash": "sha256:f433fd804333ac028ffe56154d9d0f477ce26c2d5627eaa3324e1933752bf8d1"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ff_m40.request.json",
+        "passed": true,
+        "content_hash": "sha256:27db5a377143cf49556cbb78f4c0ef2930835a1037364f1df4788a4c045fb595"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_125.body.spice",
+        "passed": true,
+        "content_hash": "sha256:524fee4a90948d884c24d1f5ccae33e3924c6a07c3b33b8097eb9dbdbf43ec6b"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_125.request.json",
+        "passed": true,
+        "content_hash": "sha256:9725b0ba41be9cf4b4d0d4ec50f958927fac41a3f09a5a5629f5b8b080174e7c"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_27.body.spice",
+        "passed": true,
+        "content_hash": "sha256:37ce6dd33df85e233a09f5aa1dfaf556966a76587354df140336df13c3eacf08"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_27.request.json",
+        "passed": true,
+        "content_hash": "sha256:3d125a281f88bcb5d1277f376f9d62cf05a23a22dd30a97b4a849650487b2853"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_m40.body.spice",
+        "passed": true,
+        "content_hash": "sha256:7ab1f3dd23fdf1c739149ff403503665d6498d7ed35fdeaabf6e9a4d9e7d1180"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.fs_m40.request.json",
+        "passed": true,
+        "content_hash": "sha256:5eaaab836298bfb4775cfa39e1d2fc5dbb61bf8ae04bc07a24028beb5c7be3d1"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
         "path": "sim/power/testbench/vco.request.json",
         "passed": true,
         "content_hash": "sha256:0fa0179950ec507a0e8afd75d33bba74138440789336a299eff00f0f03660a20"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_125.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ad7c2e6db60f02136f9c188922f479cca0c42dd954dbcac2c174cf40b25e6ba"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_125.request.json",
+        "passed": true,
+        "content_hash": "sha256:25be13f2ecce7c69536970d39f27e47f19fea2c5d816d337305db3c89ce95388"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_27.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ad7c2e6db60f02136f9c188922f479cca0c42dd954dbcac2c174cf40b25e6ba"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_27.request.json",
+        "passed": true,
+        "content_hash": "sha256:c8f24966c3456068258eef774fe23ec9e85ed16acc02bc042965fa159c59a89a"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_m40.body.spice",
+        "passed": true,
+        "content_hash": "sha256:3ddbde02c89d2872333e48a50c4cffa40af08b4000ad22c215ed9e6e941d8f8d"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.sf_m40.request.json",
+        "passed": true,
+        "content_hash": "sha256:62ec76ad67c7928ee0f5d31c67b64532e0f1e4874027fc6e836e42cb623a933e"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_125.body.spice",
+        "passed": true,
+        "content_hash": "sha256:f0bd9a512db263c0dbe72187480ad5147ff72cef7e26d3dce2bfb9cc81835a43"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_125.request.json",
+        "passed": true,
+        "content_hash": "sha256:bd064b87e80b103bcb17bec6d8f8d5faacaed20fc11510414785edaa68c2d4ed"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_27.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ef1fd23b92a25751bc347288e1683189be15c9a1f038cc3c9039c118083fe32"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_27.request.json",
+        "passed": true,
+        "content_hash": "sha256:9357856bf461f9bcf708a4462fc49d5f7b7738378267a20555d1454022262826"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_m40.body.spice",
+        "passed": true,
+        "content_hash": "sha256:e547ed840b19b952830784f030a4b78b243dd985b51a06fc5b6aea530814b5b5"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.ss_m40.request.json",
+        "passed": true,
+        "content_hash": "sha256:ff947f1c456911ec1e396c7a9620ed7341f54683c21d389cb2862b9fb4b603c0"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_125.body.spice",
+        "passed": true,
+        "content_hash": "sha256:9ad7c2e6db60f02136f9c188922f479cca0c42dd954dbcac2c174cf40b25e6ba"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_125.request.json",
+        "passed": true,
+        "content_hash": "sha256:d36f6e75ea255b67238e12db02377a0b672a8f9cb6256cfecbcc6ee63926c922"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_27.body.spice",
+        "passed": true,
+        "content_hash": "sha256:f0bd9a512db263c0dbe72187480ad5147ff72cef7e26d3dce2bfb9cc81835a43"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_27.request.json",
+        "passed": true,
+        "content_hash": "sha256:10cc5f125edfcb4e64c72f239faa668d13e04e70b2ff58417f238fba474677e6"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_m40.body.spice",
+        "passed": true,
+        "content_hash": "sha256:45ee554f3cc4a268dc5339c7c10ba002be75eff1f05a816c6a109954409fe48b"
+      },
+      {
+        "check": "present",
+        "role": "testbench",
+        "path": "sim/power/testbench/vco.tt_m40.request.json",
+        "passed": true,
+        "content_hash": "sha256:56c118e9722fa6ed7445bcd83da472457fcc664db60a971cd85a764fc5e6e1a8"
       },
       {
         "check": "present",
@@ -607,6 +845,27 @@
       {
         "check": "dependency_binding",
         "role": "testbench",
+        "testbench": "sim/power/testbench/clk-buf.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/clk-buf.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/clk-buf.stages.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
         "testbench": "sim/power/testbench/divider-n4.request.json",
         "declared": 0,
         "passed": true
@@ -622,6 +881,13 @@
         "check": "dependency_binding",
         "role": "testbench",
         "testbench": "sim/power/testbench/pfd-cp.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/tb_power_clk_buf.sch",
         "declared": 0,
         "passed": true
       },
@@ -656,7 +922,217 @@
       {
         "check": "dependency_binding",
         "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_125.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_125.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_27.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_27.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_m40.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ff_m40.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_125.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_125.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_27.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_27.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_m40.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.fs_m40.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
         "testbench": "sim/power/testbench/vco.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_125.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_125.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_27.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_27.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_m40.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.sf_m40.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_125.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_125.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_27.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_27.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_m40.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.ss_m40.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_125.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_125.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_27.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_27.request.json",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_m40.body.spice",
+        "declared": 0,
+        "passed": true
+      },
+      {
+        "check": "dependency_binding",
+        "role": "testbench",
+        "testbench": "sim/power/testbench/vco.tt_m40.request.json",
         "declared": 0,
         "passed": true
       },
@@ -707,7 +1183,7 @@
         "path": "signoff/inventory/item9-analog.json",
         "scope": "repo"
       },
-      "content_hash": "sha256:93aafbc1a3e39f210556f8f0c51ed4290fe64def024ab3ceb62d8ee4b287cb68"
+      "content_hash": "sha256:b07697ebfa55a9822bce70a08f63f66dbbf838e4e959b949ad6c32e92c8e6137"
     }
   }
 }
