@@ -27,16 +27,20 @@ python3 sim/run_corners.py pfd-cp-resolution --supersedes <previous record id>
 
 On a host that exports `KLT_SIM_BACKEND=batch` the `batch` executor is chosen
 automatically for a `cp` manifest; a refused or failed submit exits nonzero
-and writes no record. `--executor local` runs the same two decks on the host
-(a single point; a debug aid).
+and writes no record. `--executor local` runs the point on the host as two
+decks (a single point; a debug aid).
 
 **How the point is cut (issue #870).** The three 2.5 ps re-runs never share
-an ngspice invocation with a main-grid transient. The point is two decks of
-the same patched netlist: `tt_27c_1.80v-s00` (the operating point and the
-five 5 ps transients) and `tt_27c_1.80v-diag` (the three re-runs, alone).
-On the batch route both are `decks[]` entries of one job, run concurrently at
-the pool the request asks for; locally they are two `ngspice -b` invocations
-from one clean slate. Each deck is judged on its own (exit code, completion
+an ngspice invocation with a main-grid transient. The re-runs are always a
+deck of their own, `tt_27c_1.80v-diag`, cut from the same patched netlist as
+the main-grid deck or decks. Locally there are two `ngspice -b` invocations
+from one clean slate: `tt_27c_1.80v` (the operating point and the five 5 ps
+transients) and `tt_27c_1.80v-diag`. On the batch route the default of three
+transients per shard (issue #876) gives three `decks[]` entries of one job:
+`tt_27c_1.80v-s00` (the operating point and three transients),
+`tt_27c_1.80v-s01` (the other two) and `tt_27c_1.80v-diag`, run concurrently
+at the pool the request asks for. The records below predate that default;
+their batch jobs carried one main-grid deck. Each deck is judged on its own (exit code, completion
 marker, no `Error:` line), so the point passes only when both did and a
 failing one is named in the verdict (`tt_27c_1.80v-diag: ...`). Dump names
 are unchanged, and the record's execution note says where the re-runs ran.
