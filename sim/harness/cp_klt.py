@@ -115,7 +115,10 @@ from . import acmeasure as ac_mod
 from . import cpmeasure as cp_mod
 from . import executor as executor_mod
 from . import measure as measure_mod
-from .klt_submit import is_capacity_refusal, preflight_batch, resolve_klt, submit_with_capacity_retry
+from .klt_submit import (
+    capacity_diagnostic, preflight_batch, refused_for_capacity, resolve_klt,
+    submit_with_capacity_retry,
+)
 
 #: Executor name accepted by `run_corners.py --executor`.
 BATCH_EXECUTOR = "batch"
@@ -758,6 +761,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 sleep=self._sleep, log=self._log, label="run_corners.py")
         except (OSError, subprocess.TimeoutExpired) as e:
             raise CpBatchError(f"klt sim did not complete: {e}") from e
+        refusal = (f"{capacity_diagnostic(proc)}; gave up after {attempt} retries"
+                   if refused_for_capacity(proc, _USABLE_EXIT) else None)
         text = (proc.stdout or "") + (proc.stderr or "")
         if proc.stderr:
             (bdir / "stderr.log").write_text(proc.stderr)
@@ -766,10 +771,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         except (ValueError, TypeError):
             report = None
         if not isinstance(report, dict):
-            if proc.returncode not in _USABLE_EXIT and is_capacity_refusal(text):
-                raise CpBatchError(
-                    f"fleet refused the job for capacity after {attempt} retries: "
-                    f"{text.strip()[-1500:]}")
+            if refusal:
+                raise CpBatchError(refusal)
             if _looks_like_decks_unsupported(text):
                 raise DecksUnsupported(
                     "the installed klt does not accept a decks[] request: "
@@ -777,6 +780,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             raise CpBatchError(
                 f"klt sim exit {proc.returncode} with no JSON report: {text.strip()[-1500:]}")
         (bdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        if refusal:  # whatever shape the report that carried the refusal has
+            raise CpBatchError(refusal)
         error = report.get("error")
         if isinstance(error, dict) and not isinstance(report.get("units"), list):
             # klt's own error envelope: a request it refused before any launch
