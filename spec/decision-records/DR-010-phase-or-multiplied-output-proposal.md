@@ -119,10 +119,16 @@ reasoning as of the proposal and the #344 study.
   Limits: open-loop VCO, 10 fF stand-in load on each output, and DRAFT
   thresholds (consumer window 90 ± 81 deg and ± 72 deg before pad, skew and
   jitter terms; spec row 14 duty 45 - 55 %).
+- #858: the 100 MHz output stretch point (200 MHz VCO), graded by the same
+  bench and reducer over the DR-003 PVT set. Record
+  `sim/vco-2x-iq-100mhz/records/20261226-163327-4cb608d.md`: 45/45 pass.
+  CLK-to-CLK90 offset 90.1 - 97.8 deg, CLK duty 50.0 - 50.6 %, CLK90 duty
+  48.9 - 49.6 %, CLK 99.62 - 100.1 MHz. Limits: open-loop VCO, 10 fF
+  stand-in load on each output, and DRAFT thresholds (consumer window
+  90 ± 54 deg before pad, skew and jitter terms; spec row 14 duty 45 - 55 %).
 
 **Still unproven:**
 
-- The 100 MHz output stretch point (200 MHz VCO) is not graded (#858).
 - Closed-loop behaviour, and behaviour with a real output load, are not shown
   (#859).
 
@@ -132,7 +138,8 @@ History: the record was filed `proposed`. On 2026-11-10 the operator asked for
 PVT-corner and simulated ÷2 evidence before adoption (#422). After that
 evidence passed, the operator chose `adopt` on 2026-12-06 (attended
 `/fleet:decide` round `20261206-r27`, on #332), with rows 2, 14 and 15 staying
-DRAFT and the two unproven items above as follow-ups.
+DRAFT and the two unproven items above as follow-ups (the first, #858, has
+since been graded -- see the evidence section above).
 
 Ratification applies at a PR head carrying a current EE-key approval, and a
 market-key approval where the procedure requires it. The approval and merge of

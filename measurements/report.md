@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-26T11:14:10Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-26T17:39:37Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -131,6 +131,7 @@ Harness-plumbing evidence, negative controls, and anything whose citation does n
 | sim | pll | 20261207-185536-2577c2e | first PLL-specific harness campaign -- proves xschem netlisting + sim/harness PVT-point substitution (process corner, supply, temperature) + ngspice execution… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll/records/20261207-185536-2577c2e.md` |
 | sim | pll-lock-smoke | 20261130-060721-b431652 | One-point batch-route smoke for the pll-lock campaign (issue #365): runs the nominal point (tt, 27 degC, 1.8 V) of the unchanged four-block closed-loop PLL (de… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll-lock-smoke/records/20261130-060721-b431652.md` |
 | sim | pll-smoke | 20261201-022811-5fe81cc | One-point batch-route smoke for the pll plumbing campaign (issue #653): runs the nominal point (tt, 27 degC, 1.80 V) of the unchanged four-block closed-loop PL… | PASS | 1/1 points passed | declares it measures no spec row (cited by the record itself) | `sim/pll-smoke/records/20261201-022811-5fe81cc.md` |
+| sim | vco-2x-iq-100mhz | 20261226-163327-4cb608d | Graded transistor-level measurement of the DR-010 I/Q divide-by-2 driven by the open-loop 2x VCO at 100 MHz output (200 MHz VCO), the stretch point DR-010's ev… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/vco-2x-iq-100mhz/records/20261226-163327-4cb608d.md` |
 | sim | vco-2x-iq-25mhz | 20261110-182507-04538e4 | Graded transistor-level measurement of the DR-010 (Proposed) I/Q divide-by-2 driven by the open-loop 2x VCO at 25 MHz output (50 MHz VCO): CLK-to-CLK90 offset… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/vco-2x-iq-25mhz/records/20261110-182507-04538e4.md` |
 | sim | vco-2x-iq-50mhz | 20261110-183741-04538e4 | Graded transistor-level measurement of the DR-010 (Proposed) I/Q divide-by-2 driven by the open-loop 2x VCO at 50 MHz output (100 MHz VCO): CLK-to-CLK90 offset… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/vco-2x-iq-50mhz/records/20261110-183741-04538e4.md` |
 | sim | vco-2x-iq-scan | 20261110-175901-04538e4 | VCTRL-vs-frequency scan of the open-loop 2x VCO driving the DR-010 I/Q divide-by-2 over the ratified DR-003 PVT set (issue #422, parent #332): locates, per cor… | PASS | 45/45 points passed | declares it measures no spec row (cited by the record itself) | `sim/vco-2x-iq-scan/records/20261110-175901-04538e4.md` |
@@ -152,9 +153,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 172
-- Current (non-superseded): 96
+- Evidence records scanned: 173
+- Current (non-superseded): 97
 - Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 76
-- Spec-row citation stated by the record itself: 91
+- Spec-row citation stated by the record itself: 92
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**

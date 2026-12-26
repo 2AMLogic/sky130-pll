@@ -108,7 +108,7 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-010-phase-or-multiplied-output-proposal.md",
         "passed": true,
-        "content_hash": "sha256:35e7a186995595025852e8961393642985612d29610ae04998640b40666302d8"
+        "content_hash": "sha256:de6f4022dcb102e560ecdc1fc36f4abd3885d9cbeffde74ec36bb1fd21db5c5b"
       },
       {
         "check": "present",

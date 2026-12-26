@@ -16,6 +16,7 @@ matched; any skew from that is part of what the campaigns measure. No output
 buffers (out of scope for #422). No layout, LVS or Monte Carlo.
 
 Netlist: `netlist/divider_iq.spice`, from `klt netlist` (never raw `xschem`).
-Evidence: `sim/vco-2x-iq-scan/`, `sim/vco-2x-iq-25mhz/`, `sim/vco-2x-iq-50mhz/`
+Evidence: `sim/vco-2x-iq-scan/`, `sim/vco-2x-iq-25mhz/`, `sim/vco-2x-iq-50mhz/`,
+`sim/vco-2x-iq-100mhz/` (the DR-010 stretch point, issue #858)
 (testbench driving it from `design/vco/vco_ring5`, 10 fF stand-in load on each
 output, an assumption).
