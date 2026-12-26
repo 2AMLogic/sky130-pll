@@ -9,6 +9,7 @@ import json
 import re
 import shlex
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -209,6 +210,41 @@ class PfdCpResolutionManifestTests(unittest.TestCase):
     def test_cites_no_spec_row_and_says_why(self):
         self.assertEqual(self.m["spec_rows"], [])
         self.assertTrue(self.m["spec_rows_note"])
+
+    def test_reruns_never_share_a_deck_with_a_main_grid_transient(self):
+        # Issue #870: on the local route the re-runs are the unit's one
+        # further deck, on the batch route a shard deck of their own. Neither
+        # deck holds a main-grid transient, together the decks promise every
+        # dump exactly once under its unchanged name, and the re-run control
+        # block is the same text on both routes.
+        from harness import cp_klt
+
+        netlist = "* tb\nV1 VDD GND 1.8\n.lib /p/sky130.lib.spice tt\n.GLOBAL GND\n.end\n"
+        point = corners.build_matrix(self.m, VALID)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            unit = runner.prepare_point(self.m, netlist, point, Path(tmp))
+        prefix = point.corner_id + "-"
+        (deck,) = unit.extra_decks
+        self.assertEqual(deck.suffix, cpmeasure.DIAGNOSTIC_DECK_SUFFIX)
+        local_decks = {unit.corner_id: unit.netlist_text, unit.corner_id + deck.suffix: deck.netlist_text}
+        plan = cp_klt.shard_plan(self.spec)
+        self.assertEqual([s.deck_suffix for s in plan], ["-s00", "-diag"])
+        batch_decks = {point.corner_id + s.deck_suffix: s.control_block(self.spec, 1.8, prefix)
+                       for s in plan}
+        self.assertEqual(list(batch_decks), [point.corner_id + "-s00", point.corner_id + "-diag"])
+        main = {cpmeasure.sweep_dump_name(vi, pj, prefix)
+                for vi, pj in cpmeasure.sweep_coordinates(self.spec)}
+        reruns = set(cpmeasure.diagnostic_waveform_names(self.spec, prefix))
+        self.assertEqual(reruns, {f"{prefix}cpdiag_v00_p01.raw", f"{prefix}cpdiag_v00_p02.raw",
+                                  f"{prefix}cpdiag_v00_p03.raw"})
+        for route, decks in (("local", local_decks), ("batch", batch_decks)):
+            promised = []
+            for name, text in decks.items():
+                dumps = [ln.split()[1] for ln in text.splitlines() if ln.startswith("wrdata ")]
+                promised += dumps
+                self.assertFalse(set(dumps) & main and set(dumps) & reruns, (route, name))
+            self.assertEqual(promised, cpmeasure.waveform_names(self.spec, prefix), route)
+        self.assertIn(batch_decks[point.corner_id + "-diag"], local_decks[point.corner_id + "-diag"])
 
 
 class PfdCpSmokeManifestTests(unittest.TestCase):

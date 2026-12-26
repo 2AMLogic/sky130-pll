@@ -198,19 +198,21 @@ answered with a new record with a longer manifest window, not an edit.
   10 min of collection and reduction, so a point is 60-75 min of wall time
   and the grid is a multi-session campaign by construction.
 - `pfd-cp-resolution`: the numerical comparison is **still open**; see
-  `../pfd-cp-resolution/README.md`. Three records stand, all **FAIL**:
+  `../pfd-cp-resolution/README.md`. Four records stand, all **FAIL**:
   `20261011-011743-f9ceac9.md` (local), `20261201-013019-77885db.md` (batch
-  fleet, #297, job `klt-sim-9be11f111d1c`) and `20261226-074158-bc00b17.md`
-  (batch fleet, one thread per ngspice, job `klt-sim-f99e373d76fd`; the
-  current record). In each, ngspice aborts the 2.5 ps diagnostic transients
-  at the +/-0.1 ns offsets ("Timestep too small" at `xx1.rstpre`, 2.09995 us
-  and 2.05005 us), so the harness marks the whole point incomplete and no
-  record carries operating-point, plateau or charge values. The abort is
-  not a thread-count effect (the 2026-12-26 record pinned one thread per
-  deck). In fleet probe `klt-sim-efe23b1eeaba`, the -0.1 ns rerun completed
-  as the only analysis in an ngspice invocation with all eight option sets
-  tested. That result implicates earlier analyses at -0.1 ns. Standalone
-  behavior at +0.1 ns and the invocation change are tracked in #870. The
+  fleet, #297), `20261226-074158-bc00b17.md` (batch fleet, one thread per
+  ngspice) and `20261226-101643-644e10a.md` (the current record, #870: the
+  2.5 ps re-runs alone in a deck of their own, job `klt-sim-0d1bf8b09180`).
+  In each, ngspice stops the 2.5 ps re-runs at the +/-0.1 ns offsets
+  ("Timestep too small" at `xx1.rstpre`, 2.09995 us and 2.05005 us), so the
+  harness marks the whole point incomplete and no record carries
+  operating-point, plateau or charge values. The abort is not a thread-count
+  effect (one thread per deck in the last two records) and, since #870, not
+  an effect of the main-grid transients before it: in the #870 record the
+  -0.1 ns re-run was the first analysis of its own ngspice process and
+  stopped at the same instant, while an earlier probe deck
+  (`klt-sim-efe23b1eeaba`) ran the same transient to the end. What differs
+  between that probe deck and the harness's is the open question. The
   scratch reduction at zero offset gives `Qnet` +0.8358 fC at 5 ps and
   +0.8709 fC at 2.5 ps, within the diagnostic's 5 % rule. Numerical
   resolution at +/-0.1 ns and for the phase slope derived from those

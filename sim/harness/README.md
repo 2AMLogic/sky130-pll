@@ -804,7 +804,12 @@ three and names exactly that part's dumps. Every shard keeps the whole
 point's header, `save` set and completion marker and every transient keeps
 its dump name, so a point cut into such blocks reduces exactly as one deck
 -- which is how the batch route cuts a point into the shard decks of one
-job ("Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)"). `reduce_cp_sweep` consumes a
+job ("Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)"). A block
+holding both a main-grid transient and a diagnostic re-run is never *run*,
+though: `build_cp_diagnostic_block` composes the re-runs alone, and both
+routes give that block an ngspice invocation of its own (issue #870 -- the
+re-runs abort after the main grid in one process; see "Harness
+integration"). `reduce_cp_sweep` consumes a
 `{filename: text}` mapping and returns a `CpSweepResult`; a missing, short,
 non-finite or malformed dump yields an *unavailable* result that keeps its
 sweep coordinates and a reason string. Nothing is silently defaulted.
@@ -840,21 +845,38 @@ in `runner.prepare_point`/`run_point`, `cli.cmd_run` and `report.render`.
   `cp` manifest has no Monte Carlo mode: `--mc` refuses it instead of running
   it as a plumbing-only check.
 - **Preparation / execution**: the unit's control block is
-  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")`, the whole
-  point in one deck; the completion marker and whole-point local timeout
-  (`cp.timeout_s`) are the `cp` block's. Local execution runs that deck
-  as-is with `cp.timeout_s`. The batch route cuts the same deck into shard
-  decks (`cp.shard_timeout_s`, or `cp.timeout_s` capped at
-  `cp_klt.DEFAULT_SHARD_TIMEOUT_S`, bounds one shard deck there), judges
-  every shard's completion individually, checkpoints each completed point
-  and its job provenance before submitting the next point, and reduces the
+  `build_cp_control_block(spec, point.supply_v, "<corner-id>-")` without
+  the diagnostic re-runs -- the operating point and the main grid, the
+  whole of them in one deck; the completion marker and whole-point local
+  timeout (`cp.timeout_s`) are the `cp` block's. **The finer-grid diagnostic
+  re-runs never run after a main-grid transient in the same ngspice
+  invocation (issue #870):** composed that way, the 2.5 ps re-runs at the
+  +/-0.1 ns offsets of `sim/pfd-cp-resolution` abort ("Timestep too small"
+  at `xx1.rstpre`) in every record of that campaign, while the same
+  transient alone in an invocation completes. A manifest with a
+  `diagnostic` block therefore gives the unit one further deck,
+  `<corner-id>-diag` (`runner.cp_diagnostic_deck`), the same patched
+  netlist with only the re-run lines
+  (`cpmeasure.build_cp_diagnostic_block`). Local execution runs one
+  `ngspice -b` per deck from a single clean slate (`run_ngspice_locally`),
+  each with `cp.timeout_s`, and hands the judge one outcome with one entry
+  per invocation. The batch route cuts the main deck into shard decks and
+  ships the re-runs as one more deck of their own, `<corner-id>-diag`
+  (`cp.shard_timeout_s`, or `cp.timeout_s` capped at
+  `cp_klt.DEFAULT_SHARD_TIMEOUT_S`, bounds one deck there), judges every
+  deck's completion individually, checkpoints each completed point and its
+  job provenance before submitting the next point, and reduces the
   returned files with the same code ("Batch-fleet route (`cp`, `measure`,
   `ac`, bare plumbing)"). Dumps are named
   `<corner-id>-cp*.raw`, so `purge_unit_artifacts` (local) and
   `CpBatchBackend.stage` (batch) clear a previous attempt's files first and
   the collected dumps land where the local run writes them.
-- **Verdict**: a unit PASSes when ngspice completed and *every* promised dump
-  (operating point, main grid, diagnostic) exists and parses. An unavailable
+- **Verdict**: a unit PASSes when every invocation completed -- exit 0, the
+  completion marker, no `Error:` line, no aborted analysis, each invocation
+  judged on its own so a failing one is named (`<corner-id>-diag: ngspice
+  aborted 2 analyses: ...`, or the point's own id for the main deck) -- and
+  *every* promised dump (operating point, main grid, diagnostic) exists and
+  parses. An unavailable
   plateau, slope or compliance window is a measurement outcome, reported with
   its reason in the record, not an execution failure. The provisional
   tolerances never gate a verdict. A failed unit still carries its
@@ -910,7 +932,13 @@ of the 45 points gives an estimate of 22.6 hours of fleet job time (#250).
   point's transients, in execution order, into contiguous shards of at most
   `--batch-transients-per-shard` (default `cp_klt.DEFAULT_TRANSIENTS_PER_SHARD`
   = 5; `pfd-cp`'s 135 transients are 27 shards), the operating point riding in
-  the first and the finer-grid diagnostic re-runs in the last. Every shard is
+  the first. A manifest's finer-grid diagnostic re-runs are one more deck of
+  their own, `<corner_id>-diag`, after the last transient shard and never in
+  a deck with a main-grid transient (issue #870): `shard_plan` appends it
+  only when the `cp` block declares a `diagnostic`, prices it at twice a
+  transient per re-run (`shard_cost_s`), schedules it into the stated job
+  bound and checks it against the per-deck timeout like any other deck, so
+  `pfd-cp` (no diagnostic) keeps 27 shards and its 2550 s bound. Every shard is
   the point's own patched netlist with only its share of the `.control` block
   (`cpmeasure.build_cp_control_block(..., coordinates=...)`; the supply is read
   back from the deck through the manifest's `supply_pattern`, so the `alter`

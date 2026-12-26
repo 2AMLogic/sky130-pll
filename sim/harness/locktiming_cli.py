@@ -182,15 +182,16 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
         report = None
     else:  # kept as evidence whatever the outcome, a refusal included
         (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT):
-        # A job can run after logging a capacity wait. When corners came back,
-        # only a job-level capacity failure in that report confirms a refusal.
-        corners = report.get("corners") if isinstance(report, dict) else None
-        if not corners or klt_submit.is_capacity_refusal(K.job_level_failure(report) or ""):
-            job["job_id"] = klt_submit.staged_job_id(proc)
-            job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
-            return out
-    if report is None:
+    has_report = isinstance(report, dict)
+    has_corners = has_report and bool(report.get("corners"))
+    job_failure = K.job_level_failure(report) if has_report else None
+    refusal = klt_submit.terminal_capacity_diagnostic(
+        proc, K._USABLE_EXIT, has_results=has_corners, job_failure=job_failure if has_corners else None)
+    if refusal:
+        job["job_id"] = klt_submit.staged_job_id(proc)
+        job["failure"] = f"klt sim exit {proc.returncode}: {refusal}"
+        return out
+    if not has_report:
         job["failure"] = (f"klt sim exit {proc.returncode} with no JSON report: "
                           f"{(proc.stderr or proc.stdout or '').strip()[-500:]}")
         return out
@@ -201,7 +202,7 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
                client_klt_version=rm.get("client_klt_version"),
                version_skew=rm.get("runner_klt_version") != rm.get("client_klt_version"),
                instance_type=rm.get("instance_type"))
-    job["failure"] = K.job_level_failure(report) or (
+    job["failure"] = job_failure or (
         None if proc.returncode in K._USABLE_EXIT or (
             proc.returncode == 4 and waveform_only_exit(report))
         else f"klt sim exit {proc.returncode}")

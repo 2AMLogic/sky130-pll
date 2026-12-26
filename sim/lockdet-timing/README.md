@@ -120,7 +120,8 @@ Rules the runner enforces:
   is recorded as a failed job whose `job_id` is the job the last attempt
   staged (None when klt printed no submit line) and whose failure, copied into
   each `SIM_FAILED` row's `reason`, is the same diagnostic; the earlier
-  attempts' job ids are in the run log.
+  attempts' job ids are in the run log. A refusal reported by the corners
+  supplies the reason when the envelope and stderr have none.
 * Records are JSON (`sky130-pll.lockdet-timing.record/1`) in
   `sim/lockdet-timing/records/`, append-only. The request, body netlist,
   report and stderr of every group are evidence bytes: since DR-013 they go to

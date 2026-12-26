@@ -79,8 +79,8 @@ from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
 from .klt_submit import (
-    capacity_diagnostic, error_envelope, preflight_batch, refused_for_capacity, resolve_klt,
-    submit_with_capacity_retry,
+    error_envelope, preflight_batch, resolve_klt, submit_with_capacity_retry,
+    terminal_capacity_diagnostic,
 )
 from .klt_waveform import WaveformRowError, read_klt_waveform
 
@@ -451,12 +451,21 @@ def job_level_failure(report: dict) -> str | None:
     simulator result for any corner), else None."""
     corners = report.get("corners") or []
     if not corners:
-        err = (report.get("error") or {}).get("message", "no corners in report")
+        error = report.get("error")
+        err = error.get("message") if isinstance(error, dict) else error
+        err = err or "no corners in report"
         return f"no usable report: {err}"
+    if not isinstance(corners, list):
+        return None
     job_codes = []
     for c in corners:
-        for d in c.get("diagnostics") or []:
-            if str(d.get("code", "")).startswith("batch_"):
+        if not isinstance(c, dict):
+            return None
+        diagnostics = c.get("diagnostics") or []
+        if not isinstance(diagnostics, list):
+            return None
+        for d in diagnostics:
+            if isinstance(d, dict) and str(d.get("code", "")).startswith("batch_"):
                 job_codes.append(d)
     if len(job_codes) >= len(corners):
         return "; ".join(sorted({f"{d['code']}: {d.get('message', '')}" for d in job_codes}))
@@ -849,18 +858,20 @@ class KltBatchBackend:
                     label=f"  {gkey}")
             except (OSError, subprocess.TimeoutExpired) as e:
                 raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
-            refusal = (capacity_diagnostic(proc)
-                       if refused_for_capacity(proc, _USABLE_EXIT) else None)
             (gdir / "stderr.log").write_text(proc.stderr or "")
             try:
                 report = json.loads(proc.stdout)
             except ValueError:
+                refusal = terminal_capacity_diagnostic(proc, _USABLE_EXIT)
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
                     f"{refusal or (proc.stderr or proc.stdout or '').strip()[-1500:]}"
                 ) from None
-            if (proc.returncode not in _USABLE_EXIT
-                    and isinstance(report, dict) and not report.get("corners")):
+            has_corners = isinstance(report, dict) and bool(report.get("corners"))
+            refusal = terminal_capacity_diagnostic(
+                proc, _USABLE_EXIT, has_results=has_corners,
+                job_failure=job_level_failure(report) if has_corners else None)
+            if proc.returncode not in _USABLE_EXIT and isinstance(report, dict) and not has_corners:
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode}: "
                     f"{refusal or json.dumps(report.get('error', report))[:1500]}"

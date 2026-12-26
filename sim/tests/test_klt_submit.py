@@ -28,6 +28,14 @@ def envelope(**error):
     return json.dumps({"schema_version": 1, "error": {"command": "sim", **error}}, indent=2) + "\n"
 
 
+def collection_failure_after_wait(job_id):
+    return result(stdout=envelope(code="batch_collect_credentials",
+                                  message="job finished but the artifact download was denied"),
+                  stderr=("klt: waiting for capacity (batch_no_capacity)\n"
+                          f"klt: batch job {job_id} submitting to x\n"
+                          f"klt: batch job {job_id} launched\n"))
+
+
 REFUSED = ("8 instance(s) already running + 1 requested exceeds BATCH_MAX_CONCURRENT_INSTANCES=8 "
            "(image profile sim: fleet instance cap reached)")
 
@@ -53,6 +61,24 @@ def submit(results, retries=2, usable=(0, 3)):
         ["klt"], runner=runner, timeout=7, usable_exit=usable, retries=retries, wait_s=1.5,
         sleep=waits.append, log=logs.append, label="L")
     return out, calls, waits, logs
+
+
+class TerminalCapacityDiagnostic(unittest.TestCase):
+    def test_a_collection_error_code_takes_precedence_on_either_stream(self):
+        error = envelope(code="batch_collect_credentials",
+                         message="artifact download failed after a batch_no_capacity wait")
+        for proc in (result(stdout=error),
+                     result(stderr="klt: waiting for capacity (batch_no_capacity)\n" + error)):
+            with self.subTest(proc=proc):
+                self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+                self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
+    def test_capacity_envelopes_keep_their_detail(self):
+        legacy = result(stdout=envelope(message="all workers busy"), stderr="batch_no_capacity")
+        self.assertEqual(S.terminal_capacity_diagnostic(legacy, (0, 3)),
+                         "fleet at capacity (all workers busy)")
+        self.assertEqual(S.terminal_capacity_diagnostic(STDERR_REFUSAL, (0, 3)),
+                         S.capacity_diagnostic(STDERR_REFUSAL))
 
 
 class SubmitWithCapacityRetry(unittest.TestCase):

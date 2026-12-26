@@ -25,6 +25,7 @@ from harness import evidence_store as E  # noqa: E402
 from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_execution import fake_put  # noqa: E402
+from test_klt_submit import collection_failure_after_wait  # noqa: E402
 from test_locktiming import manifest, waves  # noqa: E402
 
 NETLIST = "* f\nV1 VDD GND @VDD@\n.lib /x/sky130.lib.spice tt\n.end\n"
@@ -77,6 +78,8 @@ class FakeKlt:
         self.calls.append(cmd)
         if self.mode == "boom":
             return NS(returncode=1, stdout="", stderr="no credentials")
+        if self.mode == "collection_failure":
+            return collection_failure_after_wait(f"job-{len(self.calls)}")
         first = len(self.calls) == 1
         if self.mode == "capacity" or (self.mode == "capacity_once" and first):
             return NS(returncode=1, stderr="", stdout='{"error": {"message": "batch_no_capacity"}}')
@@ -317,15 +320,33 @@ class Run(Base):
                 if reason:
                     self.assertEqual(row["reason"], reason)
 
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        klt = FakeKlt("collection_failure")
+        rc, _, err = self.fix(cands=self.cands[:1], runner=klt)
+        self.assertEqual((rc, len(klt.calls)), (0, 31), err)
+        rec = self.rec()
+        job, = rec["jobs"]
+        row, = rec["candidates"][0]["rows"]
+        self.assertEqual(job["failure"], "no usable report: job finished but the artifact download was denied")
+        self.assertIsNone(job["job_id"])
+        self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
+
     def test_capacity_refusal_reported_by_a_corner_keeps_the_staged_job(self):
-        corner = {"status": "error", "diagnostics": [{"code": "batch_no_capacity", "message": "busy"}]}
-        proc = NS(returncode=1, stdout=json.dumps({"corners": [corner]}),
-                  stderr="klt: batch job job-final submitting to x\nall workers busy\n")
-        rc, _, err = self.fix(cands=self.cands[:1], runner=lambda *args, **kw: proc)
-        self.assertEqual(rc, 0, err)
-        job, = self.rec()["jobs"]
-        self.assertEqual(job["job_id"], "job-final")
-        self.assertEqual(job["failure"], "klt sim exit 1: fleet at capacity (all workers busy; staged job job-final)")
+        reason = "all requested Spot pools exhausted in us-east-1"
+        corner = {"status": "error", "diagnostics": [{"code": "batch_no_capacity", "message": reason}]}
+        for stderr_reason in ("all workers busy", ""):
+            with self.subTest(stderr_reason=stderr_reason):
+                proc = NS(returncode=1, stdout=json.dumps({"corners": [corner]}),
+                          stderr=f"klt: batch job job-final submitting to x\n{stderr_reason}\n")
+                rc, _, err = self.fix(cands=self.cands[:1], runner=lambda *args, **kw: proc, fresh=True)
+                self.assertEqual(rc, 0, err)
+                rec = self.rec()
+                job, = rec["jobs"]
+                row, = rec["candidates"][0]["rows"]
+                detail = stderr_reason or f"batch_no_capacity: {reason}"
+                self.assertEqual(job["job_id"], "job-final")
+                self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-final)")
+                self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
 
     def test_exhausted_refusal_names_the_bound_and_each_attempts_staged_job(self):
         """Every retry line names the job that attempt staged. Once the retries

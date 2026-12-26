@@ -171,7 +171,7 @@
         "role": "testbench",
         "path": "sim/pfd-cp-resolution/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:45956eca39f2f3120fc5b5b98aad5547338c0aece981d6baa5cc302fdefc3043"
+        "content_hash": "sha256:79b389729b34603e9f83581c3005c2a808f282691e0ea3169cc8b62aa53355ee"
       },
       {
         "check": "present",

@@ -22,6 +22,7 @@ import shutil
 from pathlib import Path
 
 CAPACITY_MARKERS = ("BATCH_MAX_CONCURRENT_INSTANCES", "batch_no_capacity", "no capacity in any")
+_CAPACITY_ERROR_CODES = ("batch_no_capacity", "batch_concurrency_cap")
 
 #: Longest `capacity_diagnostic` line, and the longest any one of its `code`,
 #: `limit` and staged job id gets within it (a job id is well under that).
@@ -76,9 +77,8 @@ def is_capacity_refusal(text: str) -> bool:
 
 
 def refused_for_capacity(proc, usable_exit) -> bool:
-    """True when `proc` is a `klt sim` result the fleet refused to launch for
-    capacity: a non-usable exit whose output carries a capacity marker. This is
-    what `submit_with_capacity_retry` keeps retrying."""
+    """The retry predicate: a non-usable exit with a capacity marker anywhere
+    in the output, including progress from earlier in the invocation."""
     text = (proc.stdout or "") + (proc.stderr or "")
     return proc.returncode not in usable_exit and is_capacity_refusal(text)
 
@@ -119,8 +119,8 @@ def error_envelope(text: str) -> dict | None:
     return None
 
 
-def _capacity_fields(*streams):
-    """Return the first envelope's usable refusal fields from either stream."""
+def _error_fields(*streams):
+    """Return the first envelope's usable error fields from either stream."""
     for text in streams:
         error = error_envelope(text)
         if error:
@@ -130,18 +130,10 @@ def _capacity_fields(*streams):
     return None
 
 
-def capacity_diagnostic(proc) -> str:
-    """One line of at most `DIAGNOSTIC_MAX` characters saying why the fleet
-    refused the launch and which job it left staged: `fleet at capacity (<code>,
-    limit <limit>: <message>; staged job <id>)`, built from the JSON error
-    envelope's `error.code`, `error.limit` and `error.message`. Without a
-    complete envelope that carries one of those, it falls back to the last
-    non-empty stderr line that is not the submit progress line. The reason is
-    what gets cut to fit, never the staged job. Whatever klt printed, the line
-    says the fleet was at capacity."""
-    env = _capacity_fields(proc.stdout, proc.stderr)
-    if env is not None:
-        code, limit, message = env
+def _format_capacity_diagnostic(proc, fields, fallback="") -> str:
+    """Fit the reason and staged job together on one bounded line."""
+    if fields is not None:
+        code, limit, message = fields
         bound = [_one_line(code, FIELD_MAX)] if code else []
         if limit:
             bound.append(f"limit {_one_line(limit, FIELD_MAX)}")
@@ -149,13 +141,35 @@ def capacity_diagnostic(proc) -> str:
         if message:
             detail += (": " if detail else "") + message
     else:
-        detail = _last_line(proc.stderr)
+        detail = _last_line(proc.stderr) or fallback
     job = staged_job_id(proc)
     staged = f"staged job {_one_line(job, FIELD_MAX)}" if job else ""
     if detail and staged:
         staged = "; " + staged
     detail = _one_line(detail, DIAGNOSTIC_MAX - len("fleet at capacity ()") - len(staged)) + staged
     return f"fleet at capacity ({detail or 'no detail'})"
+
+
+def capacity_diagnostic(proc) -> str:
+    """Format the error envelope or last stderr reason and the staged job."""
+    return _format_capacity_diagnostic(proc, _error_fields(proc.stdout, proc.stderr))
+
+
+def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
+                                 job_failure: str | None = None) -> str | None:
+    """Use the final error code or returned results to interpret a capacity
+    marker. A job-level refusal supplies the reason when the envelope and
+    stderr have none.
+    """
+    if not refused_for_capacity(proc, usable_exit):
+        return None
+    fields = _error_fields(proc.stdout, proc.stderr)
+    code = fields[0] if fields else ""
+    if code and code not in _CAPACITY_ERROR_CODES:
+        return None
+    if has_results and not is_capacity_refusal(job_failure or ""):
+        return None
+    return _format_capacity_diagnostic(proc, fields, job_failure or "")
 
 
 def submit_with_capacity_retry(cmd, *, runner, timeout, usable_exit, retries, wait_s, sleep,
