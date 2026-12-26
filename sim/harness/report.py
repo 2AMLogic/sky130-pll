@@ -47,6 +47,7 @@ from .report_cp import (
 )
 from .report_measure import (
     _accuracy_line,
+    _fmt_offset,
     _format_transition,
     _render_loaded_iq_points,
     _render_mc_trials_table,

@@ -641,6 +641,10 @@ class QuadResult:
     freq_in_band: bool | None
     grade: str  # "PASS" | "FAIL" | "UNGRADED"
     reasons: tuple
+    #: Complete settled `ref` periods the grade had to pair (PR #882 review):
+    #: `n_cycles` must equal this for a PASS, so a `quad` output that stops,
+    #: or runs at twice the rate, cannot pass on the cycles that did pair.
+    n_complete_cycles: int = 0
 
 
 def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float,
@@ -648,7 +652,11 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     """Reduce two nodes to the quad-vs-ref rising-edge offset and duties.
 
     Measure from lock, or from `settle_from` without lock. Express the lag to
-    the next `quad` rising edge in degrees of that individual `ref` period.
+    the `quad` rising edge inside that individual `ref` period, in degrees of
+    that period. Every complete settled `ref` period must hold exactly one
+    `quad` rising edge -- in lock or not -- or the grade is FAIL: a `quad`
+    output that stops, or one that runs at twice the rate, is not a
+    quadrature output however well the cycles that happen to pair agree.
     """
     q = spec.quadrature
     threshold = spec.threshold_frac * supply_v
@@ -661,26 +669,30 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     f = mean_frequency(usable_r)
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
+    complete = len(usable_r) - 1
     reasons = []
     if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
         return QuadResult(
             None, None, None, 0, d_ref, d_q, f, None, "FAIL",
             (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
              f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
+            complete,
         )
     offsets = []
     for r, nxt in zip(usable_r, usable_r[1:]):
         i = bisect_left(usable_q, r)
-        if spec.require_lock and bisect_left(usable_q, nxt, lo=i) != i + 1:
-            continue
-        if i == len(usable_q) or usable_q[i] >= nxt + (nxt - r):
-            continue
-        offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
-    if spec.require_lock and len(offsets) != len(usable_r) - 1:
-        reasons.append("expected exactly one CLK90 rising edge per complete CLK cycle")
+        j = bisect_left(usable_q, nxt, lo=i)
+        if j - i == 1:
+            offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
+    if len(offsets) != complete:
+        reasons.append(
+            "expected exactly one CLK90 rising edge per complete CLK cycle "
+            f"({len(offsets)} of {complete} complete CLK cycles pair)"
+        )
     if not offsets:
         return QuadResult(None, None, None, 0, d_ref, d_q, f, None, "FAIL",
-                          ("no CLK90 edge could be paired with a CLK cycle",))
+                          tuple(reasons) or ("no CLK90 edge could be paired with a CLK cycle",),
+                          complete)
     mean = fmean(offsets)
     in_band = None
     if q.target_freq_hz is not None and f is not None:
@@ -703,7 +715,7 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     grade = "PASS" if not reasons else "FAIL"
     return QuadResult(
         mean, min(offsets), max(offsets), len(offsets), d_ref, d_q, f, in_band, grade,
-        tuple(reasons),
+        tuple(reasons), complete,
     )
 
 

@@ -11,6 +11,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
@@ -93,6 +94,38 @@ class QuadratureTests(unittest.TestCase):
         m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": [0.0] * len(t)})
         self.assertEqual(m.quad.grade, "FAIL")
         self.assertIsNone(m.quad.offset_mean_deg)
+
+    def test_doubled_quad_node_fails_in_open_loop(self):
+        # CLK90 at twice CLK's frequency puts two rising edges in every
+        # complete CLK cycle. The open-loop reducer used to take the first and
+        # skip the rest, so this graded PASS at ~90 deg (PR #882 review).
+        spec = _spec(window_deg=54, target_freq_hz=F)
+        t, ref, _ = _waves(90.0)
+        _, q2 = square_wave(freq_hz=2 * F, duration_s=800e-9, step_s=STEP)
+        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q2})
+        self.assertEqual(m.quad.grade, "FAIL")
+        self.assertTrue(any("exactly one" in r for r in m.quad.reasons), m.quad.reasons)
+
+    def test_stopped_quad_node_fails_in_open_loop(self):
+        # CLK90 held low from 550 ns: the settled CLK cycles after that carry
+        # no CLK90 edge. The open-loop reducer used to skip them and grade the
+        # paired remainder PASS (PR #882 review).
+        spec = _spec(window_deg=54, target_freq_hz=F)
+        t, ref, q = _waves(90.0)
+        q = [0.0 if ti >= 550e-9 else v for ti, v in zip(t, q)]
+        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q})
+        self.assertEqual(m.quad.grade, "FAIL")
+        self.assertTrue(any("exactly one" in r for r in m.quad.reasons), m.quad.reasons)
+        # The paired cycles are still reported as data; they cannot pass.
+        self.assertIsNotNone(m.quad.offset_mean_deg)
+        self.assertLess(m.quad.n_cycles, m.quad.n_complete_cycles)
+
+    def test_every_complete_cycle_paired_still_passes_in_open_loop(self):
+        spec = _spec(window_deg=54, target_freq_hz=F)
+        t, ref, q = _waves(92.0)
+        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q})
+        self.assertEqual(m.quad.grade, "PASS", m.quad.reasons)
+        self.assertEqual(m.quad.n_cycles, m.quad.n_complete_cycles)
 
     def test_quad_nodes_are_dumped(self):
         spec = _spec()
@@ -229,6 +262,56 @@ class PerPointSweepTests(unittest.TestCase):
                 "node": "clk", "tran_step": "50p", "tran_stop": "1n",
                 "sweep": {"source": "V2", "values": [1, 2], "per_point": {"x": [1]}},
             }})
+
+
+class GradedRowSelectionTests(unittest.TestCase):
+    """The graded row is chosen by CLK frequency before its quadrature is read."""
+
+    def _render(self, quads):
+        manifest = {
+            "measure": {
+                "node": "clk", "tran_step": "50p", "tran_stop": "800n", "settle_from": "200n",
+                "extra_nodes": ["clk90"], "require_oscillation": False,
+                "quadrature": {"ref": "clk", "quad": "clk90", "window_deg": 54, "target_freq_hz": F},
+                "sweep": {"source": "V2", "quantity": "VCTRL", "values": [0.710, 0.720, 0.730],
+                          "per_point": {"tt_27c_1.80v": [0.710, 0.720, 0.730]}},
+            }
+        }
+        spec = measure.MeasureSpec.from_manifest(manifest)
+        rows = [PointResult(PvtPoint("tt", 27, 1.8), False, "n", tuple(SimpleNamespace(quad=qr) for qr in quads))]
+        lines = []
+        report_measure._render_quadrature_tables(lines.append, rows, spec)
+        return lines
+
+    @staticmethod
+    def _good(f):
+        return measure.QuadResult(92.0, 91.0, 93.0, 30, 0.502, 0.494, f, True, "PASS", ())
+
+    def test_a_stopped_clk90_at_the_nearest_clk_is_the_graded_row_and_fails(self):
+        # CLK at 0.95 F, 1.00 F and 1.06 F (all inside +/-10 %); CLK90 stopped
+        # only at the middle value. The renderer used to drop that row as "no
+        # oscillation" before comparing frequencies, so the 0.95 F row was
+        # graded and the point printed PASS (PR #882 review).
+        stopped = measure.QuadResult(
+            91.0, 90.0, 92.0, 8, 0.502, 0.494, 1.00 * F, True, "FAIL",
+            ("expected exactly one CLK90 rising edge per complete CLK cycle (8 of 30 complete CLK cycles pair)",),
+        )
+        text = "\n".join(self._render([self._good(0.95 * F), stopped, self._good(1.06 * F)]))
+        self.assertNotIn("no oscillation", text)
+        self.assertIn("25 MHz | 91.0 [90.0..92.0] | 50.2% | 49.4% | yes | FAIL", text)
+        graded = text.split("**Graded point per PVT point**")[1]
+        self.assertIn("| 0.720 | 25 MHz | 91.0 |", graded)
+        self.assertNotIn("| 0.710 |", graded)
+        self.assertNotIn("| 0.730 |", graded)
+        self.assertIn("**FAIL** | expected exactly one CLK90 rising edge", graded)
+        self.assertIn("Quadrature tally: 0/1 PVT points pass", text)
+
+    def test_a_dead_clk_row_is_still_no_oscillation_and_cannot_be_graded(self):
+        dead = measure.QuadResult(None, None, None, 0, None, None, None, None, "FAIL",
+                                  ("need 4 rising edges on each output after 200ns: v(clk) has 0, v(clk90) has 0",))
+        text = "\n".join(self._render([dead, self._good(F), self._good(F)]))
+        self.assertEqual(text.count("no oscillation"), 1)
+        self.assertIn("Quadrature tally: 1/1 PVT points pass", text)
 
 
 if __name__ == "__main__":

@@ -401,14 +401,25 @@ def _render_sweep_tables(a, results, spec) -> None:
     )
 
 
+def _fmt_offset(qr) -> str:
+    """A quadrature row's `Offset mean [min..max]` cell, `-` when unmeasured."""
+    if qr.offset_mean_deg is None:
+        return "-"
+    return f"{qr.offset_mean_deg:.1f} [{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}]"
+
+
 def _render_quadrature_tables(a, results, spec) -> None:
     """CLK/CLK90 offset + duty tables for a `measure.quadrature` manifest (issue #422).
 
     First every swept value (nothing dropped), then one graded row per PVT
-    point: the swept value whose `f_out` is nearest the manifest's
-    `target_freq_hz`. A point with no swept value inside the frequency
-    tolerance is reported UNGRADED-NO-TARGET-FREQUENCY and counts as a miss in
-    the tally -- it is never omitted.
+    point: the swept value whose measured `f_out` is nearest the manifest's
+    `target_freq_hz`, chosen before that row's quadrature is read -- so a
+    CLK90 that stopped or doubled at the nearest value is that point's FAIL,
+    not a reason to grade a passing neighbour instead (PR #882 review). A
+    swept value whose `clk` itself did not oscillate has no frequency to
+    compare and is listed as such. A point with no swept value inside the
+    frequency tolerance is reported as a miss in the tally -- it is never
+    omitted.
     """
     q = spec.quadrature
     a("")
@@ -424,17 +435,16 @@ def _render_quadrature_tables(a, results, spec) -> None:
         best = None
         for sp, m in zip(sweep, r.measurements):
             qr = m.quad
-            if qr is None or qr.offset_mean_deg is None:
+            if qr is None or qr.freq_hz is None:
                 a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | - | - | - | - | - | no oscillation |")
                 continue
             band = "-" if qr.freq_in_band is None else ("yes" if qr.freq_in_band else "no")
             a(
                 f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-                f"{format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} "
-                f"[{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}] | "
+                f"{format_hz(qr.freq_hz)} | {_fmt_offset(qr)} | "
                 f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | {band} | {qr.grade} |"
             )
-            if qr.freq_hz is not None and q.target_freq_hz:
+            if q.target_freq_hz:
                 err = abs(qr.freq_hz - q.target_freq_hz)
                 if best is None or err < best[0]:
                     best = (err, sp, qr)
@@ -457,7 +467,7 @@ def _render_quadrature_tables(a, results, spec) -> None:
         n_pass += ok
         a(
             f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-            f"{format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} | "
+            f"{format_hz(qr.freq_hz)} | {'-' if qr.offset_mean_deg is None else f'{qr.offset_mean_deg:.1f}'} | "
             f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | "
             f"{'PASS' if ok else '**FAIL**'} | {'; '.join(qr.reasons) or '-'} |"
         )

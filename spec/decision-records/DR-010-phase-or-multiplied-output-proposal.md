@@ -126,6 +126,14 @@ reasoning as of the proposal and the #344 study.
   48.9 - 49.6 %, CLK 99.62 - 100.1 MHz. Limits: open-loop VCO, 10 fF
   stand-in load on each output, and DRAFT thresholds (consumer window
   90 ± 54 deg before pad, skew and jitter terms; spec row 14 duty 45 - 55 %).
+  Provenance of the pairing rule: the record's tables were reduced before
+  the harness required one CLK90 rising edge in every complete settled CLK
+  cycle (PR #882 review), so by themselves they cannot exclude a CLK90 that
+  stopped or ran at twice the rate. Re-reduced from that job's own returned
+  dumps under the stricter rule, all 135 swept values pair every complete
+  cycle (39 of 39 at each graded row) with the same figures; those dumps are
+  not committed (the retention policy regenerates them), so a record minted
+  under the stricter reducer awaits a re-run.
 
 **Still unproven:**
 
