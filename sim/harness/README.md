@@ -895,6 +895,10 @@ python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --sup
   --subset-reason "#625 nominal point" --supersedes 20261225-231501-edafc9b
 ```
 
+The full-grid commands submit one fleet job per point and run them
+sequentially. Using the measured nominal-point wall time of 1,809 s for each
+of the 45 points gives an estimate of 22.6 hours of fleet job time (#250).
+
 - **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
   the fleet's whole-job ceiling (`BATCH_MAX_JOB_SECONDS`, 3600 s on the
   default `sim` profile; a job the fleet kills there returns every unit
