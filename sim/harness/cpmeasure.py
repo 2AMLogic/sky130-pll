@@ -88,11 +88,13 @@ The `material_fraction` threshold is a diagnostic, not a design bound.
 A finer-grid re-run never shares an ngspice invocation with a main-grid
 transient (issue #870): composed into one block after the operating point and
 the main grid, the re-runs at the +/-0.1 ns offsets of `sim/pfd-cp-resolution`
-abort with "Timestep too small" (`xx1.rstpre`, 2.05-2.10 us) while the same
-transient alone in an invocation completes. The harness therefore runs the
-re-runs in an invocation of their own (`build_cp_diagnostic_block`), on both
-the local and the batch route; `build_cp_control_block` can still compose the
-whole point in one block, and nothing here decides how a deck is executed.
+abort with "Timestep too small" (`xx1.rstpre`, 2.05-2.10 us). The harness
+therefore runs the re-runs in an invocation of their own
+(`build_cp_diagnostic_block`), on both the local and the batch route, and
+names a failing re-run invocation as such; whether that alone makes them
+complete is a question for the records, not for this module.
+`build_cp_control_block` can still compose the whole point in one block, and
+nothing here decides how a deck is executed.
 """
 
 from __future__ import annotations
