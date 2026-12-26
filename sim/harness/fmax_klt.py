@@ -888,6 +888,8 @@ class KltBatchBackend:
                          f"{self.interrupt_wait_s:g}s")
                 self.sleep(self.interrupt_wait_s)
                 continue
+            if refusal and failure:  # refused in the corner diagnostics
+                failure = f"{refusal}; {failure}"
             return report, failure
 
     # -- re-collecting a submitted job (issue #765) ----------------------- #

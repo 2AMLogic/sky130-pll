@@ -780,14 +780,14 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             raise CpBatchError(
                 f"klt sim exit {proc.returncode} with no JSON report: {text.strip()[-1500:]}")
         (bdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        if refusal:  # whatever shape the report that carried the refusal has
+            raise CpBatchError(refusal)
         error = report.get("error")
         if isinstance(error, dict) and not isinstance(report.get("units"), list):
             # klt's own error envelope: a request it refused before any launch
-            # (an over-ceiling stated bound under `enforce`, an invalid knob, a
-            # fleet with no capacity), named by its machine-readable code rather
-            # than misread as a deck-list report.
-            if refusal:
-                raise CpBatchError(refusal)
+            # (an over-ceiling stated bound under `enforce`, an invalid knob),
+            # named by its machine-readable code rather than misread as a
+            # deck-list report.
             raise _error_for_envelope(error)
         if report.get("mode") != "decks" or not isinstance(report.get("units"), list):
             # A klt that predates deck-list requests reads this as a corner

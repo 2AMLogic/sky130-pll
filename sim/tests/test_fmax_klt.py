@@ -149,6 +149,14 @@ class FakeKlt:
                     "schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
                                                    "limit": "shared_vcpu_budget",
                                                    "message": REFUSED}}, indent=2) + "\n"))
+        if self.mode == "capacity_corners":
+            corners = [{"corner_id": f"{p}/novdd/{t:g}C", "process": p, "temperature_c": t,
+                        "status": "error", "artifacts": {},
+                        "diagnostics": [{"code": "batch_no_capacity", "message": "refused"}]}
+                       for p in req["corners"]["process"]
+                       for t in req["corners"]["temperature_c"]]
+            return SimpleNamespace(returncode=1, stdout=json.dumps({"corners": corners}), stderr=(
+                "klt: batch job klt-sim-c0 submitting to x\nbatch_no_capacity: all workers busy\n"))
         if self.mode == "no_json":
             return SimpleNamespace(returncode=1, stdout="", stderr="boom: no credentials")
         # launch succeeded: from here the job exists on the fleet whatever the client does
@@ -721,6 +729,20 @@ class CampaignViaFakeKlt(unittest.TestCase):
         self.assertIn(f"  {gkey}: {refusal(earlier[0])}; retry 1/2 in 120s", retried)
         self.assertIn(f"  {gkey}: {refusal(earlier[1])}; retry 2/2 in 120s", retried)
         self.assertFalse(backend.jobs)
+
+    def test_refusal_in_corner_diagnostics_aborts_with_the_shared_diagnostic(self):
+        cells = make_cells(ns=(25,), corners=("tt",))
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = backend_for(tmp, FakeKlt(mode="capacity_corners"))
+            backend.sleep = lambda s: None
+            backend.capacity_retries = 1
+            backend.preflight = lambda: None
+            with self.assertRaises(K.KltBatchError) as cm:
+                C.run_campaign(cells, F.grid(SPEC.search), manifest=MANIFEST, spec=SPEC,
+                               netlists={25: NETLIST}, work_dir=Path(tmp), backend=backend,
+                               jobs=1, log=lambda *_: None)
+        self.assertIn("fleet at capacity (batch_no_capacity: all workers busy; "
+                      "staged job klt-sim-c0); batch_no_capacity: refused", str(cm.exception))
 
     def test_missing_report_aborts(self):
         cells = make_cells(ns=(25,), corners=("tt",))

@@ -138,6 +138,9 @@ class FakeKlt:
             return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps(
                 {"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
                                                 "limit": "shared_vcpu_budget", "message": REFUSED}}))
+        if self.mode == "capacity_string_error":
+            return SimpleNamespace(returncode=1, stdout='{"error": "batch_no_capacity"}', stderr=(
+                "klt: batch job klt-sim-1 submitting to x\nbatch_no_capacity: all workers busy\n"))
         if self.mode == "capacity_staged":
             job = f"klt-sim-{len(self.sim_calls()):012x}"
             return SimpleNamespace(returncode=1, stdout="", stderr=(
@@ -856,6 +859,8 @@ class FailurePathTests(unittest.TestCase):
         structured = f"batch_no_capacity, limit shared_vcpu_budget: {REFUSED}"
         for mode, detail in (("capacity", "batch_no_capacity: no capacity in any"),
                              ("capacity_envelope", structured),
+                             ("capacity_string_error",
+                              "batch_no_capacity: all workers busy; staged job klt-sim-1"),
                              ("capacity_staged", f"{structured}; staged job klt-sim-{3:012x}")):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
                 klt = FakeKlt(SPEC, mode=mode)

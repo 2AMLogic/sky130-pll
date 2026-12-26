@@ -284,6 +284,26 @@ class Run(Base):
         job = self.rec()["jobs"][0]
         self.assertEqual(job["failure"], "klt sim exit 1: fleet at capacity (batch_no_capacity)")
         self.assertIsNone(job["job_id"])
+        # the older client's refusal on stdout is still archived
+        self.assertTrue(all(any(n.endswith("/report.json") for n in names) for names in self.puts[-2:]),
+                        self.puts)
+
+    def test_waveform_only_success_after_refusals_is_not_a_refusal(self):
+        """The last allowed attempt succeeds (exit 4, nothing checked) while its
+        stderr still mentions the capacity it waited for."""
+        ok = FakeKlt("unmeasured")
+
+        def runner(cmd, **kw):
+            proc = ok(cmd, **kw)
+            if len(ok.calls) <= 30:
+                return NS(returncode=1, stderr="batch_no_capacity: busy", stdout="")
+            proc.stderr = "klt: waiting for capacity (batch_no_capacity)\n"
+            return proc
+
+        rc, _, err = self.fix(cands=self.cands[:1], runner=runner)
+        self.assertEqual((rc, len(ok.calls)), (0, 31), err)
+        job = self.rec()["jobs"][0]
+        self.assertEqual((job["job_id"], job["failure"]), ("job-31", None))
 
     def test_exhausted_refusal_names_the_bound_and_each_attempts_staged_job(self):
         """Every retry line names the job that attempt staged. Once the retries

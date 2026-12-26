@@ -164,9 +164,40 @@ class CapacityDiagnostic(unittest.TestCase):
     def test_one_bounded_line(self):
         d = S.capacity_diagnostic(result(stdout=json.dumps({"error": {
             "code": "batch_no_capacity", "message": "line one\nline two\n" + "x" * 1000}})))
-        self.assertEqual(d, "fleet at capacity (batch_no_capacity: line one line two " + "x" * 279
-                         + "...)")
-        self.assertLessEqual(len(d), len("fleet at capacity (batch_no_capacity: )") + S.DIAGNOSTIC_MAX)
+        head = "fleet at capacity (batch_no_capacity: line one line two "
+        self.assertTrue(d.startswith(head), d)
+        self.assertTrue(d.endswith("x...)"), d)
+        self.assertEqual(len(d), S.DIAGNOSTIC_MAX)
+
+    def test_every_field_is_bounded_and_the_staged_job_survives(self):
+        long = "a\n" + "y" * 480
+        job = "klt-sim-3f1a9c2d7e5b"
+        submit_line = f"klt: batch job {job} submitting to x\n"
+        d = S.capacity_diagnostic(result(
+            stdout=json.dumps({"error": {"code": long, "limit": long, "message": long}}),
+            stderr=submit_line))
+        self.assertNotIn("\n", d)
+        self.assertLessEqual(len(d), S.DIAGNOSTIC_MAX)
+        self.assertTrue(d.endswith(f"; staged job {job})"), d)
+        plain = S.capacity_diagnostic(result(stderr=submit_line + "z" * 1000))
+        self.assertEqual(len(plain), S.DIAGNOSTIC_MAX)
+        self.assertTrue(plain.endswith(f"...; staged job {job})"), plain)
+        huge_id = S.capacity_diagnostic(result(
+            stderr=f"klt: batch job {'j' * 900} submitting to x\nbatch_no_capacity"))
+        self.assertLessEqual(len(huge_id), S.DIAGNOSTIC_MAX)
+
+    def test_an_envelope_without_detail_falls_back_to_stderr(self):
+        for empty in ('{"error": {}}', '{"error": {"code": "", "message": "  "}}'):
+            self.assertEqual(S.capacity_diagnostic(result(
+                stdout=empty, stderr="batch_no_capacity: all workers busy")),
+                "fleet at capacity (batch_no_capacity: all workers busy)")
+
+    def test_a_nested_error_in_a_truncated_document_is_not_an_envelope(self):
+        truncated = ('{\n  "corners": [\n    {\n      "error": {"code": "nested"}\n    },\n'
+                     '    {"error": {"code": "nested"}},')
+        self.assertEqual(S.capacity_diagnostic(result(
+            stdout=truncated, stderr="batch_no_capacity: all workers busy")),
+            "fleet at capacity (batch_no_capacity: all workers busy)")
 
     def test_staged_job_is_the_last_submit_line_or_absent(self):
         twice = result(stderr="klt: batch job a submitting to x\nklt: batch job b submitting to y\n")

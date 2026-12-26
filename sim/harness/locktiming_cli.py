@@ -176,17 +176,23 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
         return out
     job["exit_code"] = proc.returncode
     (gdir / "stderr.log").write_text(proc.stderr or "")
-    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT):
-        job["job_id"] = klt_submit.staged_job_id(proc)
-        job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
-        return out
     try:
         report = json.loads(proc.stdout)
     except ValueError:
+        report = None
+    else:  # kept as evidence whatever the outcome, a refusal included
+        (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+    # A successful waveform-only run exits 4 and may still mention, on stderr,
+    # capacity it waited for.
+    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT) and not (
+            proc.returncode == 4 and isinstance(report, dict) and waveform_only_exit(report)):
+        job["job_id"] = klt_submit.staged_job_id(proc)
+        job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
+        return out
+    if report is None:
         job["failure"] = (f"klt sim exit {proc.returncode} with no JSON report: "
                           f"{(proc.stderr or proc.stdout or '').strip()[-500:]}")
         return out
-    (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     env = report.get("environment") or {}
     rm = env.get("remote") or {}
     job.update(job_id=rm.get("job_id"), engine_version=env.get("engine_version"),

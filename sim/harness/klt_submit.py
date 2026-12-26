@@ -23,11 +23,15 @@ from pathlib import Path
 
 CAPACITY_MARKERS = ("BATCH_MAX_CONCURRENT_INSTANCES", "batch_no_capacity", "no capacity in any")
 
-DIAGNOSTIC_MAX = 300
+#: Longest `capacity_diagnostic` line, and the longest any one of its `code`,
+#: `limit` and staged job id gets within it (a job id is well under that).
+DIAGNOSTIC_MAX = 400
+FIELD_MAX = 64
 
 _SUBMIT_LINE = re.compile(r"^klt: batch job (\S+) submitting to ", re.M)
 
-_JSON_LINE = re.compile(r"^[ \t]*(\{)", re.M)
+#: A top-level JSON object opens in column 0; nested ones are indented.
+_JSON_LINE = re.compile(r"^\{", re.M)
 
 
 def _selected(klt, env):
@@ -98,30 +102,36 @@ def _last_line(text) -> str:
                  if l.strip() and not _SUBMIT_LINE.match(l)), "")
 
 
-def _one_line(text) -> str:
-    """`text` collapsed onto one line and cut to `DIAGNOSTIC_MAX` characters, the
-    longest refusal detail a diagnostic keeps."""
+def _one_line(text, limit) -> str:
+    """`text` collapsed onto one line and cut to `limit` characters."""
     line = " ".join(text.split())
-    return line if len(line) <= DIAGNOSTIC_MAX else line[:DIAGNOSTIC_MAX - 3] + "..."
+    return line if len(line) <= limit else line[:limit - 3] + "..."
 
 
 def _line_documents(text) -> list:
-    """Every JSON document that starts a line of `text` and decodes."""
+    """Every complete top-level JSON object that starts a line of `text`. A
+    truncated document yields nothing, not the objects nested inside it."""
     out = []
     for m in _JSON_LINE.finditer(text):
         try:
-            out.append(json.JSONDecoder().raw_decode(text, m.end() - 1)[0])
+            out.append(json.JSONDecoder().raw_decode(text, m.start())[0])
         except ValueError:
             continue
     return out
 
 
+def _envelope_fields(error):
+    """(`code`, `limit`, `message`) of an envelope's `error` object, each ""
+    when absent."""
+    return tuple(str(error.get(k) or "").strip() for k in ("code", "limit", "message"))
+
+
 def _error_envelope(*streams):
-    """The `error` object of the first JSON error envelope in `streams`, in
-    order; None when there is none. A stream that decodes as one document is read
-    as that alone (an older client's whole stdout); otherwise each document
-    starting a line is tried (today's client writes the envelope to stderr after
-    its progress lines)."""
+    """The fields of the first JSON error envelope in `streams`, in order, that
+    says anything; None when there is none. A stream that decodes as one
+    document is read as that alone (an older client's whole stdout); otherwise
+    each top-level object starting a line is tried (today's client writes the
+    envelope to stderr after its progress lines)."""
     for text in streams:
         if not text:
             continue
@@ -131,32 +141,38 @@ def _error_envelope(*streams):
             docs = _line_documents(text)
         for doc in docs:
             if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
-                return doc["error"]
+                fields = _envelope_fields(doc["error"])
+                if any(fields):
+                    return fields
     return None
 
 
 def capacity_diagnostic(proc) -> str:
-    """One bounded line saying why the fleet refused the launch and which job it
-    left staged: `fleet at capacity (<code>, limit <limit>: <message>; staged
-    job <id>)`, built from the JSON error envelope's `error.code`, `error.limit`
-    and `error.message`. Plain output, or an envelope that does not decode, falls
-    back to the last non-empty stderr line that is not the submit progress line.
-    Whatever klt printed, the line says the fleet was at capacity."""
+    """One line of at most `DIAGNOSTIC_MAX` characters saying why the fleet
+    refused the launch and which job it left staged: `fleet at capacity (<code>,
+    limit <limit>: <message>; staged job <id>)`, built from the JSON error
+    envelope's `error.code`, `error.limit` and `error.message`. Without a
+    complete envelope that carries one of those, it falls back to the last
+    non-empty stderr line that is not the submit progress line. The reason is
+    what gets cut to fit, never the staged job. Whatever klt printed, the line
+    says the fleet was at capacity."""
     env = _error_envelope(proc.stdout, proc.stderr)
     if env is not None:
-        bound = [str(env["code"])] if env.get("code") else []
-        if env.get("limit"):
-            bound.append(f"limit {env['limit']}")
+        code, limit, message = env
+        bound = [_one_line(code, FIELD_MAX)] if code else []
+        if limit:
+            bound.append(f"limit {_one_line(limit, FIELD_MAX)}")
         detail = ", ".join(bound)
-        message = _one_line(str(env.get("message") or ""))
         if message:
             detail += (": " if detail else "") + message
     else:
-        detail = _one_line(_last_line(proc.stderr))
+        detail = _last_line(proc.stderr)
     job = staged_job_id(proc)
-    if job:
-        detail += ("; " if detail else "") + f"staged job {job}"
-    return f"fleet at capacity ({detail})" if detail else "fleet at capacity (no detail)"
+    staged = f"staged job {_one_line(job, FIELD_MAX)}" if job else ""
+    if detail and staged:
+        staged = "; " + staged
+    detail = _one_line(detail, DIAGNOSTIC_MAX - len("fleet at capacity ()") - len(staged)) + staged
+    return f"fleet at capacity ({detail or 'no detail'})"
 
 
 def submit_with_capacity_retry(cmd, *, runner, timeout, usable_exit, retries, wait_s, sleep,
