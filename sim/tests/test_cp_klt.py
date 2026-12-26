@@ -19,6 +19,7 @@ import copy
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -78,6 +79,10 @@ def netlist():
     return f"* tb\n.lib {LOCAL_ROOT}/sky130A/libs.tech/combined/sky130.lib.spice tt\n.end\n"
 
 
+REFUSED = ("batch backend failed: error: 12 vCPU(s) already running + 8 requested exceeds "
+           "BATCH_MAX_VCPU=16")
+
+
 def point_units(root: Path, *ids: str):
     """PVT points patched exactly as a run patches them (`runner.prepare_point`):
     `ids` are `<corner>_<temp>C_<supply>V`, e.g. `tt_27C_1.80V`."""
@@ -129,6 +134,17 @@ class FakeKlt:
         outdir = Path(cmd[cmd.index("-o") + 1])
         if self.mode == "capacity":
             return SimpleNamespace(returncode=1, stdout="", stderr="batch_no_capacity: no capacity in any")
+        if self.mode == "capacity_envelope":
+            return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps(
+                {"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
+                                                "limit": "shared_vcpu_budget", "message": REFUSED}}))
+        if self.mode == "capacity_staged":
+            job = f"klt-sim-{len(self.sim_calls()):012x}"
+            return SimpleNamespace(returncode=1, stdout="", stderr=(
+                f"klt: batch job {job} submitting to <bucket>/jobs/{job}\n" + json.dumps({
+                    "schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
+                                                   "limit": "shared_vcpu_budget",
+                                                   "message": REFUSED}}, indent=2) + "\n"))
         if self.mode == "submit_failure":
             return SimpleNamespace(returncode=1, stdout="", stderr="batch backend failed: upload denied")
         if self.mode == "unsupported":
@@ -831,6 +847,32 @@ class FailurePathTests(unittest.TestCase):
             self.assertIn("capacity", str(cm.exception))
             self.assertEqual(len(klt.sim_calls()), 3)  # 1 + 2 retries
             self.assert_no_local_ngspice(klt)
+
+    def test_terminal_refusal_names_the_bound_in_the_same_words_as_each_retry(self):
+        """Plain output falls back to the client's last stderr line; a JSON
+        envelope contributes its code and `limit`, and today's client's submit
+        line the job it staged. The terminal error and every retry line carry
+        the same diagnostic (issue #869)."""
+        structured = f"batch_no_capacity, limit shared_vcpu_budget: {REFUSED}"
+        for mode, detail in (("capacity", "batch_no_capacity: no capacity in any"),
+                             ("capacity_envelope", structured),
+                             ("capacity_staged", f"{structured}; staged job klt-sim-{3:012x}")):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                klt = FakeKlt(SPEC, mode=mode)
+                be = make_backend(Path(d), SPEC, klt, capacity_retries=2)
+                lines = []
+                be._log = lines.append
+                with self.assertRaises(K.CpBatchError) as cm:
+                    be.stage(make_units(Path(d)))
+                self.assertEqual(str(cm.exception),
+                                 f"fleet at capacity ({detail}); gave up after 2 retries")
+                retried = [l for l in lines if "fleet at capacity" in l]
+                self.assertEqual([l.rsplit("; ", 1)[1] for l in retried],
+                                 ["retry 1/2 in 120s", "retry 2/2 in 120s"])
+                self.assertEqual([re.search(r"\((.*)\); retry", l).group(1) for l in retried],
+                                 [detail.replace(f"klt-sim-{3:012x}", f"klt-sim-{n:012x}")
+                                  for n in (1, 2)])
+                self.assert_no_local_ngspice(klt)
 
     def test_an_over_ceiling_request_is_refused_by_klt_before_launch_not_run_locally(self):
         with self.assertRaises(K.CpBatchError) as cm:

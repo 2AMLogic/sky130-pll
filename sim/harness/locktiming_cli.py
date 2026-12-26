@@ -151,7 +151,8 @@ def waveform_only_exit(report: dict) -> bool:
 def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, sleep, log) -> dict:
     """Submit one group; -> {"job": provenance, "report": dict | None, "gdir": Path}.
     The capacity retry is the shared `submit_with_capacity_retry`, but a failure
-    is recorded on the job instead of aborting the campaign."""
+    is recorded on the job instead of aborting the campaign; a refusal that
+    outlasts the retries names, as `job_id`, the job the last attempt staged."""
     cand, g, gdir = item["cand"], item["group"], work / item["key"]
     gdir.mkdir(parents=True, exist_ok=True)
     body = body_for(cand, g.supply_v)
@@ -175,6 +176,10 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
         return out
     job["exit_code"] = proc.returncode
     (gdir / "stderr.log").write_text(proc.stderr or "")
+    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT):
+        job["job_id"] = klt_submit.staged_job_id(proc)
+        job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
+        return out
     try:
         report = json.loads(proc.stdout)
     except ValueError:

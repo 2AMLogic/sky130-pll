@@ -78,7 +78,10 @@ from . import checkpoint as checkpoint_mod
 from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
-from .klt_submit import preflight_batch, resolve_klt, submit_with_capacity_retry
+from .klt_submit import (
+    capacity_diagnostic, preflight_batch, refused_for_capacity, resolve_klt,
+    submit_with_capacity_retry,
+)
 from .klt_waveform import WaveformRowError, read_klt_waveform
 
 #: Executor name accepted by `run_fmax.py --executor`.
@@ -859,19 +862,21 @@ class KltBatchBackend:
                     label=f"  {gkey}")
             except (OSError, subprocess.TimeoutExpired) as e:
                 raise KltBatchError(f"{gkey}: klt sim did not complete: {e}") from e
+            refusal = (capacity_diagnostic(proc)
+                       if refused_for_capacity(proc, _USABLE_EXIT) else None)
             (gdir / "stderr.log").write_text(proc.stderr or "")
             try:
                 report = json.loads(proc.stdout)
             except ValueError:
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode} with no JSON report: "
-                    f"{(proc.stderr or proc.stdout or '').strip()[-1500:]}"
+                    f"{refusal or (proc.stderr or proc.stdout or '').strip()[-1500:]}"
                 ) from None
             if (proc.returncode not in _USABLE_EXIT
                     and isinstance(report, dict) and not report.get("corners")):
                 raise KltBatchError(
                     f"{gkey}: klt sim exit {proc.returncode}: "
-                    f"{json.dumps(report.get('error', report))[:1500]}"
+                    f"{refusal or json.dumps(report.get('error', report))[:1500]}"
                 )
             job_id, _ = receipt_job_id(gdir, body, request_text)
             failure = save_collected_report(report, group, gdir, job_id, attached=False)

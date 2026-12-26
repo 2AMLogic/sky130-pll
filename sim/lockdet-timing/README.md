@@ -113,6 +113,14 @@ Rules the runner enforces:
   reason is `no_requested_measurements` and every corner passed: the request
   deliberately declares no klt measurements, so a real batch run returns 4
   (found by the first physical smoke, `phase/records/lt-20261012-154414-443931`).
+* A capacity refusal is retried (30 times, 120 s apart). Every retry line
+  names why the fleet refused -- the klt error envelope's `code`, `limit` and
+  message, or the client's last stderr line for plain output -- and the job
+  that attempt staged (`staged job <id>`). A refusal that outlasts the retries
+  is recorded as a failed job whose `job_id` is the job the last attempt
+  staged (None when klt printed no submit line) and whose failure, copied into
+  each `SIM_FAILED` row's `reason`, is the same diagnostic; the earlier
+  attempts' job ids are in the run log.
 * Records are JSON (`sky130-pll.lockdet-timing.record/1`) in
   `sim/lockdet-timing/records/`, append-only. The request, body netlist,
   report and stderr of every group are evidence bytes: since DR-013 they go to

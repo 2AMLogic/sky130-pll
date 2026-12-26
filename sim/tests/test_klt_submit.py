@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -15,6 +16,27 @@ from sim.harness import klt_submit as S  # noqa: E402
 CAP = SimpleNamespace(returncode=1, stdout='{"error": "batch_no_capacity"}', stderr="")
 OK = SimpleNamespace(returncode=0, stdout="{}", stderr="")
 BAD = SimpleNamespace(returncode=2, stdout="", stderr="boom")
+
+
+def result(returncode=1, stdout="", stderr=""):
+    return SimpleNamespace(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+def envelope(**error):
+    """`klt sim --format json`'s error envelope, indented as the client writes it
+    (so it spans several lines)."""
+    return json.dumps({"schema_version": 1, "error": {"command": "sim", **error}}, indent=2) + "\n"
+
+
+REFUSED = ("8 instance(s) already running + 1 requested exceeds BATCH_MAX_CONCURRENT_INSTANCES=8 "
+           "(image profile sim: fleet instance cap reached)")
+
+STDERR_REFUSAL = result(stderr=(
+    "klt: batch job klt-sim-3f1a9c2d7e5b submitting to <bucket>/jobs/klt-sim-3f1a9c2d7e5b\n"
+    + envelope(message=REFUSED, code="batch_concurrency_cap", limit="instance_cap",
+               image_profile="sim", pool_error_counts={})))
+
+STDOUT_REFUSAL = result(stdout='{"error": {"message": "batch_no_capacity"}}')
 
 
 def submit(results, retries=2, usable=(0, 3)):
@@ -62,6 +84,109 @@ class SubmitWithCapacityRetry(unittest.TestCase):
     def test_runner_errors_propagate(self):
         with self.assertRaises(subprocess.TimeoutExpired):
             submit([subprocess.TimeoutExpired("klt", 7)])
+
+    def test_each_retry_logs_that_attempts_refusal(self):
+        """The retry line keeps its number and delay and adds the diagnostic of
+        the attempt it gives up on: the bound the fleet named and the job that
+        attempt staged (issue #869)."""
+        (out, attempts), calls, waits, logs = submit([STDERR_REFUSAL, STDOUT_REFUSAL, OK])
+        self.assertIs(out, OK)
+        self.assertEqual((attempts, len(calls), waits), (2, 3, [1.5, 1.5]))
+        self.assertEqual(logs, [
+            f"L: fleet at capacity (batch_concurrency_cap, limit instance_cap: {REFUSED}; "
+            f"staged job klt-sim-3f1a9c2d7e5b); retry 1/2 in 1.5s",
+            "L: fleet at capacity (batch_no_capacity); retry 2/2 in 1.5s",
+        ])
+
+    def test_a_refusal_without_detail_still_says_capacity_and_retries_as_usual(self):
+        (out, attempts), calls, waits, logs = submit([result(stdout="batch_no_capacity")] * 5)
+        self.assertEqual((attempts, len(calls), waits), (2, 3, [1.5, 1.5]))
+        self.assertEqual({l.strip("L: ") for l in logs},
+                         {"fleet at capacity (no detail); retry 1/2 in 1.5s",
+                          "fleet at capacity (no detail); retry 2/2 in 1.5s"})
+
+
+class CapacityDiagnostic(unittest.TestCase):
+    """One bounded line for every retry and every caller's terminal failure."""
+
+    def test_envelope_names_the_bound_the_message_and_the_staged_job(self):
+        self.assertEqual(
+            S.capacity_diagnostic(STDERR_REFUSAL),
+            f"fleet at capacity (batch_concurrency_cap, limit instance_cap: {REFUSED}; "
+            "staged job klt-sim-3f1a9c2d7e5b)")
+
+    def test_envelope_on_stdout_of_an_older_client(self):
+        self.assertEqual(S.capacity_diagnostic(STDOUT_REFUSAL), "fleet at capacity (batch_no_capacity)")
+        self.assertEqual(S.capacity_diagnostic(result(stdout='{"error": {"code": "x"}}')),
+                         "fleet at capacity (x)")
+
+    def test_plain_output_falls_back_to_the_last_stderr_line(self):
+        plain = result(stderr="klt: warning: image pointer unreadable\nklt sim: backend 'batch' "
+                              "refused: no capacity in any region\n\n")
+        self.assertEqual(S.capacity_diagnostic(plain),
+                         "fleet at capacity (klt sim: backend 'batch' refused: "
+                         "no capacity in any region)")
+
+    def test_an_unusable_envelope_falls_back_too(self):
+        truncated = '{"schema_version": 1, "error": {"message": "batch_no_capacity"'
+        self.assertEqual(S.capacity_diagnostic(result(stdout=truncated, stderr="batch_no_capacity")),
+                         "fleet at capacity (batch_no_capacity)")
+        self.assertEqual(S.capacity_diagnostic(result(stdout=truncated)),
+                         "fleet at capacity (no detail)")
+        not_an_object = result(stderr='{"error": "batch_no_capacity"}')
+        self.assertEqual(S.capacity_diagnostic(not_an_object),
+                         'fleet at capacity ({"error": "batch_no_capacity"})')
+
+    def test_nothing_usable_still_says_capacity(self):
+        self.assertEqual(S.capacity_diagnostic(result(stdout="batch_no_capacity")),
+                         "fleet at capacity (no detail)")
+        submit_line_only = result(stderr="klt: batch job klt-sim-1 submitting to "
+                                         "<bucket>/jobs/klt-sim-1\nbatch_no_capacity\n")
+        self.assertEqual(S.capacity_diagnostic(submit_line_only),
+                         "fleet at capacity (batch_no_capacity; staged job klt-sim-1)")
+        self.assertEqual(S.capacity_diagnostic(result(
+            stdout="batch_no_capacity",
+            stderr="klt: batch job klt-sim-1 submitting to <bucket>/jobs/klt-sim-1\n")),
+            "fleet at capacity (staged job klt-sim-1)")
+
+    def test_a_report_document_is_read_as_that_alone(self):
+        """A valid report (one document, no `error` object) whose corners carry
+        the refusal is not an envelope: the stderr fallback applies."""
+        report = result(stdout=json.dumps({"corners": [{"status": "error", "diagnostics": [
+            {"code": "batch_no_capacity", "message": "no capacity in any"}]}]}),
+                        stderr="klt: batch job klt-sim-1 submitting to <bucket>/jobs/klt-sim-1\n")
+        self.assertEqual(S.capacity_diagnostic(report),
+                         "fleet at capacity (staged job klt-sim-1)")
+        self.assertEqual(S.capacity_diagnostic(result(stdout=json.dumps(
+            {"corners": [], "error": {"code": "batch_no_capacity", "limit": "spot_pools"}}))),
+            "fleet at capacity (batch_no_capacity, limit spot_pools)")
+
+    def test_one_bounded_line(self):
+        d = S.capacity_diagnostic(result(stdout=json.dumps({"error": {
+            "code": "batch_no_capacity", "message": "line one\nline two\n" + "x" * 1000}})))
+        self.assertEqual(d, "fleet at capacity (batch_no_capacity: line one line two " + "x" * 279
+                         + "...)")
+        self.assertLessEqual(len(d), len("fleet at capacity (batch_no_capacity: )") + S.DIAGNOSTIC_MAX)
+
+    def test_staged_job_is_the_last_submit_line_or_absent(self):
+        twice = result(stderr="klt: batch job a submitting to x\nklt: batch job b submitting to y\n")
+        self.assertEqual(S.staged_job_id(twice), "b")
+        self.assertIsNone(S.staged_job_id(result()))
+        self.assertIsNone(S.staged_job_id(result(stderr="klt: batch a submitting to x")))
+
+
+class RefusedForCapacity(unittest.TestCase):
+    def test_non_usable_exit_with_a_capacity_marker(self):
+        self.assertTrue(S.refused_for_capacity(STDOUT_REFUSAL, (0, 3)))
+        self.assertTrue(S.refused_for_capacity(STDERR_REFUSAL, (0, 3)))
+
+    def test_usable_exit_is_never_a_refusal(self):
+        self.assertFalse(S.refused_for_capacity(result(3, stdout="batch_no_capacity"), (0, 3)))
+
+    def test_other_failures_are_left_to_the_caller(self):
+        self.assertFalse(S.refused_for_capacity(BAD, (0, 3)))
+        self.assertFalse(S.refused_for_capacity(
+            result(stderr="klt: batch job a submitting to x\nupload denied"), (0, 3)))
 
 
 class ResolveKlt(unittest.TestCase):
