@@ -20,11 +20,11 @@
     },
     "8.analog": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:a153514585972961fc299d129a5c5b60501deb8f4f78cf4ec29431d6cff511c7"
+      "content_hash": "sha256:cb6b4baafd93363b354dbf24e9b3ea3305ed9eccb61fe74178a3677d06730073"
     },
     "8.digital": {
       "file": "signoff/evidence/characterization-report.json",
-      "content_hash": "sha256:a153514585972961fc299d129a5c5b60501deb8f4f78cf4ec29431d6cff511c7"
+      "content_hash": "sha256:cb6b4baafd93363b354dbf24e9b3ea3305ed9eccb61fe74178a3677d06730073"
     },
     "9.analog": {
       "file": "signoff/evidence/attest-item9-analog.json",

@@ -888,11 +888,16 @@ the unit's own working directory and the returned streams become its log, so
 local run.
 
 ```
-python3 sim/run_corners.py pfd-cp --executor batch      # explicit
+python3 sim/run_corners.py pfd-cp --executor batch      # explicit; the full 45-point grid, one job per point
 KLT_SIM_BACKEND=batch python3 sim/run_corners.py pfd-cp # chosen automatically for cp
 python3 sim/run_corners.py pfd-cp --executor batch --batch-transients-per-shard 5  # the default, explicit
-python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8       # once the runner honours the pool
+python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --supply-tol 0 \
+  --subset-reason "#625 nominal point" --supersedes 20261225-231501-edafc9b
 ```
+
+The full-grid commands submit one fleet job per point and run them
+sequentially. Using the measured nominal-point wall time of 1,809 s for each
+of the 45 points gives an estimate of 22.6 hours of fleet job time (#250).
 
 - **Sharded `cp` points (issue #625)**: a whole `cp` point in one deck outruns
   the fleet's whole-job ceiling (`BATCH_MAX_JOB_SECONDS`, 3600 s on the
@@ -917,48 +922,70 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   `cp.timeout_s` stays the whole-point local timeout (21600 s for
   `pfd-cp`); `cp.shard_timeout_s` (1800 s for `pfd-cp`, or `cp.timeout_s`
   capped at `cp_klt.DEFAULT_SHARD_TIMEOUT_S` when omitted) is the
-  **per-shard-deck** budget on this route.
-- **What the fleet does with the shards (measured 2026-11-30)**: the fleet's
-  deck-list runner (image `klt` 0.9.0) ran every request with a **pool of 2**
-  whatever `options.max_workers` said -- asked for 8, ran 2 (job
-  `klt-sim-b78c29874f2a`); asked for 1, ran 2 (`klt-sim-dbbb3d157038`); each
-  job's report says `max_workers: 2` -- and a 3.2 us / 5 ps transient costs
-  about **72 s** on that pool (71-77 s per one-transient deck;
-  `cp_klt.FLEET_TRANSIENT_S`). So the 27 shards of `pfd-cp`'s nominal point
-  are about 85 min in one job, and three submitted runs (jobs
-  `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`, `klt-sim-3be9f3d53e97`) were
-  each killed at the 3600 s ceiling with 20 of 27 shards done and every unit
-  `batch_job_timeout`. Two things that did **not** matter: the thread count
-  (pinning each deck to one thread made it 90 s instead of 72 s, job
-  `klt-sim-f9dccabaf0ee`, so the route ships the repo's `.spiceinit`
-  untouched) and `options.ngspice_init` (ignored by that runner for a deck
-  unit: a job declaring it ran with ngspice's defaults, no `hsa`, SPARSE not
-  KLU, job `klt-sim-b78c29874f2a`; a unit-staged `.spiceinit` input is the
-  one init it honours, and is what this route ships).
-- **A bound from the measured pool, refused by the harness**: the point's
-  whole-job bound schedules its indivisible shard decks (at 72 s per
-  transient) onto at most `min(--batch-in-job-workers, options.max_workers)`
-  concurrent workers (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 2), then
-  applies x1.25 plus 300 s to the scheduled makespan: **6600 s** for
-  `pfd-cp`'s nominal point (27 shards over 2 workers: 14 shards on the
-  busier worker). Over the fleet's ceiling on the default `sim` profile
+  **per-shard-deck** budget on this route. Before staging, the harness checks
+  each shard's estimated cost, including its operating point or diagnostic
+  re-runs, against that timeout. An oversized shard prevents submission of
+  the entire point even when the whole job fits the fleet ceiling.
+- **What the fleet does with the shards (measured 2026-11-30 and
+  2026-12-25)**: from `klt` 0.10.0 the deck-list runner gives a request the pool
+  it asks for (job `klt-sim-9062aed27879`: asked for 8; its report says
+  `max_workers: 8`). On 2026-11-30 the runner (image `klt` 0.9.0) ran
+  every request with a **pool of 2** whatever `options.max_workers` said --
+  asked for 8, ran 2 (job `klt-sim-b78c29874f2a`); asked for 1, ran 2
+  (`klt-sim-dbbb3d157038`) -- at which pool the 27 shards of `pfd-cp`'s
+  nominal point are about 85 min in one job, and three submitted runs (jobs
+  `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`, `klt-sim-3be9f3d53e97`)
+  were each killed at the 3600 s ceiling with 20 of 27 shards done and every
+  unit `batch_job_timeout`. A 3.2 us / 5 ps transient costs about
+  **90 s** with 8 one-thread shard decks in flight
+  (`cp_klt.FLEET_TRANSIENT_S`; a five-transient shard 450 s, the first
+  with the operating point 447 s, job `klt-sim-9062aed27879`, `c7i.4xlarge`), 72 s unpinned
+  at a pool of 2 and 60 s as one deck alone. **The pool needs the pin:**
+  unpinned, each `ngspice` starts an OpenMP team of its own, and eight of
+  them on a 16-vCPU instance collapse -- job `klt-sim-b4bc2a9494a4`
+  (`m6i.4xlarge`, 2026-12-25) ran eight shard decks for their whole 1800 s
+  budgets with the first transient at 268 ns of 3.2 us, and was killed at
+  its stated bound with nothing recovered. So for a `cp` point's shard decks
+  the route ships the repo's `.spiceinit` with `set num_threads=1` appended
+  (`cp_klt.shard_spiceinit`); the pin had cost 90 s against 72 s at the pool
+  of 2 (job `klt-sim-f9dccabaf0ee`), which is why it was not shipped then,
+  and it changes nothing for unsharded sets or the local path. What did
+  **not** matter: `options.ngspice_init` (ignored by the 0.9.0 runner for a
+  deck unit: a job declaring it ran with ngspice's defaults, no `hsa`, SPARSE
+  not KLU, job `klt-sim-b78c29874f2a`; a unit-staged `.spiceinit` input is
+  the init it honours, and is what this route ships).
+- **A bound from the measured pool, refused by the harness when it does not
+  fit**: the point's whole-job bound schedules its indivisible shard decks
+  (at `cp_klt.FLEET_TRANSIENT_S` per transient) onto at most
+  `min(--batch-in-job-workers, options.max_workers)` concurrent workers
+  (default `cp_klt.MEASURED_IN_JOB_WORKERS` = 8, the pool the runner
+  gives), then applies x1.25 plus 300 s to the scheduled makespan:
+  **2550 s** for `pfd-cp`'s nominal point (27 shards over 8 workers: 4
+  waves), which fits the fleet's ceiling on the default `sim` profile
   (`executor.BATCH_IMAGE_PROFILE_CEILING_S["sim"]`, the one mapping of
-  issue #639), and the route **refuses the point itself**
-  -- `CpBatchError` naming the bound, the ceiling and the knob, before any
-  deck is written or anything is billed, never a local run. It does not lean
-  on `klt` for this: `klt` assesses and enforces its ceiling on the corner
-  path only, and a deck-list request is launched whatever
-  `batch.job_ceiling_check` says (a probe stating a 6420 s bound under
-  `enforce` was submitted and ran, job `klt-sim-bed1d405999d`). The request
-  still states the bound under `enforce`, and still asks for
-  `options.max_workers` = `min(shards, cp_klt.FLEET_PHYSICAL_CORES)` (8 being
-  the physical-core count of the fleet's smallest `sim` instance), for a
-  runner that acts on them: with that pool the nominal point is bound at
-  2100 s (4 waves of 360 s), about 25 min, and `--batch-in-job-workers 8`
-  submits it. Passing an override above `options.max_workers` is capped at
-  the pool the request actually asks for. The record's execution note
-  carries the shard count, both knobs, the stated bound, the pool the job's
-  report shows and the shard durations.
+  issue #639) -- the job took 1809 s (2026-12-25). Over that ceiling, and the
+  route **refuses the point itself** -- `CpBatchError` naming the bound, the
+  ceiling and the knob, before any deck is written or anything is billed,
+  never a local run: at the pool of 2 the 0.9.0 runner gave, the same point
+  is bound at 8175 s. It does not lean on `klt` for this:
+  `klt` assesses and enforces its ceiling on the corner path only, and a
+  deck-list request is launched whatever `batch.job_ceiling_check` says (a
+  probe stating a 6420 s bound under `enforce` was submitted and ran, job
+  `klt-sim-bed1d405999d`). The request still states the bound under
+  `enforce` -- and the bound is also the job's kill time (`job.json`'s
+  `timeout_seconds`, clamped to the ceiling), so the record of 2026-12-25 was
+  run with `--batch-in-job-workers 4` and the then-current 72 s estimate
+  (a 3450 s bound) until the pinned cost at 8 was measured. At 90 s the
+  same four-worker assumption gives 4238 s and the harness refuses it. The
+  request asks for `options.max_workers` = `min(shards,
+  cp_klt.FLEET_PHYSICAL_CORES)` (8 being the physical-core count of the
+  fleet's smallest `sim` instance). Passing an override above
+  `options.max_workers` is capped at the pool the request actually asks
+  for. The record's execution note carries the shard count, both knobs, the
+  stated bound, the pool the job's report shows and the shard durations.
+  Each checkpointed job also carries the cost used for its bound and the
+  thread pin shipped with its decks. On resume, the note identifies jobs
+  with different settings and omits details absent from older checkpoints.
 - **Selection**: on a host that exports `KLT_SIM_BACKEND=batch`, a `cp` or an
   `ac` manifest with no `--executor`/`"executor"` key resolves to `batch`
   (`executor.resolve_name`): both are cheap decks, so the dispatch-host rule (a
@@ -1065,6 +1092,15 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   gives (`sim/loop-ac/records/20260904-204534-3fcd920.md`, tt/27 degC:
   452.3 kHz / 56.0 deg, 219.4 kHz / 49.0 deg, 303.9 kHz / 53.7 deg,
   678.6 kHz / 53.8 deg).
+- **Fleet status of the sharded `cp` route (2026-12-25)**: proven end to end on
+  a whole point. `sim/pfd-cp/records/20261225-231501-edafc9b.md` (job `klt-sim-9062aed27879`, `c7i.4xlarge` spot,
+  default `sim` profile, runner klt 0.10.0, ngspice 47; 27 pinned shard
+  decks at the pool of 8 the report shows; 1809 s of job wall;
+  12061 s of engine time; PASS): all 136 declared dumps of the
+  `pfd-cp` nominal point came back, and the unchanged judge and reducer read
+  them. A first run of the same request without the pin (job
+  `klt-sim-b4bc2a9494a4`) was killed at its bound with no transient
+  finished (above).
 - **Tests**: `sim/tests/test_cp_klt.py` (`cp`, `ac` and bare decks: mocked
   `klt`, stdlib only), `sim/tests/test_measure_batch.py` (mocked `klt`, stdlib only).
 - **Fleet status (2026-11-30)**: proven end to end. The fleet runner (image
@@ -1084,13 +1120,13 @@ python3 sim/run_corners.py pfd-cp --executor batch --batch-in-job-workers 8     
   recovering nothing. `klt sim`'s ceiling check only warns by default, and
   for a deck-list request it does not even do that (above), so an over-long
   deck is launched and then lost. On the fleet a `cp` transient (3.2 us at
-  5 ps) takes about 72 s; a whole `cp` point is 135 of them, about 2.7 h in
-  one engine and about 85 min as the 27 shards of one job at the runner's
-  measured pool of 2 -- over the ceiling either way, so `pfd-cp --executor
-  batch` refuses the point and mints no record until the runner gives the
-  request the pool it asks for (issue #625; see "What the fleet does with
-  the shards"). Size a `cp` deck to the ceiling, as `sim/pfd-cp-smoke/`
-  does. A transient `measure` deck is bound
+  5 ps) takes about 90 s at the pool the route asks for; a whole `cp`
+  point is 135 of them, about 3.4 h in one engine -- over the ceiling
+  as one deck -- and 1809 s as the 27 pinned shards of one job, which fits
+  it (issue #625; see "What the fleet does with the shards"). The bound the
+  route states is the job's kill time, so it still refuses a point whose
+  bound does not fit. Size a one-deck `cp` to the ceiling, as
+  `sim/pfd-cp-smoke/` does. A transient `measure` deck is bound
   the same way: on the fleet 1 us of the oscillating closed loop costs about
   83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
   is about 1.9 h in one engine and cannot be the one deck this route submits

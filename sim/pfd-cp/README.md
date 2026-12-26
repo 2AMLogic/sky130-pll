@@ -25,6 +25,10 @@ power and ratifies nothing; both rows stay DRAFT.
 - `../pfd-cp-smoke/` -- the **one-deck batch-route smoke** (issue #290): this
   campaign's nominal point cut to the VCTRL 0.5 VDD row, run once through the
   `klt sim` fleet route to prove it end to end. Also its own slug.
+- `records/20261225-231501-edafc9b.md` -- the **nominal point** (tt, 27 degC, 1.80 V; all 135
+  transients) run once through the sharded batch route as one fleet job
+  (issue #625): **PASS**. A one-point subset of the grid, recorded as such;
+  not the grid.
 
 The 45-point grid is tt/ff/ss/fs/sf x -40/27/125 degC x 1.62/1.80/1.98 V.
 The compliance rule (both plateau magnitudes within 10 % of midrail, expected
@@ -35,12 +39,17 @@ interpolated.
 ## Reproduction
 
 ```sh
-python3 sim/run_corners.py pfd-cp                     # full 45-point grid, writes a record
-python3 sim/run_corners.py pfd-cp-resolution          # nominal 2.5 ps vs 5 ps diagnostic
+python3 sim/run_corners.py pfd-cp --executor batch      # full 45-point grid: one fleet job per point (#250)
+python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --supply-tol 0 \
+  --subset-reason "#625 nominal point" --supersedes 20261225-231501-edafc9b
+python3 sim/run_corners.py pfd-cp-resolution            # nominal 2.5 ps vs 5 ps diagnostic
 ```
 
-Each point is 135 transients of ~3.1 us at 5 ps, so the full grid is long
-enough that it belongs on a fleet, not on a shared dispatch host.
+Each point is 135 transients of ~3.1 us at 5 ps, about 90 s each on the
+fleet at the pool the route asks for, so the full grid is long enough that it
+belongs on a fleet, not on a shared dispatch host: one point is one job of
+about 30 min there (measured 2026-12-25, below), so the 45-point grid is
+45 such jobs, about 22.6 h of job wall run one after another.
 
 ### Execution backend: the sharded batch route (issues #290 and #625)
 
@@ -55,58 +64,84 @@ nonzero; it never falls back to a local run of the grid. See
 `sim/harness/README.md`, "Batch-fleet route (`cp`, `measure`, `ac`, bare plumbing)".
 
 **One point is one job of shard decks (#625).** A whole point is 135
-transients, about 72 s each on the fleet (measured 2026-11-30; the #290
-one-deck smoke, job `klt-sim-b8458ac51413`, had put it at about 60 s), so
-about 2.7 h in one engine, against the fleet's whole-job ceiling of 3600 s
-(`BATCH_MAX_JOB_SECONDS` on the default `sim` profile; a job killed there
-returns every unit `batch_job_timeout` and recovers nothing). The route
-cuts a point's transients, in execution order, into shards of at most
-`--batch-transients-per-shard` (default 5: 27 shards, about 6 fleet minutes
-each), the operating point in the first, each shard being the point's own
-patched netlist with only its share of the `.control` block, and submits
-the 27 shards as one job, asking for a pool of 8 workers (the fleet
-instance's physical cores), in which the point is about 25 min.
-`cp.timeout_s` (21600 s) remains the local whole-point timeout;
-`cp.shard_timeout_s` (1800 s) is the per-shard-deck budget on this route.
+transients, about 90 s each on the fleet with 8 shard decks in
+flight (measured 2026-12-25; 72 s at a pool of 2 on 2026-11-30, and the #290
+one-deck smoke, job `klt-sim-b8458ac51413`, had put a deck alone at about
+60 s), so about 3.4 h in one engine, against the fleet's whole-job
+ceiling of 3600 s (`BATCH_MAX_JOB_SECONDS` on the default `sim` profile; a
+job killed there returns every unit `batch_job_timeout` and recovers
+nothing). The route cuts a point's transients, in execution order, into
+shards of at most `--batch-transients-per-shard` (default 5: 27 shards),
+the operating point in the first, each shard being the point's own patched
+netlist with only its share of the `.control` block, and submits the 27
+shards as one job, asking for a pool of 8 workers (the fleet instance's
+physical cores). The fleet's runner gives it that pool (from `klt` 0.10.0;
+before, it ran 2 whatever was asked), each deck pinned to one thread
+(`set num_threads=1` appended to the shipped `.spiceinit`: unpinned, eight
+`ngspice` processes oversubscribe the instance and a transient does not
+finish in half an hour), and the nominal point took 1809 s of job wall:
+a five-transient shard ran 450 s and the first, with the operating
+point, 447 s. `cp.timeout_s` (21600 s) remains the local whole-point
+timeout; `cp.shard_timeout_s` (1800 s) is the per-shard-deck budget on this
+route.
 
-**Status as of 2026-11-30: the route is proven end to end on the fleet, the
-shards are built and submitted, and the fleet's runner does not run them
-concurrently.** The earlier blockers are gone. The fleet runner's `klt`
-accepts `decks[]` (2AMLogic/klayout-tools#3303 closed; accepted on the
-fleet from 2026-11-04), and the deck the harness shipped for the smoke
-(netlisted through `klt netlist`, xschem 3.4.7) carries evaluated xschem
-geometry, where the 2026-11-04 attempt (job `klt-sim-bc6f8d97d18b`) had
-carried 354 unevaluated `expr()` device parameters
-(2AMLogic/klayout-tools#4891). The one-point smoke `../pfd-cp-smoke/` --
-this campaign's nominal point (tt/27 C/1.80 V) cut to one deck, its VCTRL
-0.5 VDD row -- **passed**: record
-`sim/pfd-cp-smoke/records/20261130-033845-43995c2.md`, job
-`klt-sim-b8458ac51413` (`c7i.4xlarge`, spot, ngspice 47), all 16 declared
-dumps returned and reduced by the unchanged `cpmeasure` reducer, operating
-point equal to a local run's to the printed digits.
+**Status as of 2026-12-25: the nominal point has run once through the route as
+one job and passed.** Record `records/20261225-231501-edafc9b.md`, job `klt-sim-9062aed27879` (`c7i.4xlarge`,
+spot, default `sim` profile, runner klt 0.10.0 / client klt 0.10.12.dev16+g9ff9a5764e1a,
+ngspice 47): 1809 s of job wall, the job's report saying the pool that ran
+was 8, all 136 declared dumps (the operating point and the 135
+transients) returned, judged by the unchanged `runner.judge` and reduced by
+the unchanged `cpmeasure` reducer: **1/1 PASS**, every coordinate settled. The operating point (NB 0.65229 V, PB 0.71265 V, IREF -1.8074e-06 A) equals the `pfd-cp-smoke` record's to the printed digits. It is a
+one-point subset of the grid (tt / 27 degC / 1.80 V), recorded as such; no
+other PVT point is measured by it.
 
-What the sharded run then established, on three submitted nominal-point
-jobs (jobs `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
-`klt-sim-3be9f3d53e97`, each killed at the 3600 s ceiling with 20 of 27
-shards done) and three one-deck probe jobs, is that **the fleet's deck-list
-runner (image `klt` 0.9.0) runs every request with a pool of 2 workers,
-whatever `options.max_workers` asks for** (asked for 8, ran 2, job
-`klt-sim-b78c29874f2a`; asked for 1, ran 2, job `klt-sim-dbbb3d157038`).
-At that pool the 27 shards are about 85 min in one job, over the ceiling,
-and no shard sizing changes that: the thread count is not the cause (a
-one-thread pin made a transient 90 s instead of 72 s, job
-`klt-sim-f9dccabaf0ee`), and `klt` does not enforce its ceiling for a
-deck-list request (a 6420 s bound under `enforce` was launched, job
-`klt-sim-bed1d405999d`). The route therefore states the point's bound from
-scheduling its indivisible shards over the measured pool (6600 s) and
-**refuses the point itself** before anything is submitted or billed, naming
-the cause; `--batch-in-job-workers 8` states the pool a runner that honours
-the request gives (the point is then bound at 2100 s) and submits it. **No
-`pfd-cp` record exists**: the nominal
-point has not completed on the fleet. **Do not run the 45-point grid** until
-the runner honours the pool (or the ceiling is raised, which is a fleet
-decision); `pfd-cp --executor batch` refuses every point until then, by
-design.
+The submitted revision `edafc9b8` used 72 s per transient and
+`--batch-in-job-workers 4`. The busiest worker was scheduled for seven
+five-transient decks, giving the recorded bound of 3450 s
+(35 × 72 s × 1.25 + 300 s). At eight workers that estimate gave 2100 s,
+291 s above the observed wall time. The current default uses the measured
+90 s per transient at eight workers and gives a 2550 s bound.
+
+**History (2026-11-30).** The route was first proven end to end on the
+fleet by the one-point smoke `../pfd-cp-smoke/` -- this campaign's nominal
+point (tt/27 C/1.80 V) cut to one deck, its VCTRL 0.5 VDD row -- which
+**passed**: record `sim/pfd-cp-smoke/records/20261130-033845-43995c2.md`,
+job `klt-sim-b8458ac51413` (`c7i.4xlarge`, spot, ngspice 47), all 16
+declared dumps returned and reduced by the unchanged `cpmeasure` reducer,
+operating point equal to a local run's to the printed digits. (The fleet
+runner's `klt` had come to accept `decks[]`, 2AMLogic/klayout-tools#3303,
+and the deck the harness shipped, netlisted through `klt netlist`, xschem
+3.4.7, carries evaluated xschem geometry, where the 2026-11-04 attempt, job
+`klt-sim-bc6f8d97d18b`, had carried 354 unevaluated `expr()` device
+parameters, 2AMLogic/klayout-tools#4891.) The sharded run then found that
+**the fleet's deck-list runner (image `klt` 0.9.0) ran every request with a
+pool of 2 workers, whatever `options.max_workers` asked for** (asked for 8,
+ran 2, job `klt-sim-b78c29874f2a`; asked for 1, ran 2, job
+`klt-sim-dbbb3d157038`). At that pool the 27 shards are about 85 min in one
+job, over the ceiling, and no shard sizing changed that: three submitted
+nominal-point jobs (jobs `klt-sim-b0c296051f8d`, `klt-sim-8d3382295f4f`,
+`klt-sim-3be9f3d53e97`) were each killed at the 3600 s ceiling with 20 of
+27 shards done, and `klt` does not enforce its ceiling for a deck-list
+request (a 6420 s bound under `enforce` was launched, job
+`klt-sim-bed1d405999d`). A one-thread pin was tried and dropped: it made a
+transient 90 s instead of 72 s at that pool (job `klt-sim-f9dccabaf0ee`).
+No `pfd-cp` record existed until 2026-12-25.
+
+**The pool needs the pin (2026-12-25).** The runner image was rebuilt at `klt`
+0.10.0 and gives a request the pool it asks for, but the first run at that
+pool collapsed: job `klt-sim-b4bc2a9494a4` (`m6i.4xlarge`, 2026-12-25) ran
+eight unpinned shard decks at once, each `ngspice` with an OpenMP team of
+its own, and in 1800 s no deck finished its first transient (268 ns of
+3.2 us, about 350x slower than a deck alone); the job was killed at its
+stated bound with nothing recovered. The route now ships the repo's
+`.spiceinit` with `set num_threads=1` appended for a `cp` point's shard
+decks only (`cp_klt.shard_spiceinit`; unsharded sets and the local path are
+unchanged), and at the pool of 8 a transient costs 90 s. The
+harness still states each point's whole-job bound from the pool it assumes
+the runner gives (`--batch-in-job-workers`, default 8) and refuses a
+point whose bound exceeds the ceiling before anything is submitted or
+billed; a runner that gives fewer workers than asked for is a smaller knob
+value, not a code change.
 
 ## Evidence discipline
 
@@ -117,16 +152,17 @@ answered with a new record with a longer manifest window, not an edit.
 
 ## Status of the evidence (issue #250)
 
-- `pfd-cp` (45-point grid): **not run.** On the batch fleet one nominal
-  point's 135-transient sweep is about 72 s per 5 ps transient, about 2.7 h
-  in one engine and about 122 engine-hours for the grid (the 4 minutes per
-  transient and 9 hours per point quoted here before were the dispatch-host
-  estimate). As the 27 shard decks of one job it is about 85 min per point
-  at the fleet runner's measured pool of 2 workers -- over the 3600 s
-  ceiling, so the grid is 45 refused points today -- and about 25 min per
-  point, 45 jobs of about 19 h of job wall in all, at the pool of 8 the
-  request asks for. The grid waits on the runner honouring that pool (see
-  above); the route refuses each point until then.
+- `pfd-cp` (45-point grid): **the nominal point is run; the grid is not.**
+  Record `records/20261225-231501-edafc9b.md` (2026-12-25): tt / 27 degC / 1.80 V, all 135
+  transients, one fleet job of 1809 s (`klt-sim-9062aed27879`), **PASS** -- a one-point
+  subset, so no PVT dependence is measured. On the batch fleet one point's
+  135-transient sweep is about 90 s per 5 ps transient at the pool of
+  8: about 3.4 h in one engine (152 engine-hours for
+  the grid; the 4 minutes per transient and 9 hours per point quoted here
+  before were the dispatch-host estimate) and 1809 s of job wall as the
+  27 shard decks of one job. The grid is therefore 45 such jobs, about
+  22.6 h of job wall run one after another. The default shard size fits both
+  the per-deck timeout and the whole-job ceiling. Running the grid is #250.
 - `pfd-cp-resolution`: run once locally (a single nominal unit), record
   `sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`, then
   re-qualified under the re-pinned open_pdks `f6eeac7` on the batch fleet as

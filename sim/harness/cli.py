@@ -958,8 +958,9 @@ def build_parser() -> argparse.ArgumentParser:
             "cut into contiguous shards of one job, so that the decks can run "
             "concurrently inside the fleet's whole-job ceiling; default "
             f"{cp_klt_mod.DEFAULT_TRANSIENTS_PER_SHARD} (the 135-transient pfd-cp point "
-            "is 27 shards of about 6 fleet minutes). The value is recorded in the "
-            "record's execution note. Ignored by the local executor"
+            "ran as 27 shards of about 7.5 minutes each on the fleet). Each shard's "
+            "estimated runtime must fit its per-deck timeout. The execution note "
+            "records the shard size. Ignored by the local executor"
         ),
     )
     p.add_argument(
@@ -972,11 +973,11 @@ def build_parser() -> argparse.ArgumentParser:
             "fleet's runner is assumed to run at once inside a point's job, "
             "which the job's whole-job bound is stated from (issue #625). "
             f"Default {cp_klt_mod.MEASURED_IN_JOB_WORKERS}, the pool the fleet's "
-            "runner gave a deck-list request on 2026-11-30 whatever "
-            "`options.max_workers` asked for; at that pool the 135-transient "
-            "pfd-cp point is bound over the fleet's ceiling and is refused. "
-            "Pass the pool the runner gives once it honours the request "
-            "(8 on the fleet's smallest instance) and the point is submitted. "
+            f"runner gives a deck-list request that asks for it (measured "
+            f"{cp_klt_mod.MEASURED_DATE}); at that pool the 135-transient "
+            "pfd-cp point fits the fleet's whole-job ceiling. A smaller pool "
+            "states a longer bound, and one over the ceiling is refused "
+            "before anything is submitted. "
             "The value is recorded in the record's execution note. Ignored by "
             "the local executor and by non-`cp` manifests"
         ),
