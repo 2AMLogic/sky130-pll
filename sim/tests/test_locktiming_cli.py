@@ -25,9 +25,25 @@ from harness import evidence_store as E  # noqa: E402
 from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_execution import fake_put  # noqa: E402
+from test_klt_submit import (  # noqa: E402
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
+)
 from test_locktiming import manifest, waves  # noqa: E402
 
 NETLIST = "* f\nV1 VDD GND @VDD@\n.lib /x/sky130.lib.spice tt\n.end\n"
+REFUSED = ("batch backend failed: error: 12 vCPU(s) already running + 8 requested exceeds "
+           "BATCH_MAX_VCPU=16")
+
+
+def staged(n):
+    """The job id the fake's n-th `klt sim` invocation staged."""
+    return f"klt-sim-{n:012x}"
+
+
+def refusal(n):
+    """The diagnostic the harness prints for the n-th invocation's refusal."""
+    return (f"fleet at capacity (batch_no_capacity, limit shared_vcpu_budget: {REFUSED}; "
+            f"staged job {staged(n)})")
 
 
 def wave_json(w, drop=(), nonuniform=False, truncate=False):
@@ -49,12 +65,28 @@ class FakeKlt:
     def __init__(self, mode=None):
         self.mode, self.calls = mode, []
 
+    def refused(self):
+        """A launch the fleet refused, as today's client reports it: the submit
+        progress line, then the indented error envelope, both on stderr; every
+        attempt staged a fresh job."""
+        job = staged(len(self.calls))
+        return NS(returncode=1, stdout="", stderr=(
+            f"klt: batch job {job} submitting to <bucket>/jobs/{job}\n" + json.dumps({
+                "schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
+                                               "limit": "shared_vcpu_budget",
+                                               "message": REFUSED}}, indent=2) + "\n"))
+
     def __call__(self, cmd, **_):
         self.calls.append(cmd)
         if self.mode == "boom":
             return NS(returncode=1, stdout="", stderr="no credentials")
-        if self.mode == "capacity" or (self.mode == "capacity_once" and len(self.calls) == 1):
+        if callable(self.mode):
+            return self.mode(f"job-{len(self.calls)}")
+        first = len(self.calls) == 1
+        if self.mode == "capacity" or (self.mode == "capacity_once" and first):
             return NS(returncode=1, stderr="", stdout='{"error": {"message": "batch_no_capacity"}}')
+        if self.mode == "capacity_staged" or (self.mode == "capacity_staged_once" and first):
+            return self.refused()
         req, out = json.loads(Path(cmd[2]).read_text()), Path(cmd[cmd.index("-o") + 1])
         kw = {"missing_trace": dict(drop=("tick",)), "nonuniform": dict(nonuniform=True),
               "truncated": dict(truncate=True)}.get(self.mode, {})
@@ -69,6 +101,9 @@ class FakeKlt:
                          self.mode == "refusal")}
                 if self.mode == "corner_error" and p == "ss":
                     c.update(status="error", diagnostics=[{"code": "timeout", "message": "t/o"}])
+                if self.mode == "nonconvergence":
+                    c.update(status="error", diagnostics=[{"severity": "error", "code": "nonconvergence",
+                                                           "message": "time step too small"}])
                 wave = wave_json(waves(), **kw)
                 if self.mode == "short_row" and p == "ss":
                     wave = {
@@ -84,7 +119,7 @@ class FakeKlt:
         if self.mode == "unmeasured":  # real klt: exit 4 when no measurement is requested
             rep["coverage"] = {"nothing_checked": True,
                                "nothing_checked_reasons": ["no_requested_measurements"]}
-        return NS(returncode=4 if self.mode in ("refusal", "exit4", "unmeasured") else 0,
+        return NS(returncode=4 if self.mode in ("refusal", "exit4", "unmeasured", "nonconvergence") else 0,
                   stdout=json.dumps(rep), stderr="")
 
 
@@ -247,11 +282,136 @@ class Run(Base):
 
     def test_capacity_retry_then_fail(self):
         k = FakeKlt("capacity_once")
-        self.assertEqual((self.fix(runner=k)[0], len(k.calls)), (0, 3))
+        rc, out, err = self.fix(runner=k)
+        self.assertEqual((rc, len(k.calls)), (0, 3), err)
+        self.assertEqual(out.count("fleet at capacity (batch_no_capacity); retry 1/30 in 120s"), 1)
+        self.assertEqual(self.rec()["jobs"][0]["job_id"], "job-2")
         k = FakeKlt("capacity")
-        self.fix(runner=k, fresh=True)
-        self.assertEqual(len(k.calls), 62)  # 31 attempts per group, then recorded failure
-        self.assertIn("capacity", self.rec()["jobs"][0]["failure"])
+        rc, out, err = self.fix(runner=k, fresh=True)
+        self.assertEqual((rc, len(k.calls)), (0, 62), err)  # 31 attempts per group, then recorded failure
+        job = self.rec()["jobs"][0]
+        self.assertEqual(job["failure"], "klt sim exit 1: fleet at capacity (batch_no_capacity)")
+        self.assertIsNone(job["job_id"])
+        # the older client's refusal on stdout is still archived
+        self.assertTrue(all(any(n.endswith("/report.json") for n in names) for names in self.puts[-2:]),
+                        self.puts)
+
+    def test_exit4_report_after_a_capacity_wait_preserves_the_simulator_result(self):
+        for mode, status, reason in (
+                ("unmeasured", L.OK, None),
+                ("nonconvergence", L.SIM_FAILED, "klt sim exit 4 (nonconvergence: time step too small)")):
+            with self.subTest(mode=mode):
+                klt = FakeKlt("capacity_staged")
+
+                def runner(cmd, **kw):
+                    if len(klt.calls) < 30:
+                        return klt(cmd, **kw)
+                    klt.mode = mode
+                    proc = klt(cmd, **kw)
+                    proc.stderr = (f"klt: batch job {staged(31)} submitting to x\n"
+                                   "klt: waiting for capacity (batch_no_capacity)\n")
+                    return proc
+
+                rc, _, err = self.fix(cands=self.cands[:1], runner=runner, fresh=True)
+                self.assertEqual((rc, len(klt.calls)), (0, 31), err)
+                rec = self.rec()
+                job, = rec["jobs"]
+                row, = rec["candidates"][0]["rows"]
+                self.assertEqual((job["failure"], row["status"]), (reason, status))
+                self.assertEqual((job["job_id"], job["engine_version"]), ("job-31", "46"))
+                if reason:
+                    self.assertEqual(row["reason"], reason)
+
+    def failed_job_after_wait(self, response):
+        klt = FakeKlt(response)
+        rc, out, err = self.fix(cands=self.cands[:1], runner=klt, fresh=True)
+        self.assertEqual((rc, len(klt.calls)), (0, 31), err)
+        rec = self.rec()
+        job, = rec["jobs"]
+        row, = rec["candidates"][0]["rows"]
+        self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
+        return job, out
+
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        job, _ = self.failed_job_after_wait(collection_failure_after_wait)
+        self.assertEqual(job["failure"], "no usable report: job finished but the artifact download was denied")
+        self.assertIsNone(job["job_id"])
+        job, _ = self.failed_job_after_wait(plain_collection_failure)
+        self.assertIn(COLLECT_ERROR, job["failure"])
+        self.assertNotIn("fleet at capacity", job["failure"])
+        self.assertIsNone(job["job_id"])
+
+    def test_exhausted_wait_records_final_refusal_and_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                job, out = self.failed_job_after_wait(response)
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-1); retry 1/30 in 120s", out)
+                self.assertEqual(job["job_id"], "job-31")
+                self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-31)")
+
+    def test_capacity_refusal_reported_by_a_corner_keeps_the_staged_job(self):
+        reason = "all requested Spot pools exhausted in us-east-1"
+        corner = {"status": "error", "diagnostics": [{"code": "batch_no_capacity", "message": reason}]}
+        for stderr_reason in ("all workers busy", ""):
+            with self.subTest(stderr_reason=stderr_reason):
+                proc = NS(returncode=1, stdout=json.dumps({"corners": [corner]}),
+                          stderr=f"klt: batch job job-final submitting to x\n{stderr_reason}\n")
+                rc, _, err = self.fix(cands=self.cands[:1], runner=lambda *args, **kw: proc, fresh=True)
+                self.assertEqual(rc, 0, err)
+                rec = self.rec()
+                job, = rec["jobs"]
+                row, = rec["candidates"][0]["rows"]
+                detail = stderr_reason or f"batch_no_capacity: {reason}"
+                self.assertEqual(job["job_id"], "job-final")
+                self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-final)")
+                self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
+
+    def test_refused_shard_records_final_job_and_corner_reason(self):
+        for coded in (False, True):
+            with self.subTest(coded=coded):
+                job, _ = self.failed_job_after_wait(
+                    lambda job_id: refused_shards(job_id, coded=coded, processes=["tt"]))
+                self.assertEqual(job["job_id"], "job-31")
+                self.assertIn("fleet at capacity", job["failure"])
+                self.assertIn("all workers busy", job["failure"])
+                self.assertIn("batch_no_capacity", job["failure"])
+                self.assertIn("staged job job-31", job["failure"])
+
+    def test_exhausted_refusal_names_the_bound_and_each_attempts_staged_job(self):
+        """Every retry line names the job that attempt staged. Once the retries
+        run out, the job record carries the final attempt's and its failure --
+        copied into each `SIM_FAILED` row's reason -- names the bound the fleet
+        hit, in the same words (issue #869)."""
+        k = FakeKlt("capacity_staged")
+        rc, out, err = self.fix(runner=k, fresh=True)
+        self.assertEqual((rc, len(k.calls)), (0, 62), err)
+        rec = self.rec()
+        for i, job in enumerate(rec["jobs"]):
+            self.assertEqual(job["job_id"], staged(31 * (i + 1)))
+            self.assertEqual(job["failure"], f"klt sim exit 1: {refusal(31 * (i + 1))}")
+            lines = [l for l in out.splitlines() if f"  {job['group']}: fleet at capacity" in l]
+            self.assertEqual([re.search(r"^(  \S+: fleet at capacity .*); retry (\d+)/30 in 120s$", l)
+                              .groups() for l in lines],
+                             [(f"  {job['group']}: {refusal(n)}", str(n - 31 * i))
+                              for n in range(31 * i + 1, 31 * (i + 1))])
+        rows = [r for c in rec["candidates"] for r in c["rows"]]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({r["status"] for r in rows}, {L.SIM_FAILED})
+        self.assertEqual({r["reason"] for r in rows}, {j["failure"] for j in rec["jobs"]})
+        for job in rec["jobs"]:
+            files = {p.name: p for p in (self.root / "sim" / "build" / "lockdet-timing").glob(
+                f"*/{job['group']}.*/*")}
+            self.assertEqual(sorted(files), ["body.spice", "request.json", "stderr.log"])
+            self.assertIn(f"klt: batch job {job['job_id']} submitting to",
+                          files["stderr.log"].read_text())
+
+    def test_a_later_success_keeps_its_own_provenance_after_a_staged_refusal(self):
+        k = FakeKlt("capacity_staged_once")
+        rc, out, err = self.fix(cands=self.cands[:1], runner=k)
+        self.assertEqual((rc, len(k.calls)), (0, 2), err)
+        job = self.rec()["jobs"][0]
+        self.assertEqual((job["group"], job["job_id"], job["failure"]), ("p1.c0_1.80v", "job-2", None))
+        self.assertIn(f"  p1.c0_1.80v: {refusal(1)}; retry 1/30 in 120s", out)
 
     def test_physical_class_needs_real_jobs(self):
         ok = {"jobs": [{"job_id": "j", "failure": None}]}
@@ -419,6 +579,31 @@ class Resume(Base):
     def groups(self):
         return sorted((self.tmp / "rec" / "groups").glob("*/*.json"))
 
+    def test_malformed_diagnostics_fail_waveform_only_group_and_resume_reruns_it(self):
+        for diagnostics in ({"code": "batch_runner_version"}, ["invalid entry"], [{}], None):
+            with self.subTest(diagnostics=diagnostics):
+                klt = FakeKlt("unmeasured")
+
+                def malformed(cmd, **kw):
+                    proc = klt(cmd, **kw)
+                    report = json.loads(proc.stdout)
+                    report["corners"][0]["diagnostics"] = diagnostics
+                    proc.stdout = json.dumps(report)
+                    return proc
+
+                rc, _, err = self.fix("--max-groups", "1", runner=malformed, fresh=True)
+                self.assertEqual(rc, 0, err)
+                first, = self.groups()
+                failed = json.loads(first.read_text())
+                self.assertIn("invalid diagnostics", failed["job"]["failure"] or "")
+                self.assertEqual(failed["job"]["job_id"], "job-1")
+                row, = failed["rows"]
+                self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, failed["job"]["failure"]))
+                rc, _, err = self.fix("--resume", "--max-groups", "1", runner=klt)
+                self.assertEqual((rc, len(klt.calls)), (0, 2), err)
+                new, = (json.loads(g.read_text()) for g in self.groups() if g != first)
+                self.assertEqual((new["supersedes"], new["rows"][0]["status"]), (first.stem, L.OK))
+
     def test_bounded_runs_resume_and_finalize(self):
         k1 = FakeKlt()
         rc, out, err = self.fix("--points", "all", "--split-temps", "--max-groups", "4",
@@ -456,6 +641,23 @@ class Resume(Base):
         new = [g for g in self.groups() if g != first][0]
         self.assertEqual(json.loads(new.read_text())["supersedes"], first.stem)
         self.assertTrue(first.is_file())
+
+    def test_a_refused_group_is_rerun_on_resume(self):
+        """A refusal is recorded as a failure, so `--resume` submits the group
+        again instead of skipping it as done; the new record supersedes the
+        refused one (issue #869)."""
+        rc, _, err = self.fix("--max-groups", "1", runner=FakeKlt("capacity_staged"))
+        self.assertEqual(rc, 0, err)
+        (first,) = self.groups()
+        refused = json.loads(first.read_text())["job"]
+        self.assertEqual((refused["job_id"], refused["failure"]),
+                         (staged(31), f"klt sim exit 1: {refusal(31)}"))
+        k = FakeKlt()
+        rc, _, err = self.fix("--resume", "--max-groups", "1", runner=k)
+        self.assertEqual((rc, len(k.calls), len(self.groups())), (0, 1, 2), err)
+        new = json.loads([g for g in self.groups() if g != first][0].read_text())
+        self.assertEqual((new["supersedes"], new["job"]["job_id"], new["job"]["failure"]),
+                         (first.stem, "job-1", None))
 
     def test_finalize_incomplete_grades_missing_as_not_pass(self):
         rc, out, err = self.fix("--points", "all", "--split-temps", "--max-groups", "2",

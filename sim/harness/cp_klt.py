@@ -137,7 +137,9 @@ from . import acmeasure as ac_mod
 from . import cpmeasure as cp_mod
 from . import executor as executor_mod
 from . import measure as measure_mod
-from .klt_submit import is_capacity_refusal, preflight_batch, resolve_klt, submit_with_capacity_retry
+from .klt_submit import (
+    preflight_batch, resolve_klt, submit_with_capacity_retry, terminal_capacity_diagnostic,
+)
 
 #: Executor name accepted by `run_corners.py --executor`.
 BATCH_EXECUTOR = "batch"
@@ -819,18 +821,20 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             report = json.loads(proc.stdout)
         except (ValueError, TypeError):
             report = None
-        if not isinstance(report, dict):
-            if proc.returncode not in _USABLE_EXIT and is_capacity_refusal(text):
-                raise CpBatchError(
-                    f"fleet refused the job for capacity after {attempt} retries: "
-                    f"{text.strip()[-1500:]}")
+        has_report = isinstance(report, dict)
+        if has_report:
+            (bdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
+        refusal = terminal_capacity_diagnostic(
+            proc, _USABLE_EXIT, has_results=has_report and bool(report.get("units")))
+        if refusal:
+            raise CpBatchError(f"{refusal}; gave up after {attempt} retries")
+        if not has_report:
             if _looks_like_decks_unsupported(text):
                 raise DecksUnsupported(
                     "the installed klt does not accept a decks[] request: "
                     f"{text.strip()[-1500:]}")
             raise CpBatchError(
                 f"klt sim exit {proc.returncode} with no JSON report: {text.strip()[-1500:]}")
-        (bdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
         error = report.get("error")
         if isinstance(error, dict) and not isinstance(report.get("units"), list):
             # klt's own error envelope: a request it refused before any launch
