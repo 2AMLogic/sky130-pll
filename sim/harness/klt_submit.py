@@ -30,6 +30,7 @@ DIAGNOSTIC_MAX = 400
 FIELD_MAX = 64
 
 _SUBMIT_LINE = re.compile(r"^klt: batch job (\S+) submitting to ", re.M)
+_WAIT_LINE = re.compile(r"^klt(?: sim)?: waiting for capacity\b")
 
 
 def _selected(klt, env):
@@ -93,10 +94,9 @@ def staged_job_id(proc):
 
 
 def _last_line(text) -> str:
-    """The last non-empty line of `text` that is not klt's submit progress line,
-    which names a job (`staged_job_id`) rather than a reason."""
+    """The last non-empty line, skipping klt submit and capacity-wait progress."""
     return next((l.strip() for l in reversed((text or "").splitlines())
-                 if l.strip() and not _SUBMIT_LINE.match(l)), "")
+                 if l.strip() and not (_SUBMIT_LINE.match(l) or _WAIT_LINE.match(l))), "")
 
 
 def _one_line(text, limit) -> str:
@@ -157,16 +157,19 @@ def capacity_diagnostic(proc) -> str:
 
 def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
                                  job_failure: str | None = None) -> str | None:
-    """Use the final error code or returned results to interpret a capacity
+    """Use the final error envelope or returned results to interpret a capacity
     marker. A job-level refusal supplies the reason when the envelope and
     stderr have none.
     """
     if not refused_for_capacity(proc, usable_exit):
         return None
     fields = _error_fields(proc.stdout, proc.stderr)
-    code = fields[0] if fields else ""
+    code, _, message = fields or ("", "", "")
     if code and code not in _CAPACITY_ERROR_CODES:
         return None
+    if not code and message and not is_capacity_refusal(message):
+        if not is_capacity_refusal(_last_line(proc.stderr)):
+            return None
     if has_results and not is_capacity_refusal(job_failure or ""):
         return None
     return _format_capacity_diagnostic(proc, fields, job_failure or "")

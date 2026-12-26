@@ -80,6 +80,12 @@ class TerminalCapacityDiagnostic(unittest.TestCase):
         self.assertEqual(S.terminal_capacity_diagnostic(STDERR_REFUSAL, (0, 3)),
                          S.capacity_diagnostic(STDERR_REFUSAL))
 
+    def test_a_legacy_error_message_takes_precedence_over_wait_progress(self):
+        proc = result(stdout=envelope(message="artifact download failed"),
+                      stderr="klt sim: waiting for capacity: last refusal: batch_no_capacity\n")
+        self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+        self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
 
 class SubmitWithCapacityRetry(unittest.TestCase):
     def test_predicate(self):
