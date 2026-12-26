@@ -152,26 +152,72 @@ answered with a new record with a longer manifest window, not an edit.
 
 ## Status of the evidence (issue #250)
 
-- `pfd-cp` (45-point grid): **the nominal point is run; the grid is not.**
-  Record `records/20261225-231501-edafc9b.md` (2026-12-25): tt / 27 degC / 1.80 V, all 135
-  transients, one fleet job of 1809 s (`klt-sim-9062aed27879`), **PASS** -- a one-point
-  subset, so no PVT dependence is measured. On the batch fleet one point's
-  135-transient sweep is about 90 s per 5 ps transient at the pool of
-  8: about 3.4 h in one engine (152 engine-hours for
-  the grid; the 4 minutes per transient and 9 hours per point quoted here
-  before were the dispatch-host estimate) and 1809 s of job wall as the
-  27 shard decks of one job. The grid is therefore 45 such jobs, about
-  22.6 h of job wall run one after another. The default shard size fits both
-  the per-deck timeout and the whole-job ceiling. Running the grid is #250.
-- `pfd-cp-resolution`: run once locally (a single nominal unit), record
-  `sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`, then
-  re-qualified under the re-pinned open_pdks `f6eeac7` on the batch fleet as
-  `sim/pfd-cp-resolution/records/20261201-013019-77885db.md` (#297; job
-  `klt-sim-9be11f111d1c`; supersedes the `c6d73a3` record). Both **failed**
-  identically: ngspice aborted the 2.5 ps diagnostic transients at the
-  +/-0.1 ns offsets ("Timestep too small" at `xx1.rstpre`, ~2.05-2.1 us), and
-  the harness marks the whole point incomplete, so neither record carries
-  operating-point, plateau or charge values. A follow-up needs
-  simulator-option control in the `cp` block (none exists today) or a
-  different diagnostic step; a rerun must name `20261201-013019-77885db` in
-  `--supersedes`.
+- `pfd-cp` (45-point grid): **driver stopped at 1/45 on 2026-12-26.**
+  Campaign `20261226-070849-bc00b17` covers tt/ff/ss/fs/sf x -40/27/125
+  degC x 1.62/1.80/1.98 V. It started with one sharded batch job per point:
+
+  ```sh
+  python3 sim/run_corners.py pfd-cp --executor batch --supersedes 20261225-231501-edafc9b
+  ```
+
+  The driver stopped at 09:26 UTC with `tt_-40c_1.62v` checkpointed as PASS
+  (job `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, all 27 shards passed,
+  2442 s of job wall). The next point, `tt_-40c_1.80v`, had been waiting for
+  fleet capacity since 08:17 UTC. The driver exited before collecting its
+  job ID or result, so that request may still be queued or may have run
+  since then. The checkpoint only skips points whose results it contains.
+
+  Before resuming, use the fleet client's `klt sim --list-jobs` or ask the
+  fleet operator to check the submission at about 08:17 UTC on 2026-12-26.
+  Match the job to the staged `batch-cp/tt_-40c_1.80v/request.json` and its
+  `tt_-40c_1.80v-sNN` decks. With the matching ID, use
+  `klt sim <request.json> --job-status <job-id>` to check its state. Let a
+  pending or running job settle and preserve any completed output for
+  recovery. The harness's `--resume` submits each unfinished point anew,
+  so run it only after confirming the old request can no longer run and
+  resolving any result it produced.
+
+  Resume with the same campaign inputs and access to the original staging
+  directory or a restored copy of it, including `checkpoint.json`. A linked
+  worktree defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/sky130-pll/sim-stage/`.
+  If the directory was restored elsewhere, pass `--stage-dir DIR`, where
+  `DIR` contains `pfd-cp/20261226-070849-bc00b17/`. Keep the predecessor in
+  the resume command so the completed grid supersedes the nominal record.
+
+  ```sh
+  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-070849-bc00b17 --supersedes 20261225-231501-edafc9b
+  ```
+
+  The record is rendered once, from the full point list in manifest order,
+  after the last point lands; an interrupted run mints nothing, so the
+  nominal point's record below remains the standing `pfd-cp` evidence until
+  the grid completes. On 2026-12-25 the nominal point's job wall was 1809 s
+  (45 points: about 22.6 h of job wall, submitted one after another); on
+  2026-12-26, with the fleet contended, the first grid point took about
+  18 min of capacity wait, 2442 s of job wall on an `m6i.4xlarge` and about
+  10 min of collection and reduction, so a point is 60-75 min of wall time
+  and the grid is a multi-session campaign by construction.
+- `pfd-cp-resolution`: the numerical comparison is **still open**; see
+  `../pfd-cp-resolution/README.md`. Three records stand, all **FAIL**:
+  `20261011-011743-f9ceac9.md` (local), `20261201-013019-77885db.md` (batch
+  fleet, #297, job `klt-sim-9be11f111d1c`) and `20261226-074158-bc00b17.md`
+  (batch fleet, one thread per ngspice, job `klt-sim-f99e373d76fd`; the
+  current record). In each, ngspice aborts the 2.5 ps diagnostic transients
+  at the +/-0.1 ns offsets ("Timestep too small" at `xx1.rstpre`, 2.09995 us
+  and 2.05005 us), so the harness marks the whole point incomplete and no
+  record carries operating-point, plateau or charge values. The abort is
+  not a thread-count effect (the 2026-12-26 record pinned one thread per
+  deck). In fleet probe `klt-sim-efe23b1eeaba`, the -0.1 ns rerun completed
+  as the only analysis in an ngspice invocation with all eight option sets
+  tested. That result implicates earlier analyses at -0.1 ns. Standalone
+  behavior at +0.1 ns and the invocation change are tracked in #870. The
+  scratch reduction at zero offset gives `Qnet` +0.8358 fC at 5 ps and
+  +0.8709 fC at 2.5 ps, within the diagnostic's 5 % rule. Numerical
+  resolution at +/-0.1 ns and for the phase slope derived from those
+  offsets remains unverified.
+- `pfd-cp-smoke`: PASS (see `../pfd-cp-smoke/README.md`).
+- `records/20261225-231501-edafc9b.md`: the **nominal point** (tt, 27 degC,
+  1.80 V; all 135 transients) run once through the sharded batch route as
+  one fleet job (issue #625): **PASS**. A one-point subset of the grid,
+  recorded as such; not the grid. Its measured bias and pump currents are
+  cited in `design/pfd-cp/DESIGN.md` beside the design estimates.
