@@ -203,11 +203,11 @@ answered with a new record with a longer manifest window, not an edit.
   only analysis in an ngspice invocation (job `klt-sim-efe23b1eeaba`) --
   but depends on the analyses that precede it in the same invocation; the
   harness change that gives the re-runs an invocation of their own is
-  issue #870. Until a usable record exists, the 5 ps grid's resolution is
-  verified at zero offset only (from the completed re-run of the 2026-12-26
-  run: `Qnet` +0.8358 fC at 5 ps against +0.8709 fC at 2.5 ps), and the
-  grid's +/-0.1 ns points and the phase slope taken from them carry that
-  open question.
+  issue #870. Until a usable record exists, the 5 ps grid's resolution has
+  been checked at zero offset only (from the completed zero-offset re-run of
+  the 2026-12-26 run: `Qnet` +0.8358 fC at 5 ps against +0.8709 fC at
+  2.5 ps, inside the diagnostic's 5 % rule), and the grid's +/-0.1 ns
+  points and the phase slope taken from them carry that open question.
 - `pfd-cp-smoke`: PASS (see `../pfd-cp-smoke/README.md`).
 - `records/20261225-231501-edafc9b.md`: the **nominal point** (tt, 27 degC,
   1.80 V; all 135 transients) run once through the sharded batch route as

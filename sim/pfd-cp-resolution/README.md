@@ -90,7 +90,10 @@ through `klt sim`; a probe mints no record):
   coincident breakpoints above is the open question; a deck-shape probe
   (operating point + re-run; 5 ps transient + re-run; re-run + re-run;
   operating point + the three re-runs alone) was submitted to the fleet to
-  answer it (PROBE_STATUS_PLACEHOLDER).
+  answer it; its request was submitted three times on 2026-12-26 and each
+  waited out `klt sim`'s 600 s capacity budget refused for
+  `batch_no_capacity` or pending (last job id `klt-sim-d368ad7a1031`), so
+  it has no outcome yet and issue #870 carries it.
 - **The zero-offset coordinate did complete at 2.5 ps in the failing deck**,
   and the two aborted re-runs are written as full-length dumps by
   `linearize` (flat after the abort), so a dump's existence is no evidence
@@ -103,14 +106,15 @@ to the one-invocation local deck), or a simulator-level fix; it is tracked
 as issue #870. A rerun must name `20261226-074158-bc00b17` in
 `--supersedes`.
 
-Until then the 5 ps grid's numerical resolution is verified only at zero
-offset, from the two completed transients of the 2026-12-26 run's raw dumps
-(reduced with the unchanged reducer; not a record): `Qnet` +0.8358 fC at
-5 ps against +0.8709 fC at 2.5 ps (+4 % of `Qnet`, 0.1 % of the charge
-throughput; within the diagnostic's 5 % material-fraction rule), minimum UP
-and DN widths 1029.8 ps and 1015.4 ps at both steps. The +/-0.1 ns offsets
--- the pair the campaign's phase slope is taken from -- are unverified, and
-the grid's points there should be read with that open.
+Until then the 5 ps grid's numerical resolution has been checked at zero
+offset only, from the two completed zero-offset transients of the 2026-12-26
+run's raw dumps (reduced with the unchanged reducer; not a record):
+`Qnet` +0.8358 fC at 5 ps against +0.8709 fC at 2.5 ps, a change of 4 % of
+`Qnet` and 0.1 % of the charge throughput, inside the diagnostic's 5 %
+material-fraction rule with no sign change; minimum UP and DN widths
+1029.8 ps and 1015.4 ps at both steps. The +/-0.1 ns offsets -- the pair
+the campaign's phase slope is taken from -- are unchecked, and the grid's
+points there should be read with that open.
 
 ## Evidence discipline
 
