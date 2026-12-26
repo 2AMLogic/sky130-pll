@@ -152,35 +152,41 @@ answered with a new record with a longer manifest window, not an edit.
 
 ## Status of the evidence (issue #250)
 
-- `pfd-cp` (45-point grid): **running; no grid record exists yet.** Record
-  `20261226-070849-bc00b17` is the full grid (tt/ff/ss/fs/sf x -40/27/125
-  degC x 1.62/1.80/1.98 V), submitted one point at a time through the
-  sharded batch route on 2026-12-26:
+- `pfd-cp` (45-point grid): **driver stopped at 1/45 on 2026-12-26.**
+  Campaign `20261226-070849-bc00b17` covers tt/ff/ss/fs/sf x -40/27/125
+  degC x 1.62/1.80/1.98 V. It started with one sharded batch job per point:
 
   ```sh
   python3 sim/run_corners.py pfd-cp --executor batch --supersedes 20261225-231501-edafc9b
   ```
 
-  The campaign is longer than one session. Its staged checkpoint lives
-  outside the checkout (a linked worktree stages under
-  `$XDG_CACHE_HOME/sky130-pll/sim-stage/pfd-cp/<record-id>/`), each point is
-  checkpointed the moment it is judged and reduced, and the same campaign is
-  continued from any checkout, with the same inputs, by
+  The driver stopped at 09:26 UTC with `tt_-40c_1.62v` checkpointed as PASS
+  (job `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, all 27 shards passed,
+  2442 s of job wall). The next point, `tt_-40c_1.80v`, had been waiting for
+  fleet capacity since 08:17 UTC. The driver exited before collecting its
+  job ID or result, so that request may still be queued or may have run
+  since then. The checkpoint only skips points whose results it contains.
+
+  Before resuming, use the fleet client's `klt sim --list-jobs` or ask the
+  fleet operator to check the submission at about 08:17 UTC on 2026-12-26.
+  Match the job to the staged `batch-cp/tt_-40c_1.80v/request.json` and its
+  `tt_-40c_1.80v-sNN` decks. With the matching ID, use
+  `klt sim <request.json> --job-status <job-id>` to check its state. Let a
+  pending or running job settle and preserve any completed output for
+  recovery. The harness's `--resume` submits each unfinished point anew,
+  so run it only after confirming the old request can no longer run and
+  resolving any result it produced.
+
+  Resume with the same campaign inputs and access to the original staging
+  directory or a restored copy of it, including `checkpoint.json`. A linked
+  worktree defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/sky130-pll/sim-stage/`.
+  If the directory was restored elsewhere, pass `--stage-dir DIR`, where
+  `DIR` contains `pfd-cp/20261226-070849-bc00b17/`. Keep the predecessor in
+  the resume command so the completed grid supersedes the nominal record.
 
   ```sh
-  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-070849-bc00b17
+  python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-070849-bc00b17 --supersedes 20261225-231501-edafc9b
   ```
-
-  When the submitting session ended (2026-12-26, 09:26Z) 1 of the 45
-  points was complete and checkpointed, PASS: `tt_-40c_1.62v` (job
-  `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, 27 of 27 shard decks passed,
-  2442 s of job wall). The second point's submit had waited for fleet
-  capacity since 08:17Z without being admitted -- the fleet's shared vCPU
-  budget was held by launch reservations more than 30 h old, and every
-  submit in that session waited or was refused for `batch_no_capacity`
-  before it ran -- and the campaign was stopped there with the checkpoint
-  in place. Nothing is running; the resume command above is the next step,
-  and it re-runs nothing that is checkpointed.
 
   The record is rendered once, from the full point list in manifest order,
   after the last point lands; an interrupted run mints nothing, so the
@@ -201,16 +207,14 @@ answered with a new record with a longer manifest window, not an edit.
   and 2.05005 us), so the harness marks the whole point incomplete and no
   record carries operating-point, plateau or charge values. The abort is
   not a thread-count effect (the 2026-12-26 record pinned one thread per
-  deck). Probes on 2026-12-26 showed the abort is not the step size alone
-  nor a simulator setting -- the -0.1 ns re-run completes when it is the
-  only analysis in an ngspice invocation (job `klt-sim-efe23b1eeaba`) --
-  but depends on the analyses that precede it in the same invocation; the
-  harness change that gives the re-runs an invocation of their own is
-  issue #870. Until a usable record exists, the 5 ps grid's resolution has
-  been checked at zero offset only (from the completed zero-offset re-run of
-  the 2026-12-26 run: `Qnet` +0.8358 fC at 5 ps against +0.8709 fC at
-  2.5 ps, inside the diagnostic's 5 % rule), and the grid's +/-0.1 ns
-  points and the phase slope taken from them carry that open question.
+  deck). In fleet probe `klt-sim-efe23b1eeaba`, the -0.1 ns rerun completed
+  as the only analysis in an ngspice invocation with all eight option sets
+  tested. That result implicates earlier analyses at -0.1 ns. Standalone
+  behavior at +0.1 ns and the invocation change are tracked in #870. The
+  scratch reduction at zero offset gives `Qnet` +0.8358 fC at 5 ps and
+  +0.8709 fC at 2.5 ps, within the diagnostic's 5 % rule. Numerical
+  resolution at +/-0.1 ns and for the phase slope derived from those
+  offsets remains unverified.
 - `pfd-cp-smoke`: PASS (see `../pfd-cp-smoke/README.md`).
 - `records/20261225-231501-edafc9b.md`: the **nominal point** (tt, 27 degC,
   1.80 V; all 135 transients) run once through the sharded batch route as

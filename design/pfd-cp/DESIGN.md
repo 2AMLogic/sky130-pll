@@ -449,13 +449,13 @@ simultaneously cancel in the clamp current and cannot be separated by it).
 Nothing here replaces an estimate above or ratifies a spec row; rows 10 and
 12 stay DRAFT. See `sim/pfd-cp/README.md`.
 
-**Campaign status (issue #250, part of #247).** The 45-point grid
-(tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) is **running, not
-finished**: its points are submitted one at a time to the batch fleet and
-checkpointed as they land, and no grid record exists until the last point
-does (record `20261226-070849-bc00b17`; `sim/pfd-cp/README.md` gives the
-resume command). Until then the nominal point's record above is the only
-`pfd-cp` measurement, and nothing here states a PVT dependence. The nominal
+**Campaign status (issue #250, part of #247).** The driver for the 45-point
+grid (tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) stopped with
+1/45 points checkpointed for campaign `20261226-070849-bc00b17`. The next
+point's fleet request (`tt_-40c_1.80v`) has unknown disposition. The
+[campaign handoff](../../sim/pfd-cp/README.md#status-of-the-evidence-issue-250)
+explains how to check it before resuming. The nominal record above remains
+the published `pfd-cp` evidence until the full grid completes. The nominal
 numerical-resolution diagnostic (`sim/pfd-cp-resolution/`) still **fails**:
 its current record, `sim/pfd-cp-resolution/records/20261226-074158-bc00b17.md`
 (2026-12-26, job `klt-sim-f99e373d76fd`), reproduces ngspice's abort of the

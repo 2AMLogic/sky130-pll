@@ -71,54 +71,55 @@ The numerical comparison the campaign owes is therefore still open. What the
 caller-composed deck of this testbench's own netlist and control lines, run
 through `klt sim`; a probe mints no record):
 
-- **The abort is not intrinsic to the 2.5 ps step at these offsets, and not
-  to the simulator options.** Job `klt-sim-efe23b1eeaba` (`m6i.4xlarge`
+- **The -0.1 ns transient completes on its own at 2.5 ps.** Job
+  `klt-sim-efe23b1eeaba` (`m6i.4xlarge`
   spot, runner `klt` 0.10.0, ngspice 47, eight one-thread decks at once) ran
   the -0.1 ns, midrail, 2.5 ps transient **alone** in a deck, under the
   default options and under seven variants (`method=gear`, `reltol=1e-4`,
   `itl4=100`, `method=gear reltol=1e-4`, `trtol=1`, `cshunt=1e-15`,
   `method=gear trtol=1`): all eight completed the full 3.2 us (241-247 s
   each). Reducing those dumps with the unchanged `cpmeasure` reducer put
-  `Qnet` within 0.15 % across the seven non-`cshunt` variants, so the
-  integration method and tolerance are second-order here next to the step
-  size.
-- **What differs in the failing deck is what precedes the re-run in the same
-  ngspice invocation.** The harness runs the operating point, the five 5 ps
-  transients and the three 2.5 ps re-runs in one invocation (one shard deck
-  for this five-coordinate manifest); the probe ran the re-run first. Which
-  preceding analysis carries the state that makes ngspice fail at the
-  coincident breakpoints above is the open question; a deck-shape probe
-  (operating point + re-run; 5 ps transient + re-run; re-run + re-run;
-  operating point + the three re-runs alone) was submitted to the fleet to
-  answer it; its request was submitted three times on 2026-12-26 and each
-  waited out `klt sim`'s 600 s capacity budget refused for
-  `batch_no_capacity` or pending (last job id `klt-sim-d368ad7a1031`), so
-  it has no outcome yet and issue #870 carries it.
+  `Qnet` within 0.15 % across the seven non-`cshunt` decks at that offset.
+- **The comparison at -0.1 ns implicates earlier analyses in the failing
+  invocation.** The failing shard runs the operating point, five 5 ps
+  transients and three 2.5 ps reruns in one invocation. The standalone
+  probe ran only the -0.1 ns rerun. A probe varying the preceding analyses
+  reached no result because it could not get fleet capacity. Which earlier
+  analysis triggers the -0.1 ns abort, and whether +0.1 ns completes on
+  its own, remain open in #870.
 - **The zero-offset coordinate did complete at 2.5 ps in the failing deck**,
   and the two aborted re-runs are written as full-length dumps by
   `linearize` (flat after the abort), so a dump's existence is no evidence
   that its transient finished: the judge reads the abort from the log and
   fails the point, which is why the record carries no values.
 
-A usable result needs the diagnostic re-runs to run in an invocation of
-their own (a harness change to how a `cp` point is cut into shard decks and
-to the one-invocation local deck), or a simulator-level fix; it is tracked
-as issue #870. A rerun must name `20261226-074158-bc00b17` in
-`--supersedes`.
+Issue #870 tracks running the diagnostic reruns separately from the main
+grid and checking both +/-0.1 ns offsets on the fleet. Pass
+`--supersedes 20261226-074158-bc00b17` when writing the next record.
 
-Until then the 5 ps grid's numerical resolution has been checked at zero
-offset only, from the two completed zero-offset transients of the 2026-12-26
-run's raw dumps (reduced with the unchanged reducer; not a record):
-`Qnet` +0.8358 fC at 5 ps against +0.8709 fC at 2.5 ps, a change of 4 % of
-`Qnet` and 0.1 % of the charge throughput, inside the diagnostic's 5 %
-material-fraction rule with no sign change; minimum UP and DN widths
-1029.8 ps and 1015.4 ps at both steps. The +/-0.1 ns offsets -- the pair
-the campaign's phase slope is taken from -- are unchecked, and the grid's
-points there should be read with that open.
+The unchanged `cpmeasure` reducer applied to two completed scratch
+waveforms from the 2026-12-26 run gave zero-offset `Qnet` of +0.8358 fC at
+5 ps and +0.8709 fC at 2.5 ps. The change was 4 % of `Qnet` and 0.1 % of
+the charge throughput, within the diagnostic's 5 % material-fraction rule,
+with the same sign. Minimum UP and DN widths were 1029.8 ps and 1015.4 ps
+at both steps. Numerical resolution at +/-0.1 ns and for the phase slope
+derived from those offsets remains unverified.
 
 ## Evidence discipline
 
 Records under `records/` are append-only; a rerun mints a new record that
-names the one it supersedes. The returned dumps and logs are stored in the
-artifact store (DR-012) and each record's artifact manifest is committed
-under `manifests/artifacts/`.
+names the one it supersedes. The failed record's [artifact manifest](../../manifests/artifacts/pfd-cp-resolution-20261226-074158-bc00b17.manifest.json)
+lists four SPICE files, two logs and two JSON files. The staging filter
+excludes `*.raw`. The zero-offset files `tt_27c_1.80v-cp_v00_p02.raw` (5 ps)
+and `tt_27c_1.80v-cpdiag_v00_p02.raw` (2.5 ps) can be read from the original
+run directory if its scratch files are still available.
+
+To regenerate the waveforms, use the failed record's `klt artifact get`
+command to fetch the manifest entry ending in `tt_27c_1.80v-s00.spice`.
+In a scratch directory, replace the deck's `$PDK_ROOT` token with the path
+to the pinned `open_pdks` tree (`f6eeac7`), copy `sim/spiceinit` to
+`.spiceinit` and append `set num_threads=1`. Run
+`ngspice -b tt_27c_1.80v-s00.spice` with ngspice 47. Check the log because
+ngspice can leave dumps from aborted analyses. Reduce the two completed
+zero-offset files with `cpmeasure.reduce_cp_point`, using the diagnostic
+manifest's `CpSpec`, `vdd=1.8`, `vi=0` and `pj=2`.
