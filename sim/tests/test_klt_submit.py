@@ -193,11 +193,21 @@ class CapacityDiagnostic(unittest.TestCase):
                 "fleet at capacity (batch_no_capacity: all workers busy)")
 
     def test_a_nested_error_in_a_truncated_document_is_not_an_envelope(self):
-        truncated = ('{\n  "corners": [\n    {\n      "error": {"code": "nested"}\n    },\n'
-                     '    {"error": {"code": "nested"}},')
-        self.assertEqual(S.capacity_diagnostic(result(
-            stdout=truncated, stderr="batch_no_capacity: all workers busy")),
-            "fleet at capacity (batch_no_capacity: all workers busy)")
+        for indent in (0, 2):
+            with self.subTest(indent=indent):
+                report = json.dumps({"corners": [{"error": {"message": "previous warning"}}]},
+                                    indent=indent)
+                truncated = report[:report.rindex("]")]
+                self.assertEqual(S.capacity_diagnostic(result(
+                    stdout=truncated, stderr="batch_no_capacity: all workers busy")),
+                    "fleet at capacity (batch_no_capacity: all workers busy)")
+
+    def test_indented_envelope_after_submit_progress(self):
+        stderr = ("klt: batch job job-1 submitting to x\n  "
+                  + envelope(code="batch_no_capacity", limit="instance_cap", message="busy"))
+        self.assertEqual(
+            S.capacity_diagnostic(result(stdout='{"error": {}}', stderr=stderr)),
+            "fleet at capacity (batch_no_capacity, limit instance_cap: busy; staged job job-1)")
 
     def test_staged_job_is_the_last_submit_line_or_absent(self):
         twice = result(stderr="klt: batch job a submitting to x\nklt: batch job b submitting to y\n")

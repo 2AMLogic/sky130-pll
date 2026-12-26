@@ -150,13 +150,11 @@ class FakeKlt:
                                                    "limit": "shared_vcpu_budget",
                                                    "message": REFUSED}}, indent=2) + "\n"))
         if self.mode == "capacity_corners":
-            corners = [{"corner_id": f"{p}/novdd/{t:g}C", "process": p, "temperature_c": t,
-                        "status": "error", "artifacts": {},
-                        "diagnostics": [{"code": "batch_no_capacity", "message": "refused"}]}
-                       for p in req["corners"]["process"]
-                       for t in req["corners"]["temperature_c"]]
-            return SimpleNamespace(returncode=1, stdout=json.dumps({"corners": corners}), stderr=(
-                "klt: batch job klt-sim-c0 submitting to x\nbatch_no_capacity: all workers busy\n"))
+            # Only tt is reported, even if the request included ss.
+            corner = {"process": "tt", "temperature_c": 27, "status": "error",
+                      "diagnostics": [{"code": "batch_no_capacity", "message": "refused"}]}
+            return SimpleNamespace(returncode=1, stdout=json.dumps({"corners": [corner]}), stderr=(
+                f"klt: batch job job-{len(self.calls)} submitting to x\nbatch_no_capacity: all workers busy\n"))
         if self.mode == "no_json":
             return SimpleNamespace(returncode=1, stdout="", stderr="boom: no credentials")
         # launch succeeded: from here the job exists on the fleet whatever the client does
@@ -730,19 +728,27 @@ class CampaignViaFakeKlt(unittest.TestCase):
         self.assertIn(f"  {gkey}: {refusal(earlier[1])}; retry 2/2 in 120s", retried)
         self.assertFalse(backend.jobs)
 
-    def test_refusal_in_corner_diagnostics_aborts_with_the_shared_diagnostic(self):
-        cells = make_cells(ns=(25,), corners=("tt",))
-        with tempfile.TemporaryDirectory() as tmp:
-            backend = backend_for(tmp, FakeKlt(mode="capacity_corners"))
-            backend.sleep = lambda s: None
-            backend.capacity_retries = 1
-            backend.preflight = lambda: None
-            with self.assertRaises(K.KltBatchError) as cm:
-                C.run_campaign(cells, F.grid(SPEC.search), manifest=MANIFEST, spec=SPEC,
-                               netlists={25: NETLIST}, work_dir=Path(tmp), backend=backend,
-                               jobs=1, log=lambda *_: None)
-        self.assertIn("fleet at capacity (batch_no_capacity: all workers busy; "
-                      "staged job klt-sim-c0); batch_no_capacity: refused", str(cm.exception))
+    def test_refusal_in_corner_report_keeps_the_diagnostic_and_final_staged_job(self):
+        for corners, reason in (
+                (("tt",), "batch_no_capacity: refused"),
+                (("tt", "ss"), "incomplete report, not cached: no usable record for corner ss 27C")):
+            with self.subTest(corners=corners), tempfile.TemporaryDirectory() as tmp:
+                cells = make_cells(corners=corners)
+                backend = backend_for(tmp, FakeKlt(mode="capacity_corners"))
+                backend.preflight = lambda: None
+                backend.sleep = lambda s: None
+                backend.capacity_retries = 1
+                lines = []
+                backend.log = lines.append
+                with self.assertRaises(K.KltBatchError) as cm:
+                    backend.run([(cell, 0, 1e9) for cell in cells], netlists={25: NETLIST},
+                                stage_no=1, probe_id=C.probe_id)
+                self.assertIn(reason, str(cm.exception))
+                detail = "fleet at capacity (batch_no_capacity: all workers busy; staged job"
+                self.assertIn(f"{detail} job-2)", str(cm.exception))
+                self.assertIn(f"{detail} job-1); retry 1/1 in 120s", "\n".join(lines))
+                if "ss" in corners:
+                    self.assertEqual(list(backend.cache_dir.glob("*/report.json")), [])
 
     def test_missing_report_aborts(self):
         cells = make_cells(ns=(25,), corners=("tt",))

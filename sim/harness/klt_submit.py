@@ -30,9 +30,6 @@ FIELD_MAX = 64
 
 _SUBMIT_LINE = re.compile(r"^klt: batch job (\S+) submitting to ", re.M)
 
-#: A top-level JSON object opens in column 0; nested ones are indented.
-_JSON_LINE = re.compile(r"^\{", re.M)
-
 
 def _selected(klt, env):
     """The binary an explicit argument names, else `SKY130_PLL_KLT`; None when
@@ -108,42 +105,28 @@ def _one_line(text, limit) -> str:
     return line if len(line) <= limit else line[:limit - 3] + "..."
 
 
-def _line_documents(text) -> list:
-    """Every complete top-level JSON object that starts a line of `text`. A
-    truncated document yields nothing, not the objects nested inside it."""
-    out = []
-    for m in _JSON_LINE.finditer(text):
-        try:
-            out.append(json.JSONDecoder().raw_decode(text, m.start())[0])
-        except ValueError:
-            continue
-    return out
+def error_envelope(text: str) -> dict | None:
+    """Read a complete JSON error document after klt's progress lines."""
+    start = re.search(r"(?m)^[ \t]*[\[{]", text or "")
+    if start is None:
+        return None
+    try:
+        doc = json.loads(text[start.start():])
+    except ValueError:
+        return None
+    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
+        return doc["error"]
+    return None
 
 
-def _envelope_fields(error):
-    """(`code`, `limit`, `message`) of an envelope's `error` object, each ""
-    when absent."""
-    return tuple(str(error.get(k) or "").strip() for k in ("code", "limit", "message"))
-
-
-def _error_envelope(*streams):
-    """The fields of the first JSON error envelope in `streams`, in order, that
-    says anything; None when there is none. A stream that decodes as one
-    document is read as that alone (an older client's whole stdout); otherwise
-    each top-level object starting a line is tried (today's client writes the
-    envelope to stderr after its progress lines)."""
+def _capacity_fields(*streams):
+    """Return the first envelope's usable refusal fields from either stream."""
     for text in streams:
-        if not text:
-            continue
-        try:
-            docs = [json.loads(text)]
-        except ValueError:
-            docs = _line_documents(text)
-        for doc in docs:
-            if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
-                fields = _envelope_fields(doc["error"])
-                if any(fields):
-                    return fields
+        error = error_envelope(text)
+        if error:
+            fields = tuple(str(error.get(k) or "").strip() for k in ("code", "limit", "message"))
+            if any(fields):
+                return fields
     return None
 
 
@@ -156,7 +139,7 @@ def capacity_diagnostic(proc) -> str:
     non-empty stderr line that is not the submit progress line. The reason is
     what gets cut to fit, never the staged job. Whatever klt printed, the line
     says the fleet was at capacity."""
-    env = _error_envelope(proc.stdout, proc.stderr)
+    env = _capacity_fields(proc.stdout, proc.stderr)
     if env is not None:
         code, limit, message = env
         bound = [_one_line(code, FIELD_MAX)] if code else []

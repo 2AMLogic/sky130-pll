@@ -79,7 +79,7 @@ from . import fmax as fmax_mod
 from . import report as report_mod
 from . import runner as runner_mod
 from .klt_submit import (
-    capacity_diagnostic, preflight_batch, refused_for_capacity, resolve_klt,
+    capacity_diagnostic, error_envelope, preflight_batch, refused_for_capacity, resolve_klt,
     submit_with_capacity_retry,
 )
 from .klt_waveform import WaveformRowError, read_klt_waveform
@@ -189,20 +189,6 @@ def klt_version_tuple(text: str) -> tuple | None:
     suffix is ignored (`0.10.1.dev779+g2a47560fb31d` is 0.10.1)."""
     m = re.search(r"(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else None
-
-
-def error_envelope(text: str) -> dict | None:
-    """Read a complete JSON error document after klt's progress lines."""
-    start = re.search(r"(?m)^[ \t]*[\[{]", text or "")
-    if start is None:
-        return None
-    try:
-        doc = json.loads(text[start.start():])
-    except ValueError:
-        return None
-    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
-        return doc["error"]
-    return None
 
 
 def read_receipt(gdir: Path):
@@ -579,12 +565,13 @@ def _check_corner_artifacts(artifacts, group: Group, gdir: Path, where: str) -> 
 
 
 def save_collected_report(report, group: Group, gdir: Path, job_id: str | None,
-                          *, attached: bool) -> str | None:
+                          *, attached: bool, refusal: str | None = None) -> str | None:
     source = f"klt sim --attach {job_id}" if attached else "klt sim"
     try:
         failure = validate_report(report, group, gdir, job_id)
     except ValueError as exc:
-        raise KltBatchError(f"{gdir.name}: {source}: incomplete report, not cached: {exc}") from exc
+        detail = f"{exc}; {refusal}" if refusal else str(exc)
+        raise KltBatchError(f"{gdir.name}: {source}: incomplete report, not cached: {detail}") from exc
     if failure and attached:
         raise KltBatchError(f"{gdir.name}: {source}: the job produced no usable "
                             f"corner results: {failure}")
@@ -879,7 +866,7 @@ class KltBatchBackend:
                     f"{refusal or json.dumps(report.get('error', report))[:1500]}"
                 )
             job_id, _ = receipt_job_id(gdir, body, request_text)
-            failure = save_collected_report(report, group, gdir, job_id, attached=False)
+            failure = save_collected_report(report, group, gdir, job_id, attached=False, refusal=refusal)
             if (failure and attempt < self.interrupt_retries
                     and is_job_interruption(failure)):
                 attempt += 1

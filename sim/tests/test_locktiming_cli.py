@@ -96,6 +96,9 @@ class FakeKlt:
                          self.mode == "refusal")}
                 if self.mode == "corner_error" and p == "ss":
                     c.update(status="error", diagnostics=[{"code": "timeout", "message": "t/o"}])
+                if self.mode == "nonconvergence":
+                    c.update(status="error", diagnostics=[{"severity": "error", "code": "nonconvergence",
+                                                           "message": "time step too small"}])
                 wave = wave_json(waves(), **kw)
                 if self.mode == "short_row" and p == "ss":
                     wave = {
@@ -111,7 +114,7 @@ class FakeKlt:
         if self.mode == "unmeasured":  # real klt: exit 4 when no measurement is requested
             rep["coverage"] = {"nothing_checked": True,
                                "nothing_checked_reasons": ["no_requested_measurements"]}
-        return NS(returncode=4 if self.mode in ("refusal", "exit4", "unmeasured") else 0,
+        return NS(returncode=4 if self.mode in ("refusal", "exit4", "unmeasured", "nonconvergence") else 0,
                   stdout=json.dumps(rep), stderr="")
 
 
@@ -288,22 +291,41 @@ class Run(Base):
         self.assertTrue(all(any(n.endswith("/report.json") for n in names) for names in self.puts[-2:]),
                         self.puts)
 
-    def test_waveform_only_success_after_refusals_is_not_a_refusal(self):
-        """The last allowed attempt succeeds (exit 4, nothing checked) while its
-        stderr still mentions the capacity it waited for."""
-        ok = FakeKlt("unmeasured")
+    def test_exit4_report_after_a_capacity_wait_preserves_the_simulator_result(self):
+        for mode, status, reason in (
+                ("unmeasured", L.OK, None),
+                ("nonconvergence", L.SIM_FAILED, "klt sim exit 4 (nonconvergence: time step too small)")):
+            with self.subTest(mode=mode):
+                klt = FakeKlt("capacity_staged")
 
-        def runner(cmd, **kw):
-            proc = ok(cmd, **kw)
-            if len(ok.calls) <= 30:
-                return NS(returncode=1, stderr="batch_no_capacity: busy", stdout="")
-            proc.stderr = "klt: waiting for capacity (batch_no_capacity)\n"
-            return proc
+                def runner(cmd, **kw):
+                    if len(klt.calls) < 30:
+                        return klt(cmd, **kw)
+                    klt.mode = mode
+                    proc = klt(cmd, **kw)
+                    proc.stderr = (f"klt: batch job {staged(31)} submitting to x\n"
+                                   "klt: waiting for capacity (batch_no_capacity)\n")
+                    return proc
 
-        rc, _, err = self.fix(cands=self.cands[:1], runner=runner)
-        self.assertEqual((rc, len(ok.calls)), (0, 31), err)
-        job = self.rec()["jobs"][0]
-        self.assertEqual((job["job_id"], job["failure"]), ("job-31", None))
+                rc, _, err = self.fix(cands=self.cands[:1], runner=runner, fresh=True)
+                self.assertEqual((rc, len(klt.calls)), (0, 31), err)
+                rec = self.rec()
+                job, = rec["jobs"]
+                row, = rec["candidates"][0]["rows"]
+                self.assertEqual((job["failure"], row["status"]), (reason, status))
+                self.assertEqual((job["job_id"], job["engine_version"]), ("job-31", "46"))
+                if reason:
+                    self.assertEqual(row["reason"], reason)
+
+    def test_capacity_refusal_reported_by_a_corner_keeps_the_staged_job(self):
+        corner = {"status": "error", "diagnostics": [{"code": "batch_no_capacity", "message": "busy"}]}
+        proc = NS(returncode=1, stdout=json.dumps({"corners": [corner]}),
+                  stderr="klt: batch job job-final submitting to x\nall workers busy\n")
+        rc, _, err = self.fix(cands=self.cands[:1], runner=lambda *args, **kw: proc)
+        self.assertEqual(rc, 0, err)
+        job, = self.rec()["jobs"]
+        self.assertEqual(job["job_id"], "job-final")
+        self.assertEqual(job["failure"], "klt sim exit 1: fleet at capacity (all workers busy; staged job job-final)")
 
     def test_exhausted_refusal_names_the_bound_and_each_attempts_staged_job(self):
         """Every retry line names the job that attempt staged. Once the retries

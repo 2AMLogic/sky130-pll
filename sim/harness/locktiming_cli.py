@@ -182,13 +182,14 @@ def run_group(item: dict, work: Path, klt: str, runner, *, retries, wait_s, slee
         report = None
     else:  # kept as evidence whatever the outcome, a refusal included
         (gdir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
-    # A successful waveform-only run exits 4 and may still mention, on stderr,
-    # capacity it waited for.
-    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT) and not (
-            proc.returncode == 4 and isinstance(report, dict) and waveform_only_exit(report)):
-        job["job_id"] = klt_submit.staged_job_id(proc)
-        job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
-        return out
+    if klt_submit.refused_for_capacity(proc, K._USABLE_EXIT):
+        # A job can run after logging a capacity wait. When corners came back,
+        # only a job-level capacity failure in that report confirms a refusal.
+        corners = report.get("corners") if isinstance(report, dict) else None
+        if not corners or klt_submit.is_capacity_refusal(K.job_level_failure(report) or ""):
+            job["job_id"] = klt_submit.staged_job_id(proc)
+            job["failure"] = f"klt sim exit {proc.returncode}: {klt_submit.capacity_diagnostic(proc)}"
+            return out
     if report is None:
         job["failure"] = (f"klt sim exit {proc.returncode} with no JSON report: "
                           f"{(proc.stderr or proc.stdout or '').strip()[-500:]}")
