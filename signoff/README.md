@@ -146,10 +146,12 @@ What each attests, and what it does not:
   not a schematic equivalence proof). `design/top` is listed under analog (the
   integration level). `design/lock-detector` has no block-level schematic and
   is not inventoried.
-- Item 9: the testbench definitions (`tb.json`, `tb_*.sch`, power requests)
-  of the bench directories backing each partition, `sim/selftest.sh` and
-  `sim/pdk.json`; the cold start is the headless default `bash
-  sim/selftest.sh`; pins are the open_pdks commit, ngspice 46 and klt 0.10.0.
+- Item 9 covers the `tb.json` manifests, `tb_*.sch` schematics and power
+  requests backing each partition. The analog inventory includes the SPICE
+  body for each VCO window group and the clock buffer's SPICE body and stage
+  table. Both inventories include `sim/selftest.sh` and `sim/pdk.json`.
+  The cold start runs `bash sim/selftest.sh` in its headless default mode.
+  The pins are the open_pdks commit, ngspice 46 and klt 0.10.0.
   It does not run simulations. The open_pdks re-pin (#295-#299) changes
   `sim/pdk.json` and will turn item 9 stale by design.
   **`pins.tools.klt` tracks the attestor.** Since klt 0.10.0 the attestor
