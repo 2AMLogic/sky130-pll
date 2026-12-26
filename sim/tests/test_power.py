@@ -503,9 +503,17 @@ class ShardTests(unittest.TestCase):
             pts = [shard_mod.grid_points(r) for r in shards]
             self.assertEqual(sum(len(p) for p in pts), 45, block)
             self.assertEqual(set().union(*pts), shard_mod.grid_points(full), block)
-            expected = {"vco": 45, "divider-n64": 15}.get(block, 5)
+            expected = {"vco": 15, "divider-n64": 15}.get(block, 5)
             self.assertEqual(len(shards), expected, block)
             self.assertLessEqual(max(len(p) for p in pts), 9, block)
+
+    def test_vco_shard_keeps_a_window_group_whole(self):
+        full = json.loads((POWER_DIR / "testbench" / "vco.request.json").read_text())
+        for r in shard_mod.shard_requests("vco", full):
+            self.assertEqual(len(r["corners"]["process"]), 1)
+            self.assertEqual(len(r["corners"]["temperature_c"]), 1)
+            self.assertEqual(len(shard_mod.grid_points(r)), 3)
+            self.assertEqual(r["options"]["timeout_s"], 1120)
 
     def test_serial_bound_fits_the_fleet_ceiling(self):
         for block in shard_mod.BLOCKS:
