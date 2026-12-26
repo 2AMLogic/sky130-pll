@@ -45,7 +45,9 @@ from harness.corners import PvtPoint  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from test_acmeasure import sample_response  # noqa: E402
 from test_cpmeasure import MANIFEST as CP_MANIFEST, synth_dump  # noqa: E402
-from test_klt_submit import collection_failure_after_wait  # noqa: E402
+from test_klt_submit import (  # noqa: E402
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure,
+)
 
 LOCAL_ROOT = "/fake/pdk-root"
 PDK = make_resolved_pdk(pdk_root=Path(LOCAL_ROOT))
@@ -136,8 +138,8 @@ class FakeKlt:
         outdir = Path(cmd[cmd.index("-o") + 1])
         if self.mode == "capacity":
             return SimpleNamespace(returncode=1, stdout="", stderr="batch_no_capacity: no capacity in any")
-        if self.mode == "collection_failure":
-            return collection_failure_after_wait(f"job-{len(self.sim_calls())}")
+        if callable(self.mode):
+            return self.mode(f"job-{len(self.sim_calls())}")
         if self.mode == "capacity_envelope":
             return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps(
                 {"schema_version": 1, "error": {"command": "sim", "code": "batch_no_capacity",
@@ -1207,17 +1209,29 @@ class FailurePathTests(unittest.TestCase):
                                   for n in (1, 2)])
                 self.assert_no_local_ngspice(klt)
 
-    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+    def failure_after_wait(self, response):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            klt = FakeKlt(SPEC, mode="collection_failure")
+            klt = FakeKlt(SPEC, mode=response)
             backend = make_backend(root, SPEC, klt, capacity_retries=1)
             with self.assertRaises(K.CpBatchError) as caught:
                 backend.stage(make_units(root))
         self.assertEqual(len(klt.sim_calls()), 2)
-        self.assertEqual(str(caught.exception),
+        return str(caught.exception)
+
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        self.assertEqual(self.failure_after_wait(collection_failure_after_wait),
                          "klt refused the request: batch_collect_credentials: "
                          "job finished but the artifact download was denied")
+        failure = self.failure_after_wait(plain_collection_failure)
+        self.assertIn(COLLECT_ERROR, failure)
+        self.assertNotIn("fleet at capacity", failure)
+        self.assertNotIn("gave up", failure)
+
+    def test_exhausted_wait_raises_with_final_refusal_and_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-2)", self.failure_after_wait(response))
 
     def test_an_over_ceiling_request_is_refused_by_klt_before_launch_not_run_locally(self):
         with self.assertRaises(K.CpBatchError) as cm:

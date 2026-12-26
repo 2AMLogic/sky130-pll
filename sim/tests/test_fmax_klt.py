@@ -41,7 +41,9 @@ from harness import fmax_klt as K  # noqa: E402
 from harness import report as R  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from test_fmax import MANIFEST, SPEC, make_cells, output_edges, trace  # noqa: E402
-from test_klt_submit import collection_failure_after_wait  # noqa: E402
+from test_klt_submit import (  # noqa: E402
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure,
+)
 
 NETLIST = """* fake testbench
 **.subckt tb
@@ -143,8 +145,8 @@ class FakeKlt:
         if self.mode == "capacity_forever":
             return SimpleNamespace(returncode=1, stderr="", stdout=json.dumps({"error": {
                 "message": "batch_no_capacity", "code": "batch_no_capacity"}}))
-        if self.mode == "collection_failure":
-            return collection_failure_after_wait(f"job-{len(self.calls)}")
+        if callable(self.mode):
+            return self.mode(f"job-{len(self.calls)}")
         if self.mode == "capacity_staged_forever":
             job = f"klt-sim-{len(self.calls):04x}"
             return SimpleNamespace(returncode=1, stdout="", stderr=(
@@ -753,8 +755,8 @@ class CampaignViaFakeKlt(unittest.TestCase):
                 if "ss" in corners:
                     self.assertEqual(list(backend.cache_dir.glob("*/report.json")), [])
 
-    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
-        fake = FakeKlt(mode="collection_failure")
+    def failure_after_wait(self, response):
+        fake = FakeKlt(mode=response)
         with tempfile.TemporaryDirectory() as tmp:
             backend = backend_for(tmp, fake)
             backend.preflight = lambda: None
@@ -764,9 +766,21 @@ class CampaignViaFakeKlt(unittest.TestCase):
                 backend.run([(c, 0, 1e9) for c in make_cells(corners=("tt",))],
                             netlists={25: NETLIST}, stage_no=1, probe_id=C.probe_id)
         self.assertEqual(len(fake.calls), 2)
-        self.assertIn("batch_collect_credentials", str(caught.exception))
-        self.assertIn("job finished but the artifact download was denied", str(caught.exception))
-        self.assertNotIn("fleet at capacity", str(caught.exception))
+        return str(caught.exception)
+
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        failure = self.failure_after_wait(collection_failure_after_wait)
+        self.assertIn("batch_collect_credentials", failure)
+        self.assertIn("job finished but the artifact download was denied", failure)
+        self.assertNotIn("fleet at capacity", failure)
+        failure = self.failure_after_wait(plain_collection_failure)
+        self.assertIn(COLLECT_ERROR, failure)
+        self.assertNotIn("fleet at capacity", failure)
+
+    def test_exhausted_wait_raises_with_final_refusal_and_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-2)", self.failure_after_wait(response))
 
     def test_missing_report_aborts(self):
         cells = make_cells(ns=(25,), corners=("tt",))

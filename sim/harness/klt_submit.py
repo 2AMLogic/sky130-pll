@@ -23,6 +23,10 @@ from pathlib import Path
 
 CAPACITY_MARKERS = ("BATCH_MAX_CONCURRENT_INSTANCES", "batch_no_capacity", "no capacity in any")
 _CAPACITY_ERROR_CODES = ("batch_no_capacity", "batch_concurrency_cap")
+# Values klt emits in error.limit for a refused batch launch.
+_CAPACITY_LIMITS = {
+    "instance_cap", "shared_vcpu_budget", "profile_vcpu_slice", "spot_pools", "unidentified",
+}
 
 #: Longest `capacity_diagnostic` line, and the longest any one of its `code`,
 #: `limit` and staged job id gets within it (a job id is well under that).
@@ -77,6 +81,12 @@ def is_capacity_refusal(text: str) -> bool:
     return any(m in text for m in CAPACITY_MARKERS)
 
 
+def _terminal_capacity_reason(text: str) -> bool:
+    # Only consulted once the existing retry predicate has recognized a refusal.
+    return (is_capacity_refusal(text) or "batch_concurrency_cap" in text
+            or "exceeds BATCH_MAX_VCPU=" in text or "capacity wait budget exhausted" in text)
+
+
 def refused_for_capacity(proc, usable_exit) -> bool:
     """The retry predicate: a non-usable exit with a capacity marker anywhere
     in the output, including progress from earlier in the invocation."""
@@ -93,10 +103,18 @@ def staged_job_id(proc):
     return ids[-1] if ids else None
 
 
-def _last_line(text) -> str:
-    """The last non-empty line, skipping klt submit and capacity-wait progress."""
-    return next((l.strip() for l in reversed((text or "").splitlines())
-                 if l.strip() and not (_SUBMIT_LINE.match(l) or _WAIT_LINE.match(l))), "")
+def _stderr_after_wait(text: str) -> tuple[list[str], str]:
+    """Return stderr lines after the latest wait, plus that wait as a fallback."""
+    lines = []
+    last_wait = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if _WAIT_LINE.match(line):
+            last_wait = line
+            lines.clear()
+        elif line and not _SUBMIT_LINE.match(line):
+            lines.append(line)
+    return lines, last_wait
 
 
 def _one_line(text, limit) -> str:
@@ -105,32 +123,36 @@ def _one_line(text, limit) -> str:
     return line if len(line) <= limit else line[:limit - 3] + "..."
 
 
-def error_envelope(text: str) -> dict | None:
-    """Read a complete JSON error document after klt's progress lines."""
+def _read_error(text: str) -> dict | str | None:
+    """Extract a complete document's top-level error, or the client's plain text."""
     start = re.search(r"(?m)^[ \t]*[\[{]", text or "")
     if start is None:
-        return None
+        return (text or "").strip() or None
     try:
         doc = json.loads(text[start.start():])
     except ValueError:
         return None
-    if isinstance(doc, dict) and isinstance(doc.get("error"), dict):
-        return doc["error"]
-    return None
+    error = doc.get("error") if isinstance(doc, dict) else None
+    return error if isinstance(error, (str, dict)) else None
 
 
-def _error_fields(*streams):
+def error_envelope(text: str) -> dict | None:
+    """Read a complete JSON error document after klt's progress lines."""
+    error = _read_error(text)
+    return error if isinstance(error, dict) else None
+
+
+def _error_fields(*errors):
     """Return the first envelope's usable error fields from either stream."""
-    for text in streams:
-        error = error_envelope(text)
-        if error:
+    for error in errors:
+        if isinstance(error, dict):
             fields = tuple(str(error.get(k) or "").strip() for k in ("code", "limit", "message"))
             if any(fields):
                 return fields
     return None
 
 
-def _format_capacity_diagnostic(proc, fields, fallback="") -> str:
+def _format_capacity_diagnostic(proc, fields, fallback) -> str:
     """Fit the reason and staged job together on one bounded line."""
     if fields is not None:
         code, limit, message = fields
@@ -141,7 +163,7 @@ def _format_capacity_diagnostic(proc, fields, fallback="") -> str:
         if message:
             detail += (": " if detail else "") + message
     else:
-        detail = _last_line(proc.stderr) or fallback
+        detail = fallback
     job = staged_job_id(proc)
     staged = f"staged job {_one_line(job, FIELD_MAX)}" if job else ""
     if detail and staged:
@@ -152,27 +174,35 @@ def _format_capacity_diagnostic(proc, fields, fallback="") -> str:
 
 def capacity_diagnostic(proc) -> str:
     """Format the error envelope or last stderr reason and the staged job."""
-    return _format_capacity_diagnostic(proc, _error_fields(proc.stdout, proc.stderr))
+    lines, wait = _stderr_after_wait(proc.stderr)
+    fields = _error_fields(_read_error(proc.stdout), _read_error("\n".join(lines)))
+    return _format_capacity_diagnostic(proc, fields, lines[-1] if lines else wait)
 
 
 def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
                                  job_failure: str | None = None) -> str | None:
-    """Use the final error envelope or returned results to interpret a capacity
-    marker. A job-level refusal supplies the reason when the envelope and
-    stderr have none.
-    """
+    """Explain a terminal refusal using the final outcome of this invocation."""
     if not refused_for_capacity(proc, usable_exit):
         return None
-    fields = _error_fields(proc.stdout, proc.stderr)
-    code, _, message = fields or ("", "", "")
-    if code and code not in _CAPACITY_ERROR_CODES:
+    if has_results and not _terminal_capacity_reason(job_failure or ""):
         return None
-    if not code and message and not is_capacity_refusal(message):
-        if not is_capacity_refusal(_last_line(proc.stderr)):
+
+    lines, wait = _stderr_after_wait(proc.stderr)
+    errors = (_read_error(proc.stdout), _read_error("\n".join(lines)))
+    fields = _error_fields(*errors)
+    code, limit, message = fields or ("", "", "")
+    if code:
+        if code not in _CAPACITY_ERROR_CODES:
             return None
-    if has_results and not is_capacity_refusal(job_failure or ""):
-        return None
-    return _format_capacity_diagnostic(proc, fields, job_failure or "")
+    elif limit not in _CAPACITY_LIMITS and (fields or wait):
+        # Without an explicit code or capacity bound, prefer a reported failure
+        # to a historical wait. If the output is incomplete, keep the wait.
+        reasons = [r for r in (job_failure, message, *errors) if isinstance(r, str) and r]
+        if reasons and not any(_terminal_capacity_reason(r) for r in reasons):
+            return None
+
+    detail = lines[-1] if lines else job_failure or wait
+    return _format_capacity_diagnostic(proc, fields, detail)
 
 
 def submit_with_capacity_retry(cmd, *, runner, timeout, usable_exit, retries, wait_s, sleep,

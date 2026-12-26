@@ -36,6 +36,33 @@ def collection_failure_after_wait(job_id):
                           f"klt: batch job {job_id} launched\n"))
 
 
+WAIT_LINE = "klt sim: waiting for capacity: 1 shard pending (last refusal: batch_no_capacity)"
+VCPU_MESSAGE = ("48 vCPU running + 32 requested exceeds BATCH_MAX_VCPU=64 "
+                "(capacity wait budget exhausted)")
+COLLECT_ERROR = "could not collect report: artifact download denied"
+
+
+def after_wait(job_id, *, stdout="", stderr=""):
+    return result(stdout=stdout, stderr=f"klt: batch job {job_id} submitting to x\n{WAIT_LINE}\n{stderr}")
+
+
+def exhausted_vcpu(job_id):
+    return after_wait(job_id, stdout=envelope(limit="shared_vcpu_budget", message=VCPU_MESSAGE))
+
+
+def truncated_refusal(job_id):
+    return after_wait(job_id, stdout='{"error":')
+
+
+def plain_collection_failure(job_id):
+    return after_wait(job_id, stderr=f"klt: batch job {job_id} state=finished\n{COLLECT_ERROR}\n")
+
+
+# The expected detail before the attempt-specific staged ID.
+WAIT_REFUSALS = ((exhausted_vcpu, f"limit shared_vcpu_budget: {VCPU_MESSAGE}"),
+                 (truncated_refusal, WAIT_LINE))
+
+
 REFUSED = ("8 instance(s) already running + 1 requested exceeds BATCH_MAX_CONCURRENT_INSTANCES=8 "
            "(image profile sim: fleet instance cap reached)")
 
@@ -85,6 +112,41 @@ class TerminalCapacityDiagnostic(unittest.TestCase):
                       stderr="klt sim: waiting for capacity: last refusal: batch_no_capacity\n")
         self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
         self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
+    def test_final_refusal_after_a_wait_keeps_its_reason_and_staged_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                proc = response("job-31")
+                expected = f"fleet at capacity ({detail}; staged job job-31)"
+                self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+                self.assertEqual(S.capacity_diagnostic(proc), expected)
+                self.assertEqual(S.terminal_capacity_diagnostic(proc, (0, 3)), expected)
+
+    def test_plain_collection_failure_after_wait_is_still_retried(self):
+        proc = plain_collection_failure("job-31")
+        self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+        self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
+    def test_uncoded_capacity_bound_with_an_unmarked_message(self):
+        proc = after_wait("job-31", stdout=envelope(limit="shared_vcpu_budget", message="all workers busy"))
+        self.assertEqual(S.terminal_capacity_diagnostic(proc, (0, 3)),
+                         "fleet at capacity (limit shared_vcpu_budget: all workers busy; staged job job-31)")
+
+    def test_wait_fallback_uses_the_latest_wait(self):
+        proc = truncated_refusal("job-31")
+        proc.stderr = "klt: waiting for capacity (batch_concurrency_cap)\n" + proc.stderr
+        self.assertEqual(S.terminal_capacity_diagnostic(proc, (0, 3)),
+                         f"fleet at capacity ({WAIT_LINE}; staged job job-31)")
+
+    def test_plain_final_vcpu_refusal_uses_the_existing_retry_gate(self):
+        self.assertFalse(S.refused_for_capacity(result(stderr=VCPU_MESSAGE), (0, 3)))
+        self.assertEqual(S.terminal_capacity_diagnostic(after_wait("job-31", stderr=VCPU_MESSAGE), (0, 3)),
+                         f"fleet at capacity ({VCPU_MESSAGE}; staged job job-31)")
+
+    def test_plain_and_string_stdout_collection_errors_override_the_wait(self):
+        for stdout in (COLLECT_ERROR, json.dumps({"error": COLLECT_ERROR})):
+            with self.subTest(stdout=stdout):
+                self.assertIsNone(S.terminal_capacity_diagnostic(after_wait("job-31", stdout=stdout), (0, 3)))
 
 
 class SubmitWithCapacityRetry(unittest.TestCase):

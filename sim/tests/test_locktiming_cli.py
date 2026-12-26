@@ -25,7 +25,9 @@ from harness import evidence_store as E  # noqa: E402
 from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_execution import fake_put  # noqa: E402
-from test_klt_submit import collection_failure_after_wait  # noqa: E402
+from test_klt_submit import (  # noqa: E402
+    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure,
+)
 from test_locktiming import manifest, waves  # noqa: E402
 
 NETLIST = "* f\nV1 VDD GND @VDD@\n.lib /x/sky130.lib.spice tt\n.end\n"
@@ -78,8 +80,8 @@ class FakeKlt:
         self.calls.append(cmd)
         if self.mode == "boom":
             return NS(returncode=1, stdout="", stderr="no credentials")
-        if self.mode == "collection_failure":
-            return collection_failure_after_wait(f"job-{len(self.calls)}")
+        if callable(self.mode):
+            return self.mode(f"job-{len(self.calls)}")
         first = len(self.calls) == 1
         if self.mode == "capacity" or (self.mode == "capacity_once" and first):
             return NS(returncode=1, stderr="", stdout='{"error": {"message": "batch_no_capacity"}}')
@@ -320,16 +322,32 @@ class Run(Base):
                 if reason:
                     self.assertEqual(row["reason"], reason)
 
-    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
-        klt = FakeKlt("collection_failure")
-        rc, _, err = self.fix(cands=self.cands[:1], runner=klt)
+    def failed_job_after_wait(self, response):
+        klt = FakeKlt(response)
+        rc, out, err = self.fix(cands=self.cands[:1], runner=klt, fresh=True)
         self.assertEqual((rc, len(klt.calls)), (0, 31), err)
         rec = self.rec()
         job, = rec["jobs"]
         row, = rec["candidates"][0]["rows"]
+        self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
+        return job, out
+
+    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
+        job, _ = self.failed_job_after_wait(collection_failure_after_wait)
         self.assertEqual(job["failure"], "no usable report: job finished but the artifact download was denied")
         self.assertIsNone(job["job_id"])
-        self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
+        job, _ = self.failed_job_after_wait(plain_collection_failure)
+        self.assertIn(COLLECT_ERROR, job["failure"])
+        self.assertNotIn("fleet at capacity", job["failure"])
+        self.assertIsNone(job["job_id"])
+
+    def test_exhausted_wait_records_final_refusal_and_job(self):
+        for response, detail in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                job, out = self.failed_job_after_wait(response)
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-1); retry 1/30 in 120s", out)
+                self.assertEqual(job["job_id"], "job-31")
+                self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-31)")
 
     def test_capacity_refusal_reported_by_a_corner_keeps_the_staged_job(self):
         reason = "all requested Spot pools exhausted in us-east-1"
