@@ -170,6 +170,9 @@ class ExecutionBackend(abc.ABC):
         """Stage one unit on demand (used when `stages_per_unit` is True)."""
         self.stage([unit])
 
+    def finish_unit(self, work_dir: Path, corner_id: str) -> None:
+        """Release a staged unit's temporary files after its result is saved."""
+
     def job_for(self, corner_id: str) -> dict | None:
         """Per-unit job provenance recorded alongside a checkpointed unit, or
         `None` when the backend has none to persist per unit."""

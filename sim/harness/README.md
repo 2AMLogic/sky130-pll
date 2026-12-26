@@ -941,9 +941,13 @@ of the 45 points gives an estimate of 22.6 hours of fleet job time (#250).
   lines are byte-identical), and the shards travel in **one job** per point,
   where they can run concurrently. The CLI stages, judges, reduces and
   checkpoints one PVT point (result and job provenance) before submitting
-  the next, so an interrupted multi-point campaign resumes at the next
-  pending point without re-submitting earlier ones; `_ingest_cp_point` maps
-  every shard back to its unit (dumps beside it under their own names,
+  the next. The collection under `batch-cp/<corner_id>/out/` stays until
+  the checkpoint is saved. On resume, a staged request for a pending point
+  blocks a second submit. The harness can ingest a complete report and
+  collection when the request, decks and init match. For an unresolved job,
+  preserve the staging directory, check the fleet and recover the output
+  before retrying. See the [PFD-CP handoff](../pfd-cp/README.md#status-of-the-evidence-issue-250).
+  `_ingest_cp_point` maps every shard back to its unit (dumps beside it under their own names,
   shard streams concatenated into its log, and per-shard outcomes checked
   individually by `runner.judge` so a missing completion marker, nonzero
   exit or timeout in any shard fails the point naming that shard ID).

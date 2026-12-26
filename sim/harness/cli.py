@@ -640,6 +640,8 @@ def _run_experiment(
                 collected[unit.corner_id] = result
                 if ckpt is not None:
                     ckpt.record(unit.corner_id, result, job=backend.job_for(unit.corner_id))
+                if backend.stages_per_unit:
+                    backend.finish_unit(corners_dir, unit.corner_id)
                 with console:
                     print(
                         f"  {unit.corner_id}: {'PASS' if result.passed else 'FAIL'}: {result.reason}",
@@ -1010,7 +1012,8 @@ def build_parser() -> argparse.ArgumentParser:
             "sim/<slug>/corners/<RECORD_ID>/checkpoint.json are reloaded, the rest "
             "are run, and the record is written once the grid is complete. Refused "
             "if the manifest, DUT netlist, PDK build or requested point list have "
-            "changed since the checkpoint was written"
+            "changed since the checkpoint was written. For sharded cp batch runs, "
+            "preserve and reconcile any staged, uncheckpointed job before resuming"
         ),
     )
     p.add_argument(

@@ -450,15 +450,16 @@ Nothing here replaces an estimate above or ratifies a spec row; rows 10 and
 12 stay DRAFT. See `sim/pfd-cp/README.md`.
 
 **Campaign status (issue #250, part of #247).** The 45-point grid
-(tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) is being measured by
-campaign `20261226-132539-8c82b07`, started 2026-12-26 with 0/45 points
-checkpointed at this writing. Its first submit was killed at a job bound
-stated from a per-transient cost measured on a faster fleet instance than
-the one it got (#876 carries the measurement); the campaign now runs with
-three transients per shard and a bound that fits, and the earlier campaign
-`20261226-070849-bc00b17` (1/45) is closed as unrecoverable. The
+(tt/ff/ss/fs/sf x -40/27/125 °C x 1.62/1.80/1.98 V) remains incomplete.
+Campaign `20261226-070849-bc00b17` stopped at 1/45 with the
+`tt_-40c_1.80v` request unresolved. The replacement
+`20261226-132539-8c82b07` had 0/45 checkpointed at 15:00 UTC on 2026-12-26.
+After the first job timed out, its driver retried `tt_-40c_1.62v` with three
+transients per shard and a 3450 s bound (#876). **Hold the replacement
+before `tt_-40c_1.80v`** until the fleet confirms the earlier request's
+outcome and any completed output is preserved. The
 [campaign handoff](../../sim/pfd-cp/README.md#status-of-the-evidence-issue-250)
-says how to check for its live driver before resuming. The nominal record above remains
+identifies the driver host and the recovery steps. The nominal record above remains
 the published `pfd-cp` evidence until the full grid completes. The nominal
 numerical-resolution diagnostic (`sim/pfd-cp-resolution/`) still **fails**:
 its current record, `sim/pfd-cp-resolution/records/20261226-074158-bc00b17.md`

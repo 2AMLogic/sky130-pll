@@ -137,6 +137,7 @@ from . import acmeasure as ac_mod
 from . import cpmeasure as cp_mod
 from . import executor as executor_mod
 from . import measure as measure_mod
+from . import report as report_mod
 from .klt_submit import is_capacity_refusal, preflight_batch, resolve_klt, submit_with_capacity_retry
 
 #: Executor name accepted by `run_corners.py --executor`.
@@ -629,6 +630,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         if self.is_cp:
             for unit in units:
                 self._stage_cp_point(unit, version)
+                self.finish_unit(unit.work_dir, unit.corner_id)
         else:
             # Same clean-slate guard every backend applies before anything could
             # write a unit's artifacts (issue #150): "no dump" must mean no dump.
@@ -741,20 +743,14 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             raise CpBatchError(f"{unit.corner_id}: refusing to submit: " + " ".join(violations))
         vdd = supply_v_of(unit.netlist_text, self._supply_pattern, unit.corner_id)
         text = reroot_pdk(unit.netlist_text, str(self._pdk.pdk_root))
-        # Clean-slate guard (issue #150) right before staging this point, after
-        # validation/refusal checks so a refused submit touches nothing on disk.
-        runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
-        bdir = unit.work_dir / BATCH_DIR / unit.corner_id
-        shutil.rmtree(bdir, ignore_errors=True)
-        bdir.mkdir(parents=True)
-        # The repo's own file, byte for byte, then the one-thread pin the
-        # shard pool needs (see the module docstring).
-        (bdir / ".spiceinit").write_text(shard_spiceinit(self._spiceinit.read_text()))
+        # Build the exact inputs before touching a possibly interrupted attempt.
+        inputs = {".spiceinit": shard_spiceinit(self._spiceinit.read_text())}
         decks = []
         for shard in plan:
             deck_id = f"{unit.corner_id}{shard.deck_suffix}"
-            deck = replace_control_block(text, shard.control_block(spec, vdd, prefix))
-            (bdir / f"{deck_id}.spice").write_text(deck)
+            inputs[f"{deck_id}.spice"] = replace_control_block(
+                text, shard.control_block(spec, vdd, prefix)
+            )
             decks.append(ShardDeck(corner_id=deck_id, timeout_s=shard_timeout_s, shard=shard))
         req = build_request(
             decks, pdk_variant=self._pdk.variant,
@@ -764,16 +760,26 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             image_profile=self.image_profile,
             job_timeout_s=job_timeout_s, job_ceiling_check=JOB_CEILING_CHECK,
         )
-        (bdir / REQUEST_NAME).write_text(json.dumps(req, indent=1, sort_keys=True) + "\n")
-        self._log(f"run_corners.py: submitting {unit.corner_id} to the batch fleet as "
-                  f"{len(plan) - len(diagnostic)} shard deck(s) of at most "
-                  f"{self.transients_per_shard} transient(s)"
-                  + (f" plus the {len(spec.diagnostic_coordinates())} diagnostic re-run(s) alone in "
-                     f"{unit.corner_id}{diagnostic[0].deck_suffix}" if diagnostic else "")
-                  + f" (klt {version or 'version unknown'})")
-        report = self._submit(bdir, job_timeout_s + WAIT_FOR_CAPACITY_S + 3600)
+        inputs[REQUEST_NAME] = json.dumps(req, indent=1, sort_keys=True) + "\n"
+        bdir = unit.work_dir / BATCH_DIR / unit.corner_id
+        try:
+            bdir.mkdir(parents=True)
+        except FileExistsError:
+            report = _recover_cp_report(bdir, inputs, req)
+            self._log(f"run_corners.py: recovering {unit.corner_id} from {bdir / 'report.json'}")
+        else:
+            for name, content in inputs.items():
+                (bdir / name).write_text(content)
+            self._log(f"run_corners.py: submitting {unit.corner_id} to the batch fleet as "
+                      f"{len(plan) - len(diagnostic)} shard deck(s) of at most "
+                      f"{self.transients_per_shard} transient(s)"
+                      + (f" plus the {len(spec.diagnostic_coordinates())} diagnostic re-run(s) alone in "
+                         f"{unit.corner_id}{diagnostic[0].deck_suffix}" if diagnostic else "")
+                      + f" (klt {version or 'version unknown'})")
+            report = self._submit(bdir, job_timeout_s + WAIT_FOR_CAPACITY_S + 3600)
+        # Only purge the derived files (#150) once we have a report to ingest.
+        runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
         self._ingest_cp_point(report, unit, bdir, plan, shard_timeout_s=shard_timeout_s)
-        shutil.rmtree(bdir / "out", ignore_errors=True)
         record = _job_record(
             report, version, deck_count=len(plan), max_workers=requested_workers, sharding={
                 "shards_per_point": len(plan),
@@ -798,6 +804,10 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         )
         self._jobs_by_unit[unit.corner_id] = record
         self.jobs.append(record)
+
+    def finish_unit(self, work_dir: Path, corner_id: str) -> None:
+        """Drop the duplicate collection after the caller has consumed the point."""
+        shutil.rmtree(work_dir / BATCH_DIR / corner_id / "out", ignore_errors=True)
 
     def _submit(self, bdir: Path, wall_s: int) -> dict:
         cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
@@ -948,6 +958,52 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def provenance(self) -> dict:
         return {"executor": BATCH_EXECUTOR, "job": dict(self.job)}
+
+
+def _recover_cp_report(bdir: Path, inputs: dict, request: dict) -> dict:
+    """An existing point may still be running. Only a complete collection for
+    the same inputs can be ingested. Leave every other attempt for reconciliation."""
+    try:
+        for name, content in inputs.items():
+            if (bdir / name).read_bytes() != content.encode():
+                raise ValueError(f"{name} differs from the current inputs")
+        report = json.loads((bdir / "report.json").read_bytes())
+        job_id = report["environment"]["remote"]["job_id"]
+        if report["mode"] != "decks" or not isinstance(job_id, str) or not job_id.strip():
+            raise ValueError("expected a deck-list report with a job ID")
+        out = bdir / "out"
+        receipt = out / "batch-receipt.json"
+        if receipt.exists() and json.loads(receipt.read_bytes())["job_id"] != job_id:
+            raise ValueError("report and submit receipt name different jobs")
+        entries = {entry["id"]: entry for entry in report["units"]}
+        expected = {deck["id"] for deck in request["decks"]}
+        if len(entries) != len(report["units"]) or entries.keys() != expected:
+            raise ValueError("report does not cover the requested shards exactly once")
+        for deck in request["decks"]:
+            entry = entries[deck["id"]]
+            _check_entry(deck["id"], entry)
+            digest = entry.get("deck_sha256")
+            if digest is not None and digest != report_mod.sha256_file(bdir / deck["deck"]):
+                raise ValueError(f"{deck['id']} has a different deck digest")
+            if (entry["status"] not in ("ok", "pass") or _exit_code(entry) != 0
+                    or entry["missing_outputs"] or set(entry["outputs"]) != set(deck["outputs"])):
+                raise ValueError(f"{deck['id']} did not return a complete result")
+            for stream in ("stdout", "stderr"):
+                path = out / entry[stream]
+                if path.parent != out / deck["id"] or not path.is_file():
+                    raise ValueError(f"missing {entry[stream]}")
+            for name in deck["outputs"]:
+                dump = out / deck["id"] / name
+                if not dump.is_file() or not dump.stat().st_size:
+                    raise ValueError(f"missing {name}")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise CpBatchError(
+            f"{bdir}: cannot recover the staged point ({exc}). Preserve the files and "
+            "reconcile the fleet job before retrying."
+        ) from exc
+    # Older clients recorded the original absolute outdir. A restored copy
+    # must ingest the files just checked, even if the old path still exists.
+    return {**report, "outdir": str(out)}
 
 
 def _check_entry(label: str, entry: dict) -> None:

@@ -1491,8 +1491,57 @@ class SelectionTests(unittest.TestCase):
 class CheckpointPerPointTests(unittest.TestCase):
     """Finding #4: each sharded `cp` point is judged, reduced and checkpointed
     (result + job provenance) before the next point's fleet job is submitted,
-    so a submission failure on point 2 resumes at point 2 without re-submitting
+    so a reconciled failure on point 2 resumes at point 2 without re-submitting
     point 1 and carries both jobs' provenance into the final record."""
+
+    def test_interrupted_collection_keeps_the_request_and_reuses_the_job(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (unit,) = make_units(root)
+            fleet = FakeKlt(SPEC)
+            first = make_backend(root, SPEC, fleet)
+            # klt returned, but the driver died before the point was ingested.
+            with mock.patch.object(first, "_ingest_cp_point", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    first.stage_unit(unit)
+            bdir = root / K.BATCH_DIR / unit.corner_id
+            request = (bdir / K.REQUEST_NAME).read_bytes()
+            report = (bdir / "report.json").read_bytes()
+            output = next((bdir / "out").rglob("*.raw"))
+            original = output.read_bytes()
+            fleet.mode = "submit_failure"
+
+            # A changed request or incomplete collection must leave the old job intact.
+            with self.assertRaisesRegex(K.CpBatchError, "differs from the current inputs"):
+                make_backend(root, SPEC, fleet, transients_per_shard=4).stage_unit(unit)
+            self.assertEqual(output.read_bytes(), original)
+            output.unlink()
+            with self.assertRaisesRegex(K.CpBatchError, unit.corner_id):
+                make_backend(root, SPEC, fleet).stage_unit(unit)
+            self.assertEqual(len(fleet.sim_calls()), 1)
+            self.assertEqual((bdir / K.REQUEST_NAME).read_bytes(), request)
+            self.assertEqual((bdir / "report.json").read_bytes(), report)
+            output.write_bytes(original)
+
+            receipt = bdir / "out" / "batch-receipt.json"
+            receipt.write_text(json.dumps({"job_id": "different-job"}))
+            with self.assertRaisesRegex(K.CpBatchError, "different jobs"):
+                make_backend(root, SPEC, fleet).stage_unit(unit)
+            receipt.write_text(json.dumps({"job_id": "job-1"}))
+
+            # A restored staging tree can still carry the old absolute outdir.
+            restored = root / "restored"
+            restored.mkdir()
+            (root / K.BATCH_DIR).rename(restored / K.BATCH_DIR)
+            unit = replace(unit, work_dir=restored)
+            resumed = make_backend(root, SPEC, fleet)
+            resumed.stage_unit(unit)
+            self.assertEqual(len(fleet.sim_calls()), 1)
+            self.assertEqual(resumed.job_for(unit.corner_id)["job_id"], "job-1")
+            outcome = resumed.execute(unit)
+            passed, reason = runner.judge(outcome, unit.completion_marker, unit.timeout_s)
+            self.assertTrue(passed, reason)
+            self.assertEqual((restored / output.name).read_bytes(), original)
 
     def test_resume_across_shard_settings_change(self):
         # Before #625, a checkpoint stored the bound and pool but neither
@@ -1646,13 +1695,31 @@ class CheckpointPerPointTests(unittest.TestCase):
             self.assertIn("90 s per transient", note)
             self.assertIn("set num_threads=1", note)
 
-            # Segment 2: --resume submits ONLY point 2 (ss_27c_1.80v) and carries
-            # both jobs' provenance into the final record.
+            # The absence of a report alone does not prove that nothing launched.
+            staged = ckpt_path.parent / K.BATCH_DIR / "ss_27c_1.80v"
+            request = (staged / K.REQUEST_NAME).read_bytes()
             klt.fail_on_call = None
+            blocked, message = run_cli(["--resume", record_id])
+            self.assertEqual(blocked, 1, message)
+            self.assertIn("reconcile the fleet job", message)
+            self.assertEqual(len(klt.sim_calls()), 2)
+            self.assertEqual((staged / K.REQUEST_NAME).read_bytes(), request)
+
+            # The fake fleet confirms the upload was denied before launch.
+            # Archive the attempt outside the evidence tree before retrying.
+            staged.rename(root / "denied-upload")
+            # A second interruption after ingest, before the checkpoint write,
+            # must leave the original job available to the next --resume.
+            with mock.patch.object(checkpoint_mod.Checkpoint, "record", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    run_cli(["--resume", record_id])
+            self.assertTrue((staged / "out").is_dir())
+            self.assertEqual(len(klt.sim_calls()), 3)
             rc2, out2 = run_cli(["--resume", record_id])
             self.assertEqual(rc2, 0, out2)
             self.assertEqual(len(klt.sim_calls()), 3)  # +1 for point 2 only; point 1 never resubmitted
             self.assertEqual(len(klt.requests), 2)
+            self.assertFalse((staged / "out").exists())
             self.assertTrue(all(d["id"].startswith("ss_27c_1.80v-") for d in klt.requests[1][0]["decks"]))
             self.assertTrue(record_path.is_file())
             self.assertFalse(ckpt_path.exists())
