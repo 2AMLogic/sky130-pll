@@ -171,13 +171,16 @@ answered with a new record with a longer manifest window, not an edit.
   python3 sim/run_corners.py pfd-cp --executor batch --resume 20261226-070849-bc00b17
   ```
 
-  When this was written (2026-12-26, 09:15Z) 1 of the 45 points was
-  complete and checkpointed, all PASS: `tt_-40c_1.62v` (job
+  When the submitting session ended (2026-12-26, 09:26Z) 1 of the 45
+  points was complete and checkpointed, PASS: `tt_-40c_1.62v` (job
   `klt-sim-6acc2eb25bc2`, `m6i.4xlarge` spot, 27 of 27 shard decks passed,
-  2442 s of job wall). The second point had been waiting for fleet capacity
-  since 08:17Z; the fleet's shared vCPU budget was held by launch
-  reservations older than 30 h, and every submit in this session waited
-  or was refused for `batch_no_capacity` before it ran.
+  2442 s of job wall). The second point's submit had waited for fleet
+  capacity since 08:17Z without being admitted -- the fleet's shared vCPU
+  budget was held by launch reservations more than 30 h old, and every
+  submit in that session waited or was refused for `batch_no_capacity`
+  before it ran -- and the campaign was stopped there with the checkpoint
+  in place. Nothing is running; the resume command above is the next step,
+  and it re-runs nothing that is checkpointed.
 
   The record is rendered once, from the full point list in manifest order,
   after the last point lands; an interrupted run mints nothing, so the
