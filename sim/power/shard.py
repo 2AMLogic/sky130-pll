@@ -9,14 +9,15 @@ ratified points -- no point is dropped, no reduced grid is claimed.
 
 Measured serial cost of one tt/1.80 V/27 C point on a shared worker (local
 `ngspice`, 2026-10-15): divider-n4 95 s, pfd-cp 86 s, divider-n64 300 s.
-`vco` measured 64 s at its former 3.35 us transient (about 19 s per simulated
-us). Its window groups now run 13.65 to 48.65 us, so a point is ESTIMATED, by
-linear scaling and not measured, at 260 to 930 s (slowest: `fs_m40`).
+`vco` measured 64 s at its former 3.35 us transient. At its window groups'
+present 13.65 to 48.65 us a point measured about 70 s on the batch fleet
+(m6i.4xlarge, 2026-12-26; the slowest group, `fs_m40`, 70-73 s), where the
+shared-worker figure scaled linearly had suggested 260 to 930 s.
 A shard's serial cost must stay well under 3600 s at the slow corners, so:
 
     divider-n4, pfd-cp,       one shard per process corner     9 points  (~10-15 min)
     clk-buf
-    vco                       one shard per group x supply     1 point   (~5-16 min, estimated)
+    vco                       one shard per window group       3 points  (~2 min, measured)
     divider-n64               one shard per process x supply   3 points  (~15 min)
 
     python3 sim/power/shard.py --out DIR            # all blocks
@@ -61,8 +62,8 @@ def unit_timeout_s(units: int) -> int:
     """Largest per-point timeout whose serial bound (timeout x units + overhead)
     still fits the fleet's whole-job ceiling, with 120 s slack for
     staging. 9 points -> 373 s (3.9x the measured 86-95 s); 3 points -> 1120 s
-    (3.7x the measured 300 s); 1 point -> 3360 s (3.6x the 930 s estimated for
-    the slowest `vco` window group)."""
+    (3.7x the measured 300 s, and 15x the 73 s measured for the slowest `vco`
+    window group)."""
     return (MAX_JOB_S - 120 - JOB_OVERHEAD_S) // units
 
 
@@ -70,7 +71,8 @@ def shard_requests(block: str, request: dict) -> list[dict]:
     """Partition `request`'s PVT grid into one request per cell of SPLIT_AXES.
 
     `vco` starts from the one request per window group (process x temperature,
-    each with its own stage lengths) that `build.py` writes, split by supply."""
+    each with its own stage lengths) that `build.py` writes, kept whole: one
+    shard per group, its three supplies in one job."""
     if block == "vco":
         return group_requests(request)
     axes = SPLIT_AXES[block]
@@ -90,16 +92,18 @@ def shard_requests(block: str, request: dict) -> list[dict]:
 
 
 def group_requests(request: dict) -> list[dict]:
+    """One request per window group, its supplies together.
+
+    A fleet launch is admitted per job whatever its unit count, so the three
+    supplies of a group share one job (one admission) rather than queue as
+    three; the group's per-point timeout is the 3-unit one."""
     out = []
     for proc in request["corners"]["process"]:
         for temp in request["corners"]["temperature_c"]:
             name = f"{proc}_{'m' if temp < 0 else ''}{abs(int(temp))}"
             group = json.loads((TB_DIR / f"vco.{name}.request.json").read_text())
-            for vdd in group["corners"]["supply_v"]["v1"]:
-                r = copy.deepcopy(group)
-                r["corners"]["supply_v"] = {"v1": [vdd]}
-                r["options"]["timeout_s"] = unit_timeout_s(len(grid_points(r)))
-                out.append(r)
+            group["options"]["timeout_s"] = unit_timeout_s(len(grid_points(group)))
+            out.append(group)
     return out
 
 
