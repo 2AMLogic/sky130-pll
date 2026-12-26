@@ -161,8 +161,8 @@ answered with a new record with a longer manifest window, not an edit.
   the grid; the 4 minutes per transient and 9 hours per point quoted here
   before were the dispatch-host estimate) and 1809 s of job wall as the
   27 shard decks of one job. The grid is therefore 45 such jobs, about
-  22.6 h of job wall run one after another. Nothing is refused any more;
-  running it is #250.
+  22.6 h of job wall run one after another. The default shard size fits both
+  the per-deck timeout and the whole-job ceiling. Running the grid is #250.
 - `pfd-cp-resolution`: run once locally (a single nominal unit), record
   `sim/pfd-cp-resolution/records/20261011-011743-f9ceac9.md`, then
   re-qualified under the re-pinned open_pdks `f6eeac7` on the batch fleet as

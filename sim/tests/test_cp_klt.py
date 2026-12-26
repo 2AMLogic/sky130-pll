@@ -22,6 +22,7 @@ import os
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -61,13 +62,14 @@ TB = (
 )
 #: The `cp` test manifest as a campaign manifest: the #247-contract block of
 #: `test_cpmeasure` (a 5 x 5 grid plus a 3-point diagnostic) with the two
-#: patch patterns `runner.prepare_point` needs and a 77 s per-deck budget.
+#: patch patterns `runner.prepare_point` needs. The largest deck exercised
+#: here (12 transients and 3 finer-grid re-runs) fits the 1620 s budget exactly.
 MANIFEST = {
     **copy.deepcopy(CP_MANIFEST),
     "corner_pattern": r"(\.lib\s+\S*sky130\.lib\.spice\s+)(\w+)",
     "supply_pattern": r"(V1 VDD GND )([0-9.]+)",
 }
-MANIFEST["cp"]["timeout_s"] = 77
+MANIFEST["cp"]["timeout_s"] = 1620
 SPEC = cp_mod.CpSpec.from_manifest(MANIFEST)
 GRID = cp_mod.sweep_coordinates(SPEC)  # 25 main-grid coordinates
 
@@ -321,9 +323,9 @@ class RequestShapeTests(unittest.TestCase):
         self.assertEqual(sum(outs, []), cp_mod.waveform_names(SPEC, f"{cid}-"))  # each dump once, in order
         for entry in req["decks"]:
             self.assertEqual(entry["deck"], f"{entry['id']}.spice")
-            self.assertEqual(entry["timeout_s"], 77)  # the cp block's budget, per deck
+            self.assertEqual(entry["timeout_s"], SPEC.timeout_s)
             self.assertEqual(entry["inputs"], [{"path": ".spiceinit", "name": ".spiceinit"}])
-        self.assertEqual(req["options"], {"timeout_s": 77, "max_workers": 5})  # the pool it asks for
+        self.assertEqual(req["options"], {"timeout_s": SPEC.timeout_s, "max_workers": 5})
         self.assertEqual(req["batch"], {"runner_version_check": "warn", "job_timeout_s": 1538,
                                         "job_ceiling_check": "enforce"})  # 990 s x1.25 + 300 s
         for field in ("netlist", "corners", "analysis", "measurements", "monte_carlo"):
@@ -416,7 +418,8 @@ class RequestShapeTests(unittest.TestCase):
             with self.assertRaises(K.CpBatchError) as caught:
                 make_backend(root, spec, klt, transients_per_shard=135).stage([unit])
         self.assertEqual(klt.sim_calls(), [])
-        for text in ("1 shard decks", "15600 s", f"min(1, {K.FLEET_PHYSICAL_CORES})"):
+        for text in ("1 shard decks", "15600 s", f"min(1, {K.FLEET_PHYSICAL_CORES})",
+                     f"{unit.corner_id}-s00", "12240 s", "1800 s per-deck timeout"):
             self.assertIn(text, str(caught.exception))
 
     def _nominal_point(self, root):
@@ -452,6 +455,38 @@ class RequestShapeTests(unittest.TestCase):
                      f"min(27, {K.FLEET_PHYSICAL_CORES})"):
             self.assertIn(text, message)
 
+    def test_nominal_point_refuses_oversized_deck_even_when_job_fits(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _, spec, unit = self._nominal_point(root)
+            plan = K.shard_plan(spec, 28)
+            self.assertEqual(K.estimate_job_timeout_s(spec, plan), 3563)
+            klt = FakeKlt(spec)
+            backend = make_backend(root, spec, klt, transients_per_shard=28)
+            unit.log_path.write_text("previous run\n")
+            with self.assertRaises(K.CpBatchError) as caught:
+                backend.stage_unit(unit)
+            for detail in (f"{unit.corner_id}-s00", "2610 s", "1800 s", "--batch-transients-per-shard"):
+                self.assertIn(detail, str(caught.exception))
+            self.assertEqual(klt.sim_calls(), [])
+            self.assertFalse((root / K.BATCH_DIR).exists())
+            self.assertEqual(unit.log_path.read_text(), "previous run\n")
+
+    def test_diagnostic_reruns_can_put_the_last_deck_over_its_timeout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (unit,) = make_units(root)
+            # Without an explicit shard timeout the unit supplies the budget.
+            # The first four decks fit, but three diagnostic re-runs take the
+            # last five-transient deck from 450 s to 990 s.
+            unit = replace(unit, timeout_s=989)
+            klt = FakeKlt(SPEC)
+            with self.assertRaises(K.CpBatchError) as caught:
+                make_backend(root, SPEC, klt).stage([unit])
+            for detail in (f"{unit.corner_id}-s04", "990 s", "989 s"):
+                self.assertIn(detail, str(caught.exception))
+            self.assertEqual(klt.sim_calls(), [])
+
     def test_the_default_pool_states_the_bound_and_lets_the_point_be_submitted(self):
         # What the fleet does since its runner honours `options.max_workers`
         # (klt 0.10.0): the point is bound from the pool it is asked for and
@@ -467,6 +502,8 @@ class RequestShapeTests(unittest.TestCase):
             (req, _), = klt.requests
             sh = be.provenance()["job"]["sharding"]
         self.assertEqual(len(klt.sim_calls()), 1)
+        self.assertEqual(len(req["decks"]), 27)
+        self.assertEqual({deck["timeout_s"] for deck in req["decks"]}, {1800})
         self.assertEqual(req["batch"]["job_timeout_s"], 2550)
         self.assertEqual(req["options"]["max_workers"], K.FLEET_PHYSICAL_CORES)
         self.assertEqual(sh["assumed_in_job_workers"], K.FLEET_PHYSICAL_CORES)
@@ -864,9 +901,9 @@ class ShardHelperTests(unittest.TestCase):
     def test_a_point_without_a_control_block_cannot_be_staged(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            bare = executor_mod.NgspiceUnit(corner_id="tt_27c_1.80v", netlist_text=netlist(), work_dir=root,
-                                            completion_marker=cp_mod.COMPLETION_MARKER, timeout_s=77)
-            with self.assertRaises(K.CpBatchError):
+            bare = executor_mod.NgspiceUnit(corner_id="tt_27c_1.80v", netlist_text=TB, work_dir=root,
+                                            completion_marker=cp_mod.COMPLETION_MARKER, timeout_s=SPEC.timeout_s)
+            with self.assertRaisesRegex(K.CpBatchError, r"expected exactly one \.control block"):
                 make_backend(root, SPEC, FakeKlt(SPEC)).stage([bare])
 
 

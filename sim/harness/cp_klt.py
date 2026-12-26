@@ -647,8 +647,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
         shards, ship each as its own deck, state the job's wall bound, and
-        refuse the point before anything is written or billed when that
-        bound cannot fit the fleet's ceiling."""
+        refuse the point before staging if the job exceeds the fleet ceiling
+        or a shard exceeds its per-deck timeout."""
         from . import runner as runner_mod  # lazy: runner imports executor
 
         spec = self.spec
@@ -667,12 +667,13 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             spec, plan, workers=effective_workers, max_workers=requested_workers, **estimate,
         )
         ceiling_s = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S["sim"]
+        violations = []
         if job_timeout_s > ceiling_s:
             # The harness's own guard: `klt` does not enforce the ceiling for
             # a deck-list request, and a job the fleet kills there recovers
             # nothing. Never a local run; the named cause is the answer.
-            raise CpBatchError(
-                f"{unit.corner_id}: refusing to submit: its {len(plan)} shard decks are bound at "
+            violations.append(
+                f"its {len(plan)} shard decks are bound at "
                 f"{job_timeout_s} s in one job ({len(spec.vctrl_fractions) * len(spec.phase_offsets_s)} "
                 f"transients at {FLEET_TRANSIENT_S:g} s each scheduled over {effective_workers} concurrent "
                 f"deck(s), x{JOB_BOUND_MARGIN:g} plus {JOB_BOUND_SLACK_S} s), over the fleet's "
@@ -682,10 +683,20 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 f"{MEASURED_IN_JOB_WORKERS}, the pool the fleet's runner gave a request asking "
                 f"for it, measured {MEASURED_DATE}); the request itself asks for "
                 f"min({len(plan)}, {FLEET_PHYSICAL_CORES}) workers and the assumption is capped "
-                "there")
+                "there.")
+        shard_timeout_s = shard_timeout_s_of(spec, unit.timeout_s)
+        for shard in plan:
+            cost_s = shard_cost_s(spec, shard, transient_s=estimate["transient_s"])
+            if cost_s > shard_timeout_s:
+                violations.append(
+                    f"shard {unit.corner_id}{shard.deck_suffix} is estimated at {cost_s:g} s, "
+                    f"exceeding its {shard_timeout_s} s per-deck timeout. "
+                    "Reduce --batch-transients-per-shard or review the configured deck timeout.")
+                break
+        if violations:
+            raise CpBatchError(f"{unit.corner_id}: refusing to submit: " + " ".join(violations))
         vdd = supply_v_of(unit.netlist_text, self._supply_pattern, unit.corner_id)
         text = reroot_pdk(unit.netlist_text, str(self._pdk.pdk_root))
-        shard_timeout_s = shard_timeout_s_of(spec, unit.timeout_s)
         # Clean-slate guard (issue #150) right before staging this point, after
         # validation/refusal checks so a refused submit touches nothing on disk.
         runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)

@@ -958,8 +958,9 @@ def build_parser() -> argparse.ArgumentParser:
             "cut into contiguous shards of one job, so that the decks can run "
             "concurrently inside the fleet's whole-job ceiling; default "
             f"{cp_klt_mod.DEFAULT_TRANSIENTS_PER_SHARD} (the 135-transient pfd-cp point "
-            "is 27 shards of about 6 fleet minutes). The value is recorded in the "
-            "record's execution note. Ignored by the local executor"
+            "ran as 27 shards of about 7.5 minutes each on the fleet). Each shard's "
+            "estimated runtime must fit its per-deck timeout. The execution note "
+            "records the shard size. Ignored by the local executor"
         ),
     )
     p.add_argument(

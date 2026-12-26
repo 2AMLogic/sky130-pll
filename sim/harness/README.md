@@ -918,7 +918,10 @@ python3 sim/run_corners.py pfd-cp --executor batch --corners tt --temps 27 --sup
   `cp.timeout_s` stays the whole-point local timeout (21600 s for
   `pfd-cp`); `cp.shard_timeout_s` (1800 s for `pfd-cp`, or `cp.timeout_s`
   capped at `cp_klt.DEFAULT_SHARD_TIMEOUT_S` when omitted) is the
-  **per-shard-deck** budget on this route.
+  **per-shard-deck** budget on this route. Before staging, the harness checks
+  each shard's estimated cost, including its operating point or diagnostic
+  re-runs, against that timeout. An oversized shard prevents submission of
+  the entire point even when the whole job fits the fleet ceiling.
 - **What the fleet does with the shards (measured 2026-11-30 and
   2026-12-25)**: from `klt` 0.10.0 the deck-list runner gives a request the pool
   it asks for (job `klt-sim-9062aed27879`: asked for 8; its report says
