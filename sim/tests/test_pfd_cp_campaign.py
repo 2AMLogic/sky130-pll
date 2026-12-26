@@ -7,6 +7,7 @@ are not simulation evidence; the evidence is the committed records.
 
 import json
 import re
+import shlex
 import sys
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
-from sim.harness import corners, cpmeasure, executor, runner  # noqa: E402
+from sim.harness import cli, corners, cpmeasure, executor, report, runner  # noqa: E402
 
 SIM = REPO_ROOT / "sim"
 VALID = tuple(json.loads((SIM / "pdk.json").read_text())["process_corners"])
@@ -69,6 +70,29 @@ class PfdCpManifestTests(unittest.TestCase):
         self.assertIn(f"{point_count} points", estimate)
         self.assertIn(f"{nominal_wall_s:,} s", estimate)
         self.assertIn(f"{point_count * nominal_wall_s / 3600:.1f} hours", estimate)
+
+    def test_documented_grid_resume_preserves_supersession(self):
+        guide = (SIM / "pfd-cp" / "README.md").read_text()
+        commands = re.findall(
+            r"^  python3 sim/run_corners\.py (pfd-cp --executor batch .+)$",
+            guide,
+            re.MULTILINE,
+        )
+        self.assertEqual(len(commands), 2, "expected grid start and resume commands")
+        parser = cli.build_parser()
+        start, resume = (parser.parse_args(shlex.split(command)) for command in commands)
+        self.assertIsNone(start.resume)
+        self.assertEqual(resume.resume, "20261226-070849-bc00b17")
+        self.assertEqual(start.supersedes, "20261225-231501-edafc9b")
+
+        footer = []
+        report._render_footer(
+            lines_append=footer.append,
+            slug=resume.experiment,
+            record_id=resume.resume,
+            supersedes=resume.supersedes,
+        )
+        self.assertIn(f"- **Supersedes**: {start.supersedes}", footer)
 
     def test_main_grid_has_no_diagnostic_and_row_citations_are_mechanism_only(self):
         self.assertIsNone(self.spec.diagnostic)
