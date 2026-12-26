@@ -71,13 +71,13 @@ Diagnostic re-runs get a deck of their own (issue #870)
 -------------------------------------------------------
 
 A manifest's finer-grid `diagnostic` re-runs are never composed into a deck
-that also holds a main-grid transient. Composed after the operating point and
-the main grid in one deck, the re-runs at the +/-0.1 ns offsets of
-`sim/pfd-cp-resolution` abort with "Timestep too small" (`xx1.rstpre`,
-2.05-2.10 us) in every record of that campaign, while the same transient
-alone in an invocation completes; the trigger is state carried from the
-analyses before it in the same ngspice process, not the step size. The
-re-runs therefore travel as one more shard deck of the point's job,
+that also holds a main-grid transient. In every record of
+`sim/pfd-cp-resolution` the re-runs at the +/-0.1 ns offsets, composed after
+the operating point and the main grid in one deck, abort with "Timestep too
+small" (`xx1.rstpre`, 2.05-2.10 us), while a fleet probe ran the -0.1 ns
+re-run alone in an invocation to the end of its 3.2 us: what precedes a
+re-run in the same ngspice process is the difference the harness controls.
+The re-runs therefore travel as one more shard deck of the point's job,
 `<corner_id>-diag`, holding only the re-run lines (no operating point, no
 main-grid transient): `shard_plan` appends it when the manifest declares a
 `diagnostic` block, `shard_cost_s` prices it, the job bound schedules it,
