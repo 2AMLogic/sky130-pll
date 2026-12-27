@@ -7,10 +7,12 @@ Every harness caller of `klt` -- `klt sim`, `klt netlist`, `klt artifact put`
 
 The fleet is shared and capped. A launch refused for capacity ran nothing, so
 waiting and resubmitting the same job is safe; any other failure is returned
-to the caller to judge. There is never a local fallback. Every retry and every
-caller's terminal failure says the same thing about a refusal
-(`capacity_diagnostic`): which bound the fleet names, in its own words, and
-the job the attempt left staged. Stdlib only.
+to the caller to judge. Only the invocation's final outcome is a refusal: a
+job that waited for capacity, launched and then failed is returned, not
+resubmitted, though its wait printed a capacity marker. There is never a local
+fallback. Every retry and every caller's terminal failure says the same thing
+about a refusal (`capacity_diagnostic`): which bound the fleet names, in its
+own words, and the job the attempt left staged. Stdlib only.
 """
 
 from __future__ import annotations
@@ -77,13 +79,14 @@ def preflight_batch(klt, *, environ=None, error_cls=RuntimeError):
 
 
 def is_capacity_refusal(text: str) -> bool:
-    """True when a `klt sim` failure is the fleet refusing to launch for lack of
-    capacity (the job never started), as opposed to a job that ran and failed."""
+    """True when the text carries a capacity marker. Wait progress carries one
+    too (`last refusal: batch_no_capacity`), so this is a fact about text, not
+    about how an invocation ended: that is `refused_for_capacity`."""
     return any(m in text for m in CAPACITY_MARKERS)
 
 
 def _terminal_capacity_reason(text: str) -> bool:
-    # Only consulted once the existing retry predicate has recognized a refusal.
+    # Consulted on the output after the latest wait, never on the wait itself.
     return (is_capacity_refusal(text) or "batch_concurrency_cap" in text
             or "exceeds BATCH_MAX_VCPU=" in text or "capacity wait budget exhausted" in text)
 
@@ -150,11 +153,53 @@ def job_level_failure(report: dict) -> JobFailure | None:
                       capacity_refused=all(f.capacity_refused for f in failures))
 
 
-def refused_for_capacity(proc, usable_exit) -> bool:
-    """The retry predicate: a non-usable exit with a capacity marker anywhere
-    in the output, including progress from earlier in the invocation."""
-    text = (proc.stdout or "") + (proc.stderr or "")
-    return proc.returncode not in usable_exit and is_capacity_refusal(text)
+def _collected_report(stdout) -> dict | None:
+    """The JSON report on stdout when it collected results (`corners` or
+    deck-list `units`), so the job ran; None for an error envelope, other
+    output or no report."""
+    try:
+        report = json.loads(stdout or "")
+    except (ValueError, TypeError):
+        return None
+    if isinstance(report, dict) and any(
+            isinstance(report.get(k), list) and report[k] for k in ("corners", "units")):
+        return report
+    return None
+
+
+def refused_for_capacity(proc, usable_exit, *, has_results=False,
+                         job_failure: JobFailure | None = None) -> bool:
+    """The retry predicate: the final outcome of the invocation is the fleet
+    refusing to launch for capacity, as opposed to a job that was launched --
+    after a wait, perhaps -- and then failed. A capacity marker in the wait
+    progress of an earlier refusal is not the outcome: an explicit error code,
+    a collected report or a reported failure decides, and only output that
+    says nothing else keeps the wait."""
+    if proc.returncode in usable_exit:
+        return False
+    if has_results:
+        return bool(job_failure and job_failure.capacity_refused)
+    report = _collected_report(proc.stdout)
+    if report is not None:
+        try:
+            failure = job_level_failure(report)
+        except ValueError:
+            return False
+        return bool(failure and failure.capacity_refused)
+    lines, wait = _stderr_after_wait(proc.stderr)
+    errors = (_read_error(proc.stdout), _read_error("\n".join(lines)))
+    fields = _error_fields(*errors)
+    code, limit, message = fields or ("", "", "")
+    if code:
+        return code in _CAPACITY_ERROR_CODES
+    if limit in _CAPACITY_LIMITS:
+        return True
+    if fields or wait:
+        # Without an explicit code or capacity bound, prefer a reported failure
+        # to a historical wait. If the output is incomplete, keep the wait.
+        reasons = [r for r in (message, *errors) if isinstance(r, str) and r]
+        return not reasons or any(_terminal_capacity_reason(r) for r in reasons)
+    return is_capacity_refusal((proc.stdout or "") + (proc.stderr or ""))
 
 
 def staged_job_id(proc):
@@ -247,26 +292,11 @@ def capacity_diagnostic(proc) -> str:
 def terminal_capacity_diagnostic(proc, usable_exit, *, has_results=False,
                                  job_failure: JobFailure | None = None) -> str | None:
     """Explain a terminal refusal using the final outcome of this invocation."""
-    if has_results:
-        if proc.returncode in usable_exit or not (job_failure and job_failure.capacity_refused):
-            return None
-    elif not refused_for_capacity(proc, usable_exit):
+    if not refused_for_capacity(proc, usable_exit, has_results=has_results, job_failure=job_failure):
         return None
 
     lines, wait = _stderr_after_wait(proc.stderr)
-    errors = (_read_error(proc.stdout), _read_error("\n".join(lines)))
-    fields = _error_fields(*errors)
-    code, limit, message = fields or ("", "", "")
-    if code:
-        if code not in _CAPACITY_ERROR_CODES:
-            return None
-    elif not has_results and limit not in _CAPACITY_LIMITS and (fields or wait):
-        # Without an explicit code or capacity bound, prefer a reported failure
-        # to a historical wait. If the output is incomplete, keep the wait.
-        reasons = [r for r in (message, *errors) if isinstance(r, str) and r]
-        if reasons and not any(_terminal_capacity_reason(r) for r in reasons):
-            return None
-
+    fields = _error_fields(_read_error(proc.stdout), _read_error("\n".join(lines)))
     detail = lines[-1] if lines else (job_failure.reason if has_results else wait)
     return _format_capacity_diagnostic(proc, fields, detail)
 

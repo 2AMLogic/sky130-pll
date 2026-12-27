@@ -26,7 +26,8 @@ from harness import locktiming as L  # noqa: E402
 from harness import locktiming_cli as C  # noqa: E402
 from test_execution import fake_put  # noqa: E402
 from test_klt_submit import (  # noqa: E402
-    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
+    COLLECT_ERROR, WAIT_REFUSALS, cancelled_after_wait, collection_failure_after_wait,
+    plain_collection_failure, refused_shards,
 )
 from test_locktiming import manifest, waves  # noqa: E402
 
@@ -322,29 +323,43 @@ class Run(Base):
                 if reason:
                     self.assertEqual(row["reason"], reason)
 
-    def failed_job_after_wait(self, response):
+    def failed_job_after_wait(self, response, submits):
+        """Run one group against a `klt` that always answers `response`;
+        `submits` is how many paid jobs that costs."""
         klt = FakeKlt(response)
         rc, out, err = self.fix(cands=self.cands[:1], runner=klt, fresh=True)
-        self.assertEqual((rc, len(klt.calls)), (0, 31), err)
+        self.assertEqual((rc, len(klt.calls)), (0, submits), err)
         rec = self.rec()
         job, = rec["jobs"]
         row, = rec["candidates"][0]["rows"]
         self.assertEqual((row["status"], row["reason"]), (L.SIM_FAILED, job["failure"]))
         return job, out
 
-    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
-        job, _ = self.failed_job_after_wait(collection_failure_after_wait)
+    def test_a_collection_failure_after_a_capacity_wait_is_not_resubmitted(self):
+        """A job that waited, launched and then failed to collect is not a
+        refusal to wait out: one submission, and the failure as klt said it."""
+        job, _ = self.failed_job_after_wait(collection_failure_after_wait, 1)
         self.assertEqual(job["failure"], "no usable report: job finished but the artifact download was denied")
         self.assertIsNone(job["job_id"])
-        job, _ = self.failed_job_after_wait(plain_collection_failure)
+        job, _ = self.failed_job_after_wait(plain_collection_failure, 1)
         self.assertIn(COLLECT_ERROR, job["failure"])
         self.assertNotIn("fleet at capacity", job["failure"])
         self.assertIsNone(job["job_id"])
 
+    def test_a_cancelled_job_after_a_capacity_wait_is_not_resubmitted(self):
+        """The fleet wrote the job off after a capacity wait and a launch
+        (#892): the group records that and pays for no replacement."""
+        job, out = self.failed_job_after_wait(lambda job: cancelled_after_wait(job, stream="stderr"), 1)
+        self.assertIn("klt sim exit 1 with no JSON report: ", job["failure"])
+        self.assertIn('"batch_job_cancelled"', job["failure"])
+        self.assertIn("job job-1 was cancelled by the fleet", job["failure"])
+        self.assertNotIn("fleet at capacity", job["failure"])
+        self.assertNotIn("fleet at capacity", out)
+
     def test_exhausted_wait_records_final_refusal_and_job(self):
         for response, detail in WAIT_REFUSALS:
             with self.subTest(response=response.__name__):
-                job, out = self.failed_job_after_wait(response)
+                job, out = self.failed_job_after_wait(response, 31)
                 self.assertIn(f"fleet at capacity ({detail}; staged job job-1); retry 1/30 in 120s", out)
                 self.assertEqual(job["job_id"], "job-31")
                 self.assertEqual(job["failure"], f"klt sim exit 1: fleet at capacity ({detail}; staged job job-31)")
@@ -370,7 +385,7 @@ class Run(Base):
         for coded in (False, True):
             with self.subTest(coded=coded):
                 job, _ = self.failed_job_after_wait(
-                    lambda job_id: refused_shards(job_id, coded=coded, processes=["tt"]))
+                    lambda job_id: refused_shards(job_id, coded=coded, processes=["tt"]), 31)
                 self.assertEqual(job["job_id"], "job-31")
                 self.assertIn("fleet at capacity", job["failure"])
                 self.assertIn("all workers busy", job["failure"])
