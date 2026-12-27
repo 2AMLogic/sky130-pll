@@ -46,6 +46,19 @@ the point. A missing waveform quantity has no numeric value.
 
 ## Batch execution and the $50 cap
 
+On the fleet worker that will submit the jobs, check the batch provisioner
+and DR-012 broker access from the repository root before staging a row:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+from sim.harness import evidence_store, klt_submit
+
+klt = klt_submit.preflight_batch(klt_submit.resolve_klt())
+evidence_store.preflight(Path.cwd(), klt=klt)
+PY
+```
+
 Both manifests select the batch executor. Start with one process row (nine
 decks) and check its billed cost, longest deck and observed pool width before
 submitting another row. Use one job per process and frequency and include
@@ -383,6 +396,19 @@ deck finished by 2009 s. Across the four rows the slowest deck is always at
 2700 s at a 50 MHz ring, can be expected to exceed 3400 s at most of its
 points.
 
+### Fourth attempt, 2026-12-27 (03:55 UTC session)
+
+At revision `71a186fc`, the 50 MHz `ss` invocation stopped before
+submission. The DR-012 preflight reported that `KLT_ARTIFACT_BROKER` was
+unset in the Codex session. A separate batch preflight confirmed that
+`KLT_BATCH_PROVISION_SCRIPT` was also unset. The same prerequisites apply
+to `sf` and `ff`, so those rows were left unsubmitted.
+
+Zero jobs were staged or launched. This attempt added **$0.00** and
+produced no record or artifact manifest. The cumulative runtime bound is
+**$15.14**. Reserving $10 for other charges leaves **$24.86** for runtime
+under the $50 cap.
+
 ### Point ledger
 
 | Frequency | Process row | Points | Record | Status |
@@ -394,13 +420,16 @@ points.
 | 25 MHz | fs | 9 | [`20261227-010213-1474431`](records/20261227-010213-1474431.md) | recorded, 9/9 pass |
 | 50 MHz | tt | 9 | [`20261227-010217-1474431`](../pll-iq-50mhz/records/20261227-010217-1474431.md) | recorded, 8/9 pass (1 FAIL, 1 timed out) |
 | 50 MHz | fs | 9 | [`20261226-220123-87f9934`](../pll-iq-50mhz/records/20261226-220123-87f9934.md) | recorded, 2/9 pass (7 FAIL, 7 timed out) |
-| 50 MHz | ss, sf, ff | 9 each, 27 | none | unrun: refused `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) on every pass, then stopped at 02:04 UTC on 2026-12-27 because a 90 min row could not finish in the session; 14 staged jobs cancelled, none launched |
+| 50 MHz | ss, sf, ff | 9 each, 27 | none | unrun. Attempt 3 exhausted its admission window. Attempt 4 lacked the artifact broker and batch provisioner needed to submit. |
 
 63 points recorded, 54 passing and 9 failing on the per-deck timeout (eight
 at 2700 s, one at 3400 s); 27 unrun, all at 50 MHz.
 
 ### What the next attempt needs
 
+- Use a fleet host session provisioned for batch submission. Run the
+  preflight above in that session and confirm the current rate and available
+  admission window before submitting.
 - The three unrun 50 MHz rows, `ss`, `sf` and `ff`, with the procedure above
   and the same invocation. Each is about 90 min of job wall after admission
   on a 16-vCPU `simlong` instance, about $3 at the bound; three rows are at
@@ -417,7 +446,7 @@ at 2700 s, one at 3400 s); 27 unrun, all at 50 MHz.
   its row's expected job wall, and stop a row that can no longer finish
   rather than leaving a job with nothing to collect it.
 - `simlong` runs at most four jobs at once across the fleet, this campaign's
-  own rows included. In this attempt the campaign's own two running rows
+  own rows included. In the third attempt the campaign's own two running rows
   held half the slice for 50 min, so a session that wants several rows
   should expect about two admissions per 50 min once the shared budget is
   clear.
