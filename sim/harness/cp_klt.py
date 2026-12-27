@@ -580,9 +580,17 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                  image_profile: str | None = None,
                  transients_per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD,
                  supply_pattern: str | None = None,
-                 in_job_workers: int = MEASURED_IN_JOB_WORKERS, repo_root: Path | None = None):
+                 in_job_workers: int = MEASURED_IN_JOB_WORKERS, repo_root: Path | None = None,
+                 attach_job_id: str | None = None):
         self._pdk = pdk
         self._repo_root = repo_root
+        #: A fleet job to collect instead of submitting one (`run_corners.py
+        #: --attach`): `klt sim --attach <id>` polls and collects that job and
+        #: launches nothing, so a run whose earlier driver died (or that the
+        #: fleet recorded as lost while its instance kept going) is graded
+        #: rather than paid for twice. Unsharded sets only: one job is the
+        #: whole set (issue #859).
+        self.attach_job_id = (attach_job_id or "").strip() or None
         self._spiceinit = Path(spiceinit)
         # Exactly one analysis spec names the dumps a unit promises; a bare
         # plumbing deck promises none, which `plumbing=True` says explicitly
@@ -725,6 +733,10 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             report, version, deck_count=len(units), max_workers=self.max_workers,
             spiceinit_pin=SHARD_SPICEINIT_PIN if shipped_init != repo_init else None,
         )
+        if self.attach_job_id:
+            # Say in the record that this segment collected a job it did not
+            # submit, and which: the run's cost is an earlier attempt's.
+            record["attach_job_id"] = self.attach_job_id
         if not record["job_id"]:
             # A report may omit the fleet ID. The requested deck list shrinks
             # on resume, so its digest still distinguishes the submissions.
@@ -859,17 +871,29 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _submit(self, bdir: Path, wall_s: int) -> dict:
         cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
-                "--backend", "batch", "--format", "json",
-                # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
-                # failing the step (host rule: every batch `klt sim` passes this).
-                "--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]
-        try:
-            proc, attempt = submit_with_capacity_retry(
-                cmd, runner=self.runner, timeout=wall_s + 1800, usable_exit=_USABLE_EXIT,
-                retries=self.capacity_retries, wait_s=self.capacity_wait_s,
-                sleep=self._sleep, log=self._log, label="run_corners.py")
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise CpBatchError(f"klt sim did not complete: {e}") from e
+                "--backend", "batch", "--format", "json"]
+        attempt = 0
+        if self.attach_job_id:
+            # Collect the job an earlier driver submitted. `--attach` launches
+            # nothing: there is no capacity to wait for (klt refuses the two
+            # flags together) and nothing to retry, so one invocation, judged
+            # by the same report checks as a submit.
+            cmd += ["--attach", self.attach_job_id]
+            try:
+                proc = self.runner(cmd, capture_output=True, text=True, timeout=wall_s + 1800)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise CpBatchError(f"klt sim --attach {self.attach_job_id} did not complete: {e}") from e
+        else:
+            # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
+            # failing the step (host rule: every batch `klt sim` passes this).
+            cmd += ["--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]
+            try:
+                proc, attempt = submit_with_capacity_retry(
+                    cmd, runner=self.runner, timeout=wall_s + 1800, usable_exit=_USABLE_EXIT,
+                    retries=self.capacity_retries, wait_s=self.capacity_wait_s,
+                    sleep=self._sleep, log=self._log, label="run_corners.py")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise CpBatchError(f"klt sim did not complete: {e}") from e
         text = (proc.stdout or "") + (proc.stderr or "")
         if proc.stderr:
             (bdir / "stderr.log").write_text(proc.stderr)
@@ -1218,6 +1242,8 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
     }
     if not one or "spiceinit_pin" in first:
         rollup["spiceinit_pin"] = first.get("spiceinit_pin") if one else None
+    if one and first.get("attach_job_id"):
+        rollup["attach_job_id"] = first["attach_job_id"]
     sharding = first.get("sharding")
     if sharding is not None:
         durations = [j["sharding"].get("shard_duration_s") for j in jobs]
@@ -1413,6 +1439,11 @@ def _deck_job_note(job: dict) -> str:
         pin_note = f" The shipped `.spiceinit` appends `{pin}` for each deck."
     elif "spiceinit_pin" in job:
         pin_note = " The harness shipped the repository `.spiceinit` without an added thread pin."
+    attach_note = ""
+    if job.get("attach_job_id"):
+        attach_note = (f" Collected with `--attach {job['attach_job_id']}`: this run submitted "
+                       "nothing; klt polled and collected the job an earlier driver had submitted, "
+                       "and the decks it ran are the job's own.")
     return (
         f"instance_type: `{job.get('instance_type')}`, lifecycle: `{job.get('lifecycle')}`, "
         f"fleet image profile `{profile}` ({ceiling}), {concurrency}, "
@@ -1420,7 +1451,7 @@ def _deck_job_note(job: dict) -> str:
         + f"ngspice {job.get('engine_version')}, "
         f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
         f"(installed `klt --version`: {job.get('installed_klt_version')})."
-        + pin_note
+        + pin_note + attach_note
     )
 
 
