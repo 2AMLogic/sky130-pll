@@ -9,8 +9,9 @@ The fleet is shared and capped. A launch refused for capacity ran nothing, so
 waiting and resubmitting the same job is safe; any other failure is returned
 to the caller to judge. Only the invocation's final outcome is a refusal: a
 job that waited for capacity, launched and then failed is returned, not
-resubmitted, though its wait printed a capacity marker. There is never a local
-fallback. Every retry and every caller's terminal failure says the same thing
+resubmitted, though its wait printed a capacity marker. Nor is an outcome that
+cannot be read when klt was killed by a signal or had reported a launch: the
+remote job may be running. There is never a local fallback. Every retry and every caller's terminal failure says the same thing
 about a refusal (`capacity_diagnostic`): which bound the fleet names, in its
 own words, and the job the attempt left staged. Stdlib only.
 """
@@ -38,6 +39,10 @@ FIELD_MAX = 64
 
 _SUBMIT_LINE = re.compile(r"^klt: batch job (\S+) submitting to ", re.M)
 _WAIT_LINE = re.compile(r"^klt(?: sim)?: waiting for capacity\b")
+# Progress klt prints only once a job (or at least one shard) has launched.
+_LAUNCH_LINE = re.compile(
+    r"^klt(?: sim)?: (?:batch job \S+ (?:launched\b|state=|no readable status\.json\b"
+    r"|had been submitted but never launched\b)|shards [1-9]\d*/\d+ launched\b)", re.M)
 
 
 def _selected(klt, env):
@@ -153,18 +158,21 @@ def job_level_failure(report: dict) -> JobFailure | None:
                       capacity_refused=all(f.capacity_refused for f in failures))
 
 
-def _collected_report(stdout) -> dict | None:
-    """The JSON report on stdout when it collected results (`corners` or
-    deck-list `units`), so the job ran; None for an error envelope, other
-    output or no report."""
+def _report_document(stdout) -> dict | None:
+    """The report on stdout: a complete document with `corners` or deck-list
+    `units`, well formed or not. None for other output, and for an error
+    envelope that only carries them empty (or not as a list)."""
     try:
         report = json.loads(stdout or "")
     except (ValueError, TypeError):
         return None
-    if isinstance(report, dict) and any(
-            isinstance(report.get(k), list) and report[k] for k in ("corners", "units")):
-        return report
-    return None
+    if not isinstance(report, dict):
+        return None
+    values = [report[k] for k in ("corners", "units") if k in report]
+    if not values:
+        return None
+    collected = any(isinstance(v, list) and v for v in values)
+    return report if collected or not report.get("error") else None
 
 
 def refused_for_capacity(proc, usable_exit, *, has_results=False,
@@ -173,13 +181,14 @@ def refused_for_capacity(proc, usable_exit, *, has_results=False,
     refusing to launch for capacity, as opposed to a job that was launched --
     after a wait, perhaps -- and then failed. A capacity marker in the wait
     progress of an earlier refusal is not the outcome: an explicit error code,
-    a collected report or a reported failure decides, and only output that
-    says nothing else keeps the wait."""
-    if proc.returncode in usable_exit:
+    a report or a reported failure decides, and only output that says nothing
+    else keeps the wait. A signal death, or an inconclusive outcome after a
+    launch, leaves the remote job's fate unknown: never a refusal."""
+    if proc.returncode in usable_exit or proc.returncode < 0:
         return False
     if has_results:
         return bool(job_failure and job_failure.capacity_refused)
-    report = _collected_report(proc.stdout)
+    report = _report_document(proc.stdout)
     if report is not None:
         try:
             failure = job_level_failure(report)
@@ -194,11 +203,15 @@ def refused_for_capacity(proc, usable_exit, *, has_results=False,
         return code in _CAPACITY_ERROR_CODES
     if limit in _CAPACITY_LIMITS:
         return True
+    if _LAUNCH_LINE.search(proc.stderr or ""):
+        return False
     if fields or wait:
         # Without an explicit code or capacity bound, prefer a reported failure
-        # to a historical wait. If the output is incomplete, keep the wait.
+        # to a historical wait. If the output says nothing, only a wait counts.
         reasons = [r for r in (message, *errors) if isinstance(r, str) and r]
-        return not reasons or any(_terminal_capacity_reason(r) for r in reasons)
+        if not reasons:
+            return bool(wait)
+        return any(_terminal_capacity_reason(r) for r in reasons)
     return is_capacity_refusal((proc.stdout or "") + (proc.stderr or ""))
 
 

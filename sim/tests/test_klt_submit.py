@@ -287,6 +287,45 @@ class SubmitWithCapacityRetry(unittest.TestCase):
                 (out, attempts), calls, waits, _ = submit([proc, OK])
                 self.assertEqual((out, attempts, len(calls), waits), (proc, 0, 1, []))
 
+    def assert_one_call(self, proc):
+        (out, attempts), calls, waits, logs = submit([proc, OK, OK])
+        self.assertEqual((out, attempts, len(calls)), (proc, 0, 1))
+        self.assertEqual((waits, logs), ([], []))
+
+    def test_an_inconclusive_outcome_after_a_launch_makes_one_call(self):
+        """A truncated error must not erase a confirmed launch, before or after
+        the latest wait: the job may still be running."""
+        for launch in ("klt sim: batch job job-1 launched; re-attach with `klt sim`",
+                       "klt: batch job job-1 state=running elapsed=60s",
+                       "klt sim: batch job job-1 state=no status.json yet elapsed=60s",
+                       "klt: batch job job-1 no readable status.json elapsed=60s",
+                       "klt sim: shards 1/2 launched, 0 launching, 1 pending, 0 collected"):
+            for stderr in (f"{WAIT_LINE}\n{launch}\n", f"{launch}\n{WAIT_LINE}\n"):
+                for proc in (after_wait("job-1", stderr=stderr + '{"error":'),
+                             after_wait("job-1", stdout='{"error":', stderr=stderr)):
+                    with self.subTest(proc=proc):
+                        self.assert_one_call(proc)
+
+    def test_a_signal_death_is_an_unknown_outcome(self):
+        for proc in (result(-9, stderr=f"klt: batch job job-1 submitting to x\n{WAIT_LINE}\n"),
+                     result(-9, stdout='{"error": "batch_no_capacity"}')):
+            with self.subTest(proc=proc):
+                self.assert_one_call(proc)
+
+    def test_a_malformed_report_after_a_wait_makes_one_call(self):
+        for report in ({"status": "error", "corners": {}}, {"status": "error", "corners": []},
+                       {"status": "error", "units": []}, {"corners": {"tt": "error"}}):
+            with self.subTest(report=report):
+                self.assert_one_call(after_wait("job-1", stdout=json.dumps(report)))
+
+    def test_a_refusal_envelope_with_an_empty_corners_array_is_retried(self):
+        refusal = result(stdout=json.dumps({"corners": [], "error": {"code": "batch_no_capacity"}}))
+        (out, attempts), calls, waits, _ = submit([refusal, OK])
+        self.assertEqual((out, attempts, len(calls), waits), (OK, 1, 2, [1.5]))
+
+    def test_an_unknown_limit_without_a_wait_makes_one_call(self):
+        self.assert_one_call(result(stdout='{"error": {"limit": "other"}}'))
+
     def test_a_final_refusal_after_a_wait_is_still_retried(self):
         for response, _ in WAIT_REFUSALS:
             with self.subTest(response=response.__name__):
