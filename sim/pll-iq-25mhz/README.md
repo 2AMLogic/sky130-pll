@@ -271,6 +271,67 @@ The records of the first and second attempts are unedited. The eight points
 that timed out at 2700 s stand as recorded FAILs; a re-run of any of them
 mints a new record naming the old one with `--supersedes`.
 
+### Third attempt, 2026-12-27: 25 MHz `ss` and 50 MHz `tt` recorded
+
+A builder session (2026-12-27, from 00:55 UTC, dispatch worker
+`host-d3f91a0f`) raised the per-deck timeout as the section above records,
+committed it (tree `1474431`) and launched the seven unrun rows 4 s apart,
+from 01:01:41 to 01:02:29 UTC. Prerequisites, checked before submitting:
+`KLT_ARTIFACT_BROKER` answered `/healthz`, the DR-012 preflight passed and
+`KLT_BATCH_PROVISION_SCRIPT` named `infra/aws/batch-fleet-provision.sh`.
+Client `klt` 0.10.14.dev58; fleet runner klt 0.10.0, ngspice 47. All seven
+passed the preflight and submitted; the same-second losses of the second
+attempt did not recur.
+
+**Fleet admission.** The shared budget was oversubscribed from 00:57 to about
+01:50 UTC: 80 to 96 vCPU in use plus 128 to 160 vCPU reserved of 224, the
+reservations including the durable requests of finished jobs the first
+attempt named, the oldest 47 h old. The fleet admitted two rows on their
+first pass, 25 MHz `ss` and 50 MHz `tt`, and refused the other five on every
+pass: by 02:36 UTC, 22 refusals, 15 naming `profile_vcpu_slice` and 7
+`shared_vcpu_budget`. The slice diagnostic, verbatim:
+
+```
+error: 32 vCPU already running in the simlong slice + 32 vCPU in flight
+(launches admitted but not yet in the inventory, 2am#9936) + 1 instance(s)
+of up to 32 vCPU exceeds the simlong slice BATCH_SIMLONG_MAX_VCPU=64 ...
+```
+
+The 32 vCPU running were this campaign's own two rows, as in the second
+attempt. From about 01:51 UTC the inventory showed no launch reservations and
+11 to 13 instances running, so the durable requests had been reconciled; the
+slice, not the shared budget, was the bound from then on.
+
+**25 MHz `ss`.** Record
+[`20261227-010142-1474431`](records/20261227-010142-1474431.md), job
+`klt-sim-f757d998b152`, `m6i.4xlarge` spot, launched 01:02:34 UTC, terminal
+01:55:57 UTC: **9/9 pass**. Deck durations 1470 to 2009 s, 74 to 100
+engine-seconds per simulated microsecond; the longest deck had 1391 s of the
+3400 s budget to spare. Job wall 3192 s (the fleet's `elapsed_seconds` is
+3176), 0.89 instance-hours. All nine lock at 5.00 to 5.04 us; CLK90 lags
+91.46 to 92.63 deg against 90 +/- 81; CLK duty 50.00 to 50.05% and CLK90
+duty 49.61 to 49.88% against 45 to 55%.
+
+**50 MHz `tt`.** Record
+[`20261227-010217-1474431`](../pll-iq-50mhz/records/20261227-010217-1474431.md),
+job `klt-sim-ce37bb684a78`, `m6i.4xlarge` spot, launched 01:03:10 UTC,
+terminal 02:34:36 UTC: **8/9 pass**. Eight decks ran 2434 to 3347 s, 122 to
+167 engine-seconds per simulated microsecond, and four of them finished
+within 85 s of the 3400 s budget. `tt` at -40 C and 1.98 V exceeded 3400 s
+and is graded FAIL with no numeric value. At the earlier 2700 s budget seven
+of these nine decks would have timed out. The eight passing points lock at
+5.00 to 5.02 us with CLK90 lags 91.46 to 93.07 deg, CLK duty 49.98 to 50.11%
+and CLK90 duty 49.39 to 49.83%. Job wall 5486 s (the fleet's
+`elapsed_seconds` is 5449), 1.51 instance-hours. The slowest deck is at
+-40 C and the fastest at 125 C, as in the 50 MHz `fs` row.
+
+**Rows stopped to fit the session.** 50 MHz `ss`, `sf` and `ff` were stopped
+at 02:04 UTC and their 14 staged jobs cancelled, none launched. A 50 MHz row
+is about 90 min of job wall (the `tt` row took 91), so a launch after 02:04
+could not finish inside the session; waiting on would have held a `simlong`
+slot for a row with no driver to collect it. 25 MHz `sf` and `fs` were left
+waiting for a slot.
+
 ### Point ledger
 
 | Frequency | Process row | Points | Record | Status |
