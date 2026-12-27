@@ -271,7 +271,7 @@ The records of the first and second attempts are unedited. The eight points
 that timed out at 2700 s stand as recorded FAILs; a re-run of any of them
 mints a new record naming the old one with `--supersedes`.
 
-### Third attempt, 2026-12-27: 25 MHz `ss` and 50 MHz `tt` recorded
+### Third attempt, 2026-12-27: four rows recorded, 27 points unrun
 
 A builder session (2026-12-27, from 00:55 UTC, dispatch worker
 `host-d3f91a0f`) raised the per-deck timeout as the section above records,
@@ -281,14 +281,17 @@ from 01:01:41 to 01:02:29 UTC. Prerequisites, checked before submitting:
 `KLT_BATCH_PROVISION_SCRIPT` named `infra/aws/batch-fleet-provision.sh`.
 Client `klt` 0.10.14.dev58; fleet runner klt 0.10.0, ngspice 47. All seven
 passed the preflight and submitted; the same-second losses of the second
-attempt did not recur.
+attempt did not recur. Four rows are recorded, 36 of the 90 points: 35 pass
+and one fails on the per-deck timeout. The 27 points of the other three
+rows are **unrun**.
 
 **Fleet admission.** The shared budget was oversubscribed from 00:57 to about
 01:50 UTC: 80 to 96 vCPU in use plus 128 to 160 vCPU reserved of 224, the
 reservations including the durable requests of finished jobs the first
 attempt named, the oldest 47 h old. The fleet admitted two rows on their
-first pass, 25 MHz `ss` and 50 MHz `tt`, and refused the other five on every
-pass: by 02:36 UTC, 22 refusals, 15 naming `profile_vcpu_slice` and 7
+first pass, 25 MHz `ss` and 50 MHz `tt`. The other five were refused
+`batch_no_capacity` on every pass until the reservations cleared: by 01:51
+UTC, 22 refusals among them, 15 naming `profile_vcpu_slice` and 7
 `shared_vcpu_budget`. The slice diagnostic, verbatim:
 
 ```
@@ -318,19 +321,60 @@ job `klt-sim-ce37bb684a78`, `m6i.4xlarge` spot, launched 01:03:10 UTC,
 terminal 02:34:36 UTC: **8/9 pass**. Eight decks ran 2434 to 3347 s, 122 to
 167 engine-seconds per simulated microsecond, and four of them finished
 within 85 s of the 3400 s budget. `tt` at -40 C and 1.98 V exceeded 3400 s
-and is graded FAIL with no numeric value. At the earlier 2700 s budget seven
-of these nine decks would have timed out. The eight passing points lock at
+and is graded FAIL with no numeric value. At the earlier 2700 s budget eight
+of these nine decks would have timed out, all but the one at 125 C and
+1.98 V. The eight passing points lock at
 5.00 to 5.02 us with CLK90 lags 91.46 to 93.07 deg, CLK duty 49.98 to 50.11%
 and CLK90 duty 49.39 to 49.83%. Job wall 5486 s (the fleet's
-`elapsed_seconds` is 5449), 1.51 instance-hours. The slowest deck is at
+`elapsed_seconds` is 5449), 1.52 instance-hours. The slowest deck is at
 -40 C and the fastest at 125 C, as in the 50 MHz `fs` row.
+
+**25 MHz `sf` and `fs`.** Both were admitted on their fifth `klt sim` pass,
+submitted 01:51:48 and 01:51:51 UTC, right after the fleet's launch
+reservations cleared, and ran on `m6i.4xlarge` spot. 25 MHz `sf`, record
+[`20261227-010209-1474431`](records/20261227-010209-1474431.md), job
+`klt-sim-89ed4f73114e`, launched 01:58:13 UTC, terminal 02:49:39 UTC:
+**9/9 pass**. Deck durations 1312 to 1938 s, 66 to 97 engine-seconds per
+simulated microsecond. All nine lock at 5.00 to 5.04 us; CLK90 lags 92.97 to
+94.24 deg, CLK duty 50.04 to 50.09% and CLK90 duty 49.64 to 49.91%. 25 MHz
+`fs`, record
+[`20261227-010213-1474431`](records/20261227-010213-1474431.md), job
+`klt-sim-a5e36dfe5b81`, launched 01:54:13 UTC, terminal 02:45:08 UTC:
+**9/9 pass**. Deck durations 1292 to 1850 s, 65 to 92 engine-seconds per
+simulated microsecond. All nine lock at 5.00 to 5.04 us; CLK90 lags 89.01 to
+90.95 deg, CLK duty 49.96 to 50.03% and CLK90 duty 49.74 to 49.95%. Job
+walls 3086 s and 3055 s, 0.86 and 0.85 instance-hours.
 
 **Rows stopped to fit the session.** 50 MHz `ss`, `sf` and `ff` were stopped
 at 02:04 UTC and their 14 staged jobs cancelled, none launched. A 50 MHz row
 is about 90 min of job wall (the `tt` row took 91), so a launch after 02:04
-could not finish inside the session; waiting on would have held a `simlong`
-slot for a row with no driver to collect it. 25 MHz `sf` and `fs` were left
-waiting for a slot.
+could not finish inside the session, and a waiting driver would have taken a
+`simlong` slot for a row with nothing to collect it.
+
+| Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
+|---|---|---|---|---|---|---|---|
+| 25 MHz `ss` | `20261227-010142-1474431` | `klt-sim-f757d998b152` | 01:02:34 | 3192 s | 2009 s | 9/9 pass | $1.77 |
+| 50 MHz `tt` | `20261227-010217-1474431` | `klt-sim-ce37bb684a78` | 01:03:10 | 5486 s | 3400 s | 8/9 pass | $3.04 |
+| 25 MHz `fs` | `20261227-010213-1474431` | `klt-sim-a5e36dfe5b81` | 01:54:13 | 3055 s | 1850 s | 9/9 pass | $1.70 |
+| 25 MHz `sf` | `20261227-010209-1474431` | `klt-sim-89ed4f73114e` | 01:58:13 | 3086 s | 1938 s | 9/9 pass | $1.71 |
+| 50 MHz `ss`, `sf`, `ff` | never written | 14 staged, all cancelled | not launched | - | - | `batch_no_capacity` to the 02:04 UTC stop: `profile_vcpu_slice` (9), `shared_vcpu_budget` (5) | $0.00 |
+
+**Spend.** The four jobs used 4.12 instance-hours at the $2 bound of the
+budget section, at most $8.23. Runtime spend over the three attempts is at
+most $15.13 of the $50 cap; $34.87 remains, of which $24.87 is beyond the
+$10 held for launch, storage and other charges. The 14 cancelled jobs never
+launched.
+
+**What the raised timeout showed.** The 50 MHz `tt` row is the first at a
+100 MHz ring to record most of its points: at 2700 s, eight of its nine
+decks would have timed out, as seven of nine did in the `fs` row. One deck
+still needs more than 3400 s, `tt` at -40 C and 1.98 V, and the four decks
+within 85 s of the budget show the 50 MHz rows are close to it everywhere
+but at 125 C. The 25 MHz rows stay well inside: every `ss`, `sf` and `fs`
+deck finished by 2009 s. Across the four rows the slowest deck is always at
+-40 C and the fastest at 125 C. The `ff` row at 50 MHz, which ran over
+2700 s at a 50 MHz ring, can be expected to exceed 3400 s at most of its
+points.
 
 ### Point ledger
 
@@ -338,31 +382,43 @@ waiting for a slot.
 |---|---|---|---|---|
 | 25 MHz | tt | 9 | [`20261226-205632-87f9934`](records/20261226-205632-87f9934.md) | recorded, 9/9 pass |
 | 25 MHz | ff | 9 | [`20261226-220123-87f9934`](records/20261226-220123-87f9934.md) | recorded, 8/9 pass (1 FAIL, 1 timed out) |
-| 25 MHz | ss, sf, fs | 9 each, 27 | none | unrun: `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) to the session cutoff; 9 staged jobs cancelled, none launched |
+| 25 MHz | ss | 9 | [`20261227-010142-1474431`](records/20261227-010142-1474431.md) | recorded, 9/9 pass |
+| 25 MHz | sf | 9 | [`20261227-010209-1474431`](records/20261227-010209-1474431.md) | recorded, 9/9 pass |
+| 25 MHz | fs | 9 | [`20261227-010213-1474431`](records/20261227-010213-1474431.md) | recorded, 9/9 pass |
+| 50 MHz | tt | 9 | [`20261227-010217-1474431`](../pll-iq-50mhz/records/20261227-010217-1474431.md) | recorded, 8/9 pass (1 FAIL, 1 timed out) |
 | 50 MHz | fs | 9 | [`20261226-220123-87f9934`](../pll-iq-50mhz/records/20261226-220123-87f9934.md) | recorded, 2/9 pass (7 FAIL, 7 timed out) |
-| 50 MHz | tt, ss, ff, sf | 9 each, 36 | none | unrun: `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) to the session cutoff; 12 staged jobs cancelled, none launched |
+| 50 MHz | ss, sf, ff | 9 each, 27 | none | unrun: refused `batch_no_capacity` (`profile_vcpu_slice`, `shared_vcpu_budget`) on every pass, then stopped at 02:04 UTC on 2026-12-27 because a 90 min row could not finish in the session; 14 staged jobs cancelled, none launched |
 
-27 points recorded, 19 passing and 8 failing on the per-deck timeout; 63
-unrun.
+63 points recorded, 54 passing and 9 failing on the per-deck timeout (eight
+at 2700 s, one at 3400 s); 27 unrun, all at 50 MHz.
 
 ### What the next attempt needs
 
-- Decide the per-deck timeout before the fast corners are re-run. At the
-  measured 112 to 135 engine-seconds per simulated microsecond a 20 us deck
-  at `ff` or `fs` needs about 2250 to 2700 s and some run past 2700. A longer
-  deck has to keep two waves inside the 7200 s ceiling, or a row needs fewer
-  decks per job. Changing it after results were seen is the issue's call.
-- At most $33.10 of runtime, with the $10 allowance held apart (see the spend
-  paragraphs above).
-- The seven unrun rows in the ledger, with the procedure above and the same
-  invocation. Launch rows one at a time, a few seconds apart: same-second
-  launches of one frequency share a record id and the campaign lock turns the
-  duplicates away before staging, and a burst of DR-012 preflights is
-  answered `HTTP 429: busy`. Neither costs anything, but both lose the row.
+- The three unrun 50 MHz rows, `ss`, `sf` and `ff`, with the procedure above
+  and the same invocation. Each is about 90 min of job wall after admission
+  on a 16-vCPU `simlong` instance, about $3 at the bound; three rows are at
+  most $12 and fit the $24.87 beyond the held allowance.
+- Expect timeouts at 3400 s in those rows: the `tt` row's decks ran 2434 to
+  3347 s and one ran past 3400, and `ff` is the fast corner. The 3400 s
+  budget is the most two waves can spend inside the 7200 s ceiling. A longer
+  deck needs fewer decks per job (`--temps`, one temperature per job at pool
+  3), which costs about three times the instance-hours per row. The longest
+  deck time is still not known; a 50 MHz `ff` row at 3400 s would bound it
+  from below and record the points that finish. That is the issue's call,
+  not the run's.
+- The nine timed-out points can be re-run with `--supersedes` naming their
+  records, once the budget covers them: eight at 2700 s (25 MHz `ff` at
+  -40 C and 1.98 V; 50 MHz `fs` at seven points) and 50 MHz `tt` at -40 C
+  and 1.98 V at 3400 s. The 25 MHz `ff` point should finish inside 3400 s
+  (its row's other decks ran 2047 to 2700 s).
+- Launch rows a few seconds apart, as before. On this fleet a row may be
+  admitted on a later pass than its neighbours: `sf` and `fs` were admitted
+  on their fifth pass, 50 min after the first, when the shared budget's
+  durable requests were reconciled. Leave a driver at least 30 min more than
+  its row's expected job wall, and stop a row that can no longer finish
+  rather than leaving a job with nothing to collect it.
 - `simlong` runs at most four jobs at once across the fleet, this campaign's
-  own rows included, so the rows also queue behind each other. A row is
-  about 49 minutes of job wall on `m6i.4xlarge`; seven rows are about three
-  hours of fleet time even if every launch is admitted at once.
-- The shared budget was oversubscribed at every sample of this session too,
-  with the same durable requests of finished jobs. The fleet operator's
-  `reconcile` from the first attempt still applies.
+  own rows included. In this attempt the campaign's own two running rows
+  held half the slice for 50 min, so a session that wants several rows
+  should expect about two admissions per 50 min once the shared budget is
+  clear.
