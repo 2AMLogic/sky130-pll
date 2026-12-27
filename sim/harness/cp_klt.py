@@ -300,19 +300,20 @@ def reroot_pdk(netlist_text: str, local_pdk_root: str) -> str:
     return netlist_text.replace(root, "$PDK_ROOT")
 
 
-def unit_outputs(spec, corner_id: str) -> list:
-    """The dump files a unit's control block promises, as declared outputs.
+def _unsharded_outputs(spec, corner_id: str) -> list:
+    """The dump files an unsharded unit's control block promises, as declared outputs.
 
-    `spec` is a `cp` block (`cpmeasure.CpSpec`), a transient `measure` block
-    (`measure.MeasureSpec`, issue #365) or an `ac` block (`acmeasure.AcSpec`,
-    issue #653); each names its dumps `<corner_id>-<name>` through its own
-    `waveform_names`. `None` is a bare plumbing deck, which promises no dump."""
+    `spec` is a transient `measure` block (`measure.MeasureSpec`, issue #365)
+    or an `ac` block (`acmeasure.AcSpec`, issue #653); each names its dumps
+    `<corner_id>-<name>` through its own `waveform_names`. `None` is a bare
+    plumbing deck, which promises no dump. A `cp` point never reaches this
+    helper: it is sharded (issue #625) and each of its shards declares its own
+    dumps through `CpShard.outputs`."""
     if spec is None:
         return []
     if isinstance(spec, ac_mod.AcSpec):
         return ac_mod.waveform_names(spec, f"{corner_id}-")
-    names = cp_mod.waveform_names if isinstance(spec, cp_mod.CpSpec) else measure_mod.waveform_names
-    return names(spec, f"{corner_id}-")
+    return measure_mod.waveform_names(spec, f"{corner_id}-")
 
 
 def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
@@ -708,7 +709,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         timeout_s = max(u.timeout_s for u in units)
         req = build_request(
             units, pdk_variant=self._pdk.variant,
-            outputs_for=lambda u: unit_outputs(self.spec, u.corner_id),
+            outputs_for=lambda u: _unsharded_outputs(self.spec, u.corner_id),
             timeout_s=timeout_s, max_workers=self.max_workers,
             image_profile=self.image_profile,
         )
@@ -924,7 +925,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             unit.log_path.write_text(log_text)
             unit.spice_path.write_text((bdir / f"{unit.corner_id}.spice").read_text())
             missing = set(entry.get("missing_outputs") or [])
-            for name in unit_outputs(self.spec, unit.corner_id):
+            for name in _unsharded_outputs(self.spec, unit.corner_id):
                 src = udir / name
                 if name not in missing and src.is_file():
                     shutil.copy2(src, unit.work_dir / name)
