@@ -88,6 +88,12 @@ class QuadratureTests(unittest.TestCase):
         self.assertFalse(m.quad.freq_in_band)
         self.assertEqual(m.quad.grade, "FAIL")
 
+    def test_summary_states_the_graded_frequency_limit(self):
+        """The record's criteria are rendered from `summary` (issue #859)."""
+        summary = _spec(target_freq_hz=F, freq_tolerance=0.1).quadrature.summary
+        self.assertIn("post-lock mean v(clk) frequency 25 MHz +/- 10%", summary)
+        self.assertNotIn("frequency", _spec().quadrature.summary)
+
     def test_dead_quad_node_fails_rather_than_dropping(self):
         spec = _spec()
         t, ref, _ = _waves(90.0)

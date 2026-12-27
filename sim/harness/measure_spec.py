@@ -263,10 +263,14 @@ class QuadSpec:
 
     @property
     def summary(self) -> str:
+        freq = ""
+        if self.target_freq_hz is not None:
+            freq = (f", post-lock mean v({self.ref}) frequency {self.target_freq_hz / 1e6:g} MHz "
+                    f"+/- {self.freq_tolerance * 100:g}%")
         return (
             f"v({self.quad}) rising-edge lag behind v({self.ref}) in degrees of "
             f"v({self.ref})'s period, window {self.target_deg:g} +/- {self.window_deg:g} deg, "
-            f"duty bound {self.duty_min * 100:g}-{self.duty_max * 100:g}% on both"
+            f"duty bound {self.duty_min * 100:g}-{self.duty_max * 100:g}% on both{freq}"
         )
 
 
