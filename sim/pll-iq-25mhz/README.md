@@ -66,7 +66,8 @@ took 83.5 engine-seconds per simulated microsecond, as recorded in
 [#629](https://github.com/2AMLogic/sky130-pll/issues/629). At that rate a 20 µs
 deck takes about 1,670 s, or 3,340 s for nine decks in two waves. The I/Q
 top and its operating frequencies differ, so use the first row to measure
-the actual rate. Each deck has a 2,700 s timeout. Two waves plus startup fit
+the actual rate. Each deck has a 3,400 s timeout (raised from 2,700 s on
+2026-12-27, see "Per-deck timeout" below). Two waves plus startup fit
 the 7,200 s `simlong` ceiling. A smaller pool may time out the entire job.
 
 Ten jobs at the 2 h ceiling allow up to 20 instance-hours of job runtime.
@@ -246,6 +247,29 @@ launch, storage and other charges. The fleet report measures none of those,
 so the whole allowance stays held against them, leaving $33.10 for the runtime
 of further attempts. Seven rows at the 2 h job ceiling and the $2 bound need
 at most $28, with no allowance for a repeated row.
+
+### Per-deck timeout: 2,700 s raised to 3,400 s (2026-12-27, before the third attempt)
+
+`timeout_s` is an execution budget, not an acceptance limit: it changes no
+phase, duty, lock or frequency threshold. The second attempt's measured
+durations are the reason to raise it. Per-deck cost grew with the row: 25 MHz
+`tt` 1341 to 1791 s, 25 MHz `ff` 2047 to 2700 s with one deck at the 2700 s
+cap, 50 MHz `fs` 2240 to 2700 s with seven decks at the cap. A 20 us deck at
+the fast corners needs more than 2700 s, and the four unrun 50 MHz rows run
+the same 100 MHz ring. The cap, not the loop, decided 8 of the 27 recorded
+points.
+
+Both manifests now set `timeout_s: 3400`. The bound is the whole-job ceiling:
+at pool width 8 the ninth deck starts when the first of the other eight ends,
+so the worst case is two deck budgets back to back. 2 x 3400 = 6800 s leaves
+at least 400 s of the 7200 s `simlong` ceiling for start-up and collection;
+in the recorded jobs the overhead over the decks was under 60 s. 3500 s would
+leave under 200 s. A deck that needs more than 3400 s is graded FAIL on the
+timeout, as before.
+
+The records of the first and second attempts are unedited. The eight points
+that timed out at 2700 s stand as recorded FAILs; a re-run of any of them
+mints a new record naming the old one with `--supersedes`.
 
 ### Point ledger
 

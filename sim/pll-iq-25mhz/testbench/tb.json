@@ -32,7 +32,7 @@
     "options": {
       "reltol": "1e-4"
     },
-    "timeout_s": 2700,
+    "timeout_s": 3400,
     "settle_from": "5u",
     "threshold_frac": 0.5,
     "hysteresis_frac": 0.15,
