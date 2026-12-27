@@ -9,8 +9,33 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-27
+
+- **PR #891**: Complete the loaded closed-loop 50 MHz rows: sf 9/9, ss 1/9, both recovered from fleet jobs (#859)
+- **PR #890**: docs(sim): record the sixth 50 MHz attempt: ss never admitted, sf finished but uncollected (#859)
+- **PR #889**: sim(pll-iq-50mhz): record the loaded closed-loop 50 MHz ff row; ss and sf unrun after Spot reclamation (#859)
+- **PR #887**: docs(sim): record the blocked 50 MHz batch attempt
+- **PR #888**: sim(harness): drop the unreachable cp case from the unsharded outputs helper
+- **PR #885**: sim(pll-iq): raise the per-deck timeout to 3400 s and record the 25 MHz ss/sf/fs and 50 MHz tt rows (#859)
+- **PR #884**: sim(pll-iq-25mhz): record the loaded closed-loop 25 MHz tt row
+- **Issue #859** (closed): DR-010 follow-up: check CLK/CLK90 closed-loop and with a real output load
+- **Issue #886** (closed): Remove unreachable charge-pump output case from unsharded batch helper
+
 ### 2026-12-26
 
+- **PR #883**: Pin one thread per deck for multi-deck batch sets; record #859's first attempt
+- **PR #881**: sim(harness): state the cp job bound from 142 s per transient and default to 3 per shard
+- **PR #879**: feat(pll): integrate and grade the loaded quadrature clock outputs
+- **PR #880**: perf: filter campaign evidence during the staging walk
+- **PR #877**: fix(sim): preserve PFD-CP batch results and hold the grid for reconciliation (Part of #250)
+- **PR #872**: fix(sim): say why the fleet refused a batch launch and which job it staged
+- **PR #875**: sim(power): shard the VCO per window group, 20 fleet jobs instead of 50 (#855)
+- **PR #874**: sim(harness): run a cp point's diagnostic re-runs in an invocation of their own (#870)
+- **PR #871**: sim(pfd-cp): resolution diagnostic under the one-thread pin; 45-point grid staged (part of #250)
+- **Issue #876** (closed): sim(harness): state the cp job bound from the slower fleet instance (142 s/transient on m6i.4xlarge) and default to 3 transients per shard
+- **Issue #878** (closed): Remove repeated directory scans from simulation evidence staging
+- **Issue #869** (closed): harness: keep the fleet's refusal reason and staged job id when a batch launch is refused for capacity
+- **Issue #870** (closed): sim(harness): run a cp point's diagnostic re-runs in an ngspice invocation of their own
 - **Issue #625** (closed): sim: record the pfd-cp nominal point as one sharded fleet batch job
 - **PR #866**: sim(pfd-cp): nominal point as one pinned sharded fleet job (#625)
 - **PR #865**: fix(signoff): attest the clock buffer and grouped VCO testbenches
@@ -528,9 +553,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 ### 2026-10-29
 
 - **Issue #154** (closed): README: embed the fleet burndown chart (one line)
-
-### 2026-10-27
-
-- **PR #383**: chore: bump klayout-tools pin to 0.8.0 and re-render tier report
-- **Issue #382** (closed): Bump klayout-tools pin 0.6.0, 0.7.0 → 0.8.0
 
