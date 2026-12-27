@@ -267,9 +267,12 @@ in the recorded jobs the overhead over the decks was under 60 s. 3500 s would
 leave under 200 s. A deck that needs more than 3400 s is graded FAIL on the
 timeout, as before.
 
-The records of the first and second attempts are unedited. The eight points
-that timed out at 2700 s stand as recorded FAILs; a re-run of any of them
-mints a new record naming the old one with `--supersedes`.
+The eight points that timed out at 2700 s stand as recorded FAILs. To retry
+25 MHz `ff` or 50 MHz `fs`, run all nine points of that process row in one
+job and use `--supersedes` to name its original record. The rollup replaces
+the entire record. A retry at just one temperature would drop the results
+at the other two. If the full row exceeds the job ceiling or the remaining
+budget, leave the original record current.
 
 ### Third attempt, 2026-12-27: four rows recorded, 27 points unrun
 
@@ -310,7 +313,7 @@ slice, not the shared budget, was the bound from then on.
 `klt-sim-f757d998b152`, `m6i.4xlarge` spot, launched 01:02:34 UTC, terminal
 01:55:57 UTC: **9/9 pass**. Deck durations 1470 to 2009 s, 74 to 100
 engine-seconds per simulated microsecond; the longest deck had 1391 s of the
-3400 s budget to spare. Job wall 3192 s (the fleet's `elapsed_seconds` is
+3400 s budget to spare. Job wall 3203 s (the fleet's `elapsed_seconds` is
 3176), 0.89 instance-hours. All nine lock at 5.00 to 5.04 us; CLK90 lags
 91.46 to 92.63 deg against 90 +/- 81; CLK duty 50.00 to 50.05% and CLK90
 duty 49.61 to 49.88% against 45 to 55%.
@@ -353,17 +356,21 @@ could not finish inside the session, and a waiting driver would have taken a
 
 | Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
 |---|---|---|---|---|---|---|---|
-| 25 MHz `ss` | `20261227-010142-1474431` | `klt-sim-f757d998b152` | 01:02:34 | 3192 s | 2009 s | 9/9 pass | $1.77 |
-| 50 MHz `tt` | `20261227-010217-1474431` | `klt-sim-ce37bb684a78` | 01:03:10 | 5486 s | 3400 s | 8/9 pass | $3.04 |
+| 25 MHz `ss` | `20261227-010142-1474431` | `klt-sim-f757d998b152` | 01:02:34 | 3203 s | 2009 s | 9/9 pass | $1.78 |
+| 50 MHz `tt` | `20261227-010217-1474431` | `klt-sim-ce37bb684a78` | 01:03:10 | 5486 s | 3400 s | 8/9 pass | $3.05 |
 | 25 MHz `fs` | `20261227-010213-1474431` | `klt-sim-a5e36dfe5b81` | 01:54:13 | 3055 s | 1850 s | 9/9 pass | $1.70 |
-| 25 MHz `sf` | `20261227-010209-1474431` | `klt-sim-89ed4f73114e` | 01:58:13 | 3086 s | 1938 s | 9/9 pass | $1.71 |
+| 25 MHz `sf` | `20261227-010209-1474431` | `klt-sim-89ed4f73114e` | 01:58:13 | 3086 s | 1938 s | 9/9 pass | $1.72 |
 | 50 MHz `ss`, `sf`, `ff` | never written | 14 staged, all cancelled | not launched | - | - | `batch_no_capacity` to the 02:04 UTC stop: `profile_vcpu_slice` (9), `shared_vcpu_budget` (5) | $0.00 |
 
-**Spend.** The four jobs used 4.12 instance-hours at the $2 bound of the
-budget section, at most $8.23. Runtime spend over the three attempts is at
-most $15.13 of the $50 cap; $34.87 remains, of which $24.87 is beyond the
-$10 held for launch, storage and other charges. The 14 cancelled jobs never
-launched.
+**Spend.** Job wall runs from launch to terminal status. The four jobs
+totalled 14,830 s (about 4.12 instance-hours). At $2 per instance-hour,
+rounding the total up to the next cent gives **$8.24**. The table rounds
+each job up separately, so those bounds sum to $8.25. The 14 cancelled
+jobs never launched.
+
+Including the second attempt's $6.90, runtime spend over all three attempts
+is at most **$15.14** of the $50 cap. Of the $34.86 remaining, $10 stays
+reserved for launch, storage and other charges, leaving **$24.86** for runtime.
 
 **What the raised timeout showed.** The 50 MHz `tt` row is the first at a
 100 MHz ring to record most of its points: at 2700 s, eight of its nine
@@ -397,20 +404,12 @@ at 2700 s, one at 3400 s); 27 unrun, all at 50 MHz.
 - The three unrun 50 MHz rows, `ss`, `sf` and `ff`, with the procedure above
   and the same invocation. Each is about 90 min of job wall after admission
   on a 16-vCPU `simlong` instance, about $3 at the bound; three rows are at
-  most $12 and fit the $24.87 beyond the held allowance.
+  most $12 and fit the $24.86 beyond the held allowance.
 - Expect timeouts at 3400 s in those rows: the `tt` row's decks ran 2434 to
   3347 s and one ran past 3400, and `ff` is the fast corner. The 3400 s
-  budget is the most two waves can spend inside the 7200 s ceiling. A longer
-  deck needs fewer decks per job (`--temps`, one temperature per job at pool
-  3), which costs about three times the instance-hours per row. The longest
-  deck time is still not known; a 50 MHz `ff` row at 3400 s would bound it
-  from below and record the points that finish. That is the issue's call,
-  not the run's.
-- The nine timed-out points can be re-run with `--supersedes` naming their
-  records, once the budget covers them: eight at 2700 s (25 MHz `ff` at
-  -40 C and 1.98 V; 50 MHz `fs` at seven points) and 50 MHz `tt` at -40 C
-  and 1.98 V at 3400 s. The 25 MHz `ff` point should finish inside 3400 s
-  (its row's other decks ran 2047 to 2700 s).
+  budget leaves 400 s for startup and collection within the 7200 s ceiling.
+  A 50 MHz `ff` run at 3400 s will record the points that finish and flag
+  any timeouts.
 - Launch rows a few seconds apart, as before. On this fleet a row may be
   admitted on a later pass than its neighbours: `sf` and `fs` were admitted
   on their fifth pass, 50 min after the first, when the shared budget's
@@ -422,3 +421,28 @@ at 2700 s, one at 3400 s); 27 unrun, all at 50 MHz.
   held half the slice for 50 min, so a session that wants several rows
   should expect about two admissions per 50 min once the shared budget is
   clear.
+
+### Optional retries after the unrun rows
+
+Retry 25 MHz `ff`, 50 MHz `fs` or 50 MHz `tt` only as a complete nine-point
+replacement. Use one job per row with all three temperatures and supplies.
+In particular, a `--temps=-40` retry of 50 MHz `tt` would remove six passing
+measurements from the current report. If the full row cannot fit the 7200 s
+ceiling or the remaining budget, keep the timeout recorded.
+
+Choose the command for the row being retried. Each `--supersedes` names the
+record in that frequency's own directory.
+
+```sh
+python3 sim/run_corners.py pll-iq-25mhz --executor batch --jobs 8 \
+  --corners ff --subset-reason "One of five DR-003 process rows within the campaign cap" \
+  --supersedes 20261226-220123-87f9934
+
+python3 sim/run_corners.py pll-iq-50mhz --executor batch --jobs 8 \
+  --corners fs --subset-reason "One of five DR-003 process rows within the campaign cap" \
+  --supersedes 20261226-220123-87f9934
+
+python3 sim/run_corners.py pll-iq-50mhz --executor batch --jobs 8 \
+  --corners tt --subset-reason "One of five DR-003 process rows within the campaign cap" \
+  --supersedes 20261227-010217-1474431
+```
