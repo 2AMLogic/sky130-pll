@@ -34,7 +34,7 @@ from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
 from harness import runner as runner_mod  # noqa: E402
 from test_cp_klt import ENV, PDK, TB, FakeKlt, netlist  # noqa: E402
-from test_execution import RECORD_ID, _Harness  # noqa: E402
+from test_execution import RECORD_ID, _Harness, _ok_run_point  # noqa: E402
 from test_measure import square_wave  # noqa: E402
 
 # The smoke manifest (sim/pll-lock-smoke, the one-deck fleet smoke of the
@@ -95,14 +95,14 @@ def units(root: Path, ids=("tt_27C_1.80V",)):
                                      timeout_s=4242) for c in ids]
 
 
-def backend(root: Path, man: dict, klt):
+def backend(root: Path, man: dict, klt, attach: str | None = None):
     spiceinit = root / "spiceinit"
     spiceinit.write_text("set ngbehavior=hsa\n")
     environ = {"KLT_BATCH_PROVISION_SCRIPT": str(spiceinit), **ENV}
     return K.CpBatchBackend(pdk=PDK, spiceinit=spiceinit,
                             measure_spec=measure_mod.MeasureSpec.from_manifest(man), klt="klt",
                             runner=klt, log=lambda *_: None, sleep=lambda _s: None,
-                            environ=environ)
+                            environ=environ, attach_job_id=attach)
 
 
 class MeasureBatchTests(unittest.TestCase):
@@ -172,6 +172,105 @@ class MeasureBatchTests(unittest.TestCase):
     def test_backend_without_any_spec_is_refused(self):
         with self.assertRaises(K.CpBatchError):
             K.CpBatchBackend(pdk=PDK, spiceinit=Path("x"))
+
+
+class AttachTests(unittest.TestCase):
+    """`run_corners.py --attach <job-id>` (issue #859): collect the fleet job an
+    earlier driver submitted -- its client died, or the fleet wrote it off while
+    its instance kept running -- instead of paying for a second run of the same
+    decks. `klt sim --attach` launches nothing; the harness must ask it to, and
+    must not wrap that in the capacity wait a submit carries."""
+
+    JOB = "klt-sim-952967ff58a8"
+
+    def test_attach_collects_the_named_job_once_and_submits_nothing(self):
+        man = manifest("pll-lock")
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = MeasureFakeKlt(spec)
+            ids = ("tt_27C_1.80V", "ss_125C_1.62V")
+            be = backend(root, man, klt, attach=self.JOB)
+            be.capacity_retries = 5
+            be.stage(units(root, ids))
+            cmd, = klt.sim_calls()
+            self.assertEqual(cmd[cmd.index("--attach") + 1], self.JOB)
+            self.assertEqual(cmd[cmd.index("--backend") + 1], "batch")
+            # klt refuses the two flags together: attach has nothing to wait for.
+            self.assertNotIn("--wait-for-capacity", cmd)
+            # The same request as a submit (deck ids, outputs), and the same
+            # dumps returned beside each unit for the unchanged reducer.
+            (req, _decks), = klt.requests
+            self.assertEqual([x["id"] for x in req["decks"]], list(ids))
+            for entry in req["decks"]:
+                for out in measure_mod.waveform_names(spec, f"{entry['id']}-"):
+                    self.assertTrue((root / out).is_file(), out)
+            # The record says which job it collected and that it submitted nothing.
+            job = be.provenance()["job"]
+            self.assertEqual((job["job_id"], job["attach_job_id"]), ("job-1", self.JOB))
+            note = K.execution_note(be.provenance())
+            self.assertIn(f"Collected with `--attach {self.JOB}`: this run submitted nothing", note)
+            self.assertIn("job_id: `job-1`", note)
+
+    def test_a_failed_attach_raises_once_without_retry_or_local_fallback(self):
+        man = manifest("pll-lock")
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        for mode in ("submit_failure", "capacity", "unsupported", "job_error"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec, mode=mode)
+                be = backend(root, man, klt, attach=self.JOB)
+                be.capacity_retries = 5
+                with self.assertRaises(K.CpBatchError):
+                    be.stage(units(root))
+                # A capacity marker on an attach is not a refusal to wait out:
+                # nothing was staged for a retry to resubmit.
+                self.assertEqual(len(klt.sim_calls()), 1)
+                self.assertFalse(any("ngspice" in str(c[0]) for c in klt.calls))
+                with self.assertRaises(K.CpBatchError):
+                    be.execute(units(root)[0])
+
+    def test_an_omitted_or_blank_job_id_keeps_the_submit_route(self):
+        man = manifest("pll-lock")
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        for attach in (None, "", "  "):
+            with self.subTest(attach=attach), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec)
+                be = backend(root, man, klt, attach=attach)
+                be.stage(units(root))
+                cmd, = klt.sim_calls()
+                self.assertNotIn("--attach", cmd)
+                self.assertEqual(cmd[cmd.index("--wait-for-capacity") + 1], "600")
+                self.assertNotIn("attach_job_id", be.provenance()["job"])
+                self.assertNotIn("--attach", K.execution_note(be.provenance()))
+
+    def test_build_passes_attach_to_an_unsharded_backend_and_refuses_it_for_cp(self):
+        man = manifest("pll-lock")
+        spiceinit = Path("spiceinit")
+        be = executor_mod.build("batch", pdk=PDK, spiceinit=spiceinit, jobs=2, manifest=man,
+                                log=lambda *_: None, attach_job_id=self.JOB)
+        self.assertEqual(be.attach_job_id, self.JOB)
+        cp_man = json.loads((SIM_DIR / "pfd-cp" / "testbench" / "tb.json").read_text())
+        with self.assertRaises(executor_mod.ExecutorRefused) as caught:
+            executor_mod.build("batch", pdk=PDK, spiceinit=spiceinit, jobs=2, manifest=cp_man,
+                               log=lambda *_: None, attach_job_id=self.JOB)
+        self.assertIn("one job per PVT point", str(caught.exception))
+
+    def test_the_cli_refuses_attach_on_the_local_route_before_anything_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = _Harness(Path(d))
+            seen = []
+
+            def run_point(*args, **kwargs):
+                seen.append(args)
+                return _ok_run_point(*args, **kwargs)
+
+            rc, out = h.run(["--attach", self.JOB], run_point)
+            self.assertEqual(rc, 1)
+            self.assertIn("--attach needs --executor batch", out)
+            self.assertEqual(seen, [])
+            self.assertFalse(h.record_path.exists())
 
 
 class SelectionTests(unittest.TestCase):

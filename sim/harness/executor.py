@@ -359,7 +359,7 @@ def batch_admits(manifest: dict) -> bool:
 def build(
     name: str, *, pdk, spiceinit: Path, jobs: int, manifest: dict, log=print,
     transients_per_shard: int | None = None, in_job_workers: int | None = None,
-    repo_root: Path | None = None,
+    repo_root: Path | None = None, attach_job_id: str | None = None,
 ) -> ExecutionBackend:
     """Construct the backend `name` names. Never touches the network.
 
@@ -369,7 +369,10 @@ def build(
     job's bound is stated from (`in_job_workers`, the measured
     `cp_klt.MEASURED_IN_JOB_WORKERS` unless given). `--jobs` is the
     worker-pool width (`max(1, int(jobs))`) for unsharded manifests, and
-    `batch_image_profile` selects the fleet profile."""
+    `batch_image_profile` selects the fleet profile. `attach_job_id` makes a
+    `batch` backend collect that one fleet job instead of submitting
+    (`run_corners.py --attach`, issue #859); a `cp` manifest is refused it,
+    since each of its points is a job of its own."""
     if name == "local":
         return LocalBackend(pdk=pdk, spiceinit=spiceinit)
     if name == "batch":
@@ -379,6 +382,12 @@ def build(
         from . import measure as measure_mod
 
         cp_spec = cp_mod.CpSpec.from_manifest(manifest)
+        if attach_job_id and cp_spec is not None:
+            raise ExecutorRefused(
+                "--attach collects one fleet job for the whole set, and a `cp` manifest "
+                "submits one job per PVT point; attach to a point's job with "
+                "`klt sim <request.json> --backend batch --attach <job-id>` instead"
+            )
         extra: dict = {}
         if cp_spec is not None:
             # A `cp` point sizes its own request pool (one worker per shard,
@@ -411,6 +420,7 @@ def build(
             # is not stretched over `ceil(n / 2)` serial waves.
             max_workers=max(1, int(jobs)),
             image_profile=batch_image_profile(manifest),
+            attach_job_id=attach_job_id,
             **extra,
         )
     raise ValueError(f"unknown executor {name!r} (known: {', '.join(EXECUTORS)})")

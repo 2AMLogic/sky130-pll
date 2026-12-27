@@ -411,6 +411,15 @@ def _run_experiment(
             file=sys.stderr,
         )
         return 1
+    attach_job_id = (getattr(args, "attach", None) or "").strip() or None
+    if attach_job_id and executor_name != "batch":
+        print(
+            "run_corners.py: --attach needs --executor batch: it collects a fleet job "
+            "an earlier driver submitted, and there is nothing for the local route to "
+            "attach to",
+            file=sys.stderr,
+        )
+        return 1
     resume_id = getattr(args, "resume", None)
     if resume_id and not args.write:
         print(
@@ -614,6 +623,7 @@ def _run_experiment(
             log=print,
             transients_per_shard=getattr(args, "batch_transients_per_shard", None),
             in_job_workers=getattr(args, "batch_in_job_workers", None),
+            attach_job_id=attach_job_id,
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
@@ -1039,6 +1049,22 @@ def build_parser() -> argparse.ArgumentParser:
             "if the manifest, DUT netlist, PDK build or requested point list have "
             "changed since the checkpoint was written. For sharded cp batch runs, "
             "preserve and reconcile any staged, uncheckpointed job before resuming"
+        ),
+    )
+    p.add_argument(
+        "--attach",
+        metavar="JOB_ID",
+        help=(
+            "with --executor batch on a `measure`, `ac` or bare-analysis manifest: "
+            "collect the fleet job JOB_ID that an earlier driver submitted (its client "
+            "died, or the fleet recorded it lost while its instance kept running) "
+            "instead of submitting a new one. The run stages the same decks, `klt sim "
+            "--attach` polls and collects the job and launches nothing, and the returned "
+            "dumps are reduced, judged and recorded exactly as a submitted job's would "
+            "be; the record names the job and says it was attached. klt refuses a job "
+            "whose deck ids differ from this run's, so pass the same corner selection. "
+            "A `cp` manifest (one job per point) is refused; attach to a point's job "
+            "with `klt sim` directly"
         ),
     )
     p.add_argument(
