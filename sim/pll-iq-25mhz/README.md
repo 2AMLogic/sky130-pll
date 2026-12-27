@@ -460,12 +460,20 @@ against 45 to 55%. As in every recorded row, the slowest deck is at -40 C
 and the fastest at 125 C. Job wall 4946 s (the fleet's `elapsed_seconds` is
 4933), 1.37 instance-hours.
 
+**Grading limits for this record.** Its methodology states the sliding lock
+window, the phase window and the duty bounds. The reducer also grades each
+point's post-lock mean CLK frequency against **50 MHz +/- 10%**
+(`measure.quadrature.freq_tolerance`), separate from the +/- 5% sliding lock
+window. All nine reported frequencies are inside it. The record is left as
+written; later records render this limit from the manifest.
+
 **Spot reclamation took `ss` and `sf`.** Both admitted rows ran for about
 80 minutes and were then reclaimed. `klt sim --job-status` reports each as
 `interrupted`, "spot reclamation notice received; job did not complete --
-re-run it": `ss` at 06:48:00 UTC after 4792 s and `sf` at 06:48:02 UTC
-after 4757 s. The 50 MHz `tt` row needed 5486 s and this attempt's `ff` row
-4946 s, so both were reclaimed 3 to 12 min short of a completed row's job
+re-run it": `ss` at 06:48:00 UTC and `sf` at 06:48:02 UTC, 4807 s and 4772 s
+after launch (the fleet's `elapsed_seconds`, 4792 and 4757, is 15 s shorter
+for each; the ledger uses the longer launch-to-reclamation interval). The 50 MHz `tt` row needed 5486 s and this attempt's `ff` row
+4946 s, so both were reclaimed 2 to 12 min short of a completed row's job
 wall, and neither produced a result for any point. The clients kept
 waiting for the fleet's `reconcile` to relaunch the jobs and gave up after
 1813 s of continuous `interrupted`, past klt's 1800 s
@@ -475,27 +483,38 @@ have restarted every deck from its first point, so a row relaunched at 07:18
 UTC could not have finished inside the session either. `klt sim --cancel`
 refused both at 07:19 UTC (`nothing to cancel, nothing written`): neither
 job has a pending or running instance, and both remain `interrupted` on the
-fleet, recoverable only by a `--resume` of the same record id from this
-host's staging directory.
+fleet.
+
+**Recovering an interrupted row.** `run_corners.py --resume <record-id>` does
+not recover the job. For a `measure` row it deletes the record's `batch-cp/`
+directory, submit receipt included, and submits all nine decks as a new paid
+job, which can run alongside a `reconcile` relaunch of the original. The
+original job ids are in the table below. The staged request and receipt are
+under `sim/pll-iq-50mhz/corners/<record-id>/batch-cp/` on `loom-crew-12`;
+copy that directory elsewhere before any rerun. If `klt sim --job-status`
+shows a relaunched or finished job, collect it from the copy without
+launching anything: `klt sim request.json --backend batch --attach <job-id>
+-o <new-dir>`. The harness has no step that turns such a collection into a
+record.
 
 | Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
 |---|---|---|---|---|---|---|---|
 | 50 MHz `ff` | `20261227-052722-87e271e` | `klt-sim-74901b4a74d9` | 05:57:54 | 4946 s | 3054 s | 9/9 pass | $2.75 |
-| 50 MHz `ss` | never written (`20261227-052714-87e271e`) | `klt-sim-3ecb1229b3ea` | 05:27:53 | 4792 s to reclamation | none collected | `interrupted`: Spot reclaimed at 06:48:00 UTC, no result | $2.67 |
-| 50 MHz `sf` | never written (`20261227-052718-87e271e`) | `klt-sim-ceb9589bb9c5` | 05:28:30 | 4757 s to reclamation | none collected | `interrupted`: Spot reclaimed at 06:48:02 UTC, no result | $2.65 |
+| 50 MHz `ss` | never written (`20261227-052714-87e271e`) | `klt-sim-3ecb1229b3ea` | 05:27:53 | 4807 s to reclamation | none collected | `interrupted`: Spot reclaimed at 06:48:00 UTC, no result | $2.68 |
+| 50 MHz `sf` | never written (`20261227-052718-87e271e`) | `klt-sim-ceb9589bb9c5` | 05:28:30 | 4772 s to reclamation | none collected | `interrupted`: Spot reclaimed at 06:48:02 UTC, no result | $2.66 |
 | 50 MHz `ff`, passes 1 and 2 | `20261227-052722-87e271e` | `klt-sim-cf66355d384a`, `klt-sim-62af07a702e8` | not launched | - | - | `batch_no_capacity`: `profile_vcpu_slice`; both cancelled at 07:25 UTC | $0.00 |
 
 **Spend.** Job wall runs from launch to terminal status, and for a reclaimed
 job to the reclamation. The `ff` job ran 4946 s, 1.37 instance-hours, at most
-$2.75. The two reclaimed jobs totalled 9549 s, about 2.65 instance-hours,
-at most **$5.31**, for no record. This attempt added at most **$8.06**,
+$2.75. The two reclaimed jobs totalled 9579 s, about 2.66 instance-hours,
+at most **$5.33**, for no record. This attempt added at most **$8.07**,
 rounding the three jobs' total up to the next cent; the table rounds each
-job up separately, so its bounds sum to $8.07. The two cancelled jobs never
+job up separately, so its bounds sum to $8.09. The two cancelled jobs never
 launched.
 
 Including the earlier attempts' $15.14, runtime spend over all five attempts
-is at most **$23.20** of the $50 cap. Of the $26.80 remaining, $10 stays
-reserved for launch, storage and other charges, leaving **$16.80** for
+is at most **$23.21** of the $50 cap. Of the $26.79 remaining, $10 stays
+reserved for launch, storage and other charges, leaving **$16.79** for
 runtime. The two `interrupted` jobs have no running instance; if the fleet's
 `reconcile` relaunches either, it runs up to 2 h more per job, at most $4
 each, and the next attempt must read both statuses before staging anything.
@@ -536,11 +555,13 @@ at 2700 s, one at 3400 s); 18 unrun, all at 50 MHz.
 - Read `klt sim --job-status` for `klt-sim-3ecb1229b3ea` and
   `klt-sim-ceb9589bb9c5` first. Both are `interrupted` with no running
   instance; a relaunch by the fleet's `reconcile` is spend the ledger above
-  has not seen.
+  has not seen. Before budgeting a replacement, copy each staging directory and
+  collect or account for any relaunch (see "Recovering an interrupted row");
+  do not use `--resume` for this. A replacement is a new record id.
 - The two unrun 50 MHz rows, `ss` and `sf`, with the procedure above and the
   same invocation. Each is 80 to 90 min of job wall after admission on a
   16-vCPU `simlong` instance, about $3 at the bound; two rows are at most $8
-  and fit the $16.80 beyond the held allowance, with no allowance for a
+  and fit the $16.79 beyond the held allowance, with no allowance for a
   reclaimed row. A reclamation has now cost two rows their whole runtime, so
   budget the rows at the 2 h ceiling ($4 each) if the cap must hold.
 - Expect timeouts at 3400 s in the `ss` row only if its decks run slower
