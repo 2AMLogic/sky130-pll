@@ -495,7 +495,11 @@ copy that directory elsewhere before any rerun. If `klt sim --job-status`
 shows a relaunched or finished job, collect it from the copy without
 launching anything: `klt sim request.json --backend batch --attach <job-id>
 -o <new-dir>`. The harness has no step that turns such a collection into a
-record.
+record. A client that died while its job ran, as in the sixth attempt, can
+instead be replaced: rerun the row with `--resume <record-id>` and
+`SKY130_PLL_KLT` pointing at a wrapper that turns the submit into
+`--attach <job-id>` on the same request, which collects that job into the
+record under its original id and submits nothing.
 
 | Row | Record id | Fleet job | Launched (UTC) | Job wall | Longest deck | Outcome | Spend bound |
 |---|---|---|---|---|---|---|---|
@@ -530,6 +534,117 @@ reclaim, at the fleet's on-demand rate and outside the Spot vCPU budget; the
 harness's `build_request` does not yet send it, and choosing it is a change
 to the procedure above and a decision for the issue, not for a run.
 
+### Sixth attempt, 2026-12-27 (08:17 UTC session): no record; the one admitted row was cancelled as lost 33 min in
+
+A builder session (2026-12-27, from 08:17 UTC, dispatch worker
+`loom-crew-10`, tree `8302620`) ran the preflight in its own session at
+08:18:19 UTC and it passed: `KLT_ARTIFACT_BROKER` and
+`KLT_BATCH_PROVISION_SCRIPT` were both set, and `klt_submit.preflight_batch`
+and `evidence_store.preflight` returned without error. Client `klt`
+0.10.14.dev484. It read both interrupted jobs first: `klt-sim-3ecb1229b3ea`
+and `klt-sim-ceb9589bb9c5` were still `interrupted`, `updated_at` 06:48:00
+and 06:48:02 UTC, no instance, so the fifth attempt's ledger stands with no
+unseen relaunch. **No 50 MHz point was recorded: the 18 points of `ss` and
+`sf` remain unrun**, 72 of 90 recorded, and this attempt added at most $4.00
+of runtime for no result.
+
+**Fleet reads need a profile on this host.** The provision script defaults to
+an AWS profile `2am-admin` that does not exist here, where `AWS_PROFILE` is
+`sccache`; `status`, `admission` and `spend` fail with `The config profile
+(2am-admin) could not be found` until given `--profile batch-runner-submit`.
+With it, at 08:19:18 UTC the `simlong` admission preview read `admitted` on
+`m7i.4xlarge` or `m6i.4xlarge`, and at 08:19:20 UTC the fleet read 176 vCPU
+in use plus 32 reserved of 224 with three `simlong` jobs running, one slot
+free in the 64 vCPU slice. The live Spot rate for `m6i.4xlarge` read $0.2715
+to $0.3192 per hour across AZs; the ledger keeps the $2 bound.
+
+**Admission.** The two rows were launched 4 s apart at 08:20 UTC with the
+committed invocation, the 3400 s timeout and grading: `ss` as record
+`20261227-082023-8302620` (segment started 08:20:25 UTC) and `sf` as
+`20261227-082027-8302620` (08:20:29 UTC). At 08:19:48 UTC, 37 s before the
+first `klt sim` pass began, another sweep's `klt-sim-3d58229a5538` took the
+free slot and the slice held four jobs from then. Each pass stages a job,
+waits the 600 s capacity wait and is refused or admitted; the driver waits
+120 s between passes. Two bounds refused passes, in the fleet's words:
+
+```
+error: 64 vCPU already running in the simlong slice + 1 instance(s) of up to
+32 vCPU exceeds the simlong slice BATCH_SIMLONG_MAX_VCPU=64, and only 0
+type(s) fit the 0 vCPU left (floor 2) -- the spot quota is shared with
+ci-spot ...
+```
+
+and `shared_vcpu_budget`, `224 vCPU already running + 32 vCPU held by 1 other
+launch(es) with unconfirmed admission ... exceeds BATCH_MAX_VCPU=224` on pass
+1 and, on passes 4 and 5, `176 vCPU already running + 64 vCPU in flight` and
+`192 vCPU already running + 32 vCPU in flight + 32 vCPU held`. Slots that
+freed at 08:47 and 09:00 UTC went to other sweeps' jobs on their first pass.
+
+| Row | Record id | Pass (UTC) | Staged job | Outcome | Spend bound |
+|---|---|---|---|---|---|
+| 50 MHz `ss` | never written (`20261227-082023-8302620`) | 1, 08:20:25 | `klt-sim-6576f7508c95` | `batch_no_capacity`: `shared_vcpu_budget`; cancelled 09:23 UTC, never launched | $0.00 |
+| 50 MHz `ss` | | 2, 08:32:39 | `klt-sim-1afee1345eeb` | `batch_no_capacity`: `profile_vcpu_slice`; cancelled 09:23 UTC | $0.00 |
+| 50 MHz `ss` | | 3, 08:44:57 | `klt-sim-a0c23b4cafea` | `batch_no_capacity`: `profile_vcpu_slice`; cancelled 09:23 UTC | $0.00 |
+| 50 MHz `ss` | | 4, 08:57:13 | `klt-sim-82e681936a20` | `batch_no_capacity`: `shared_vcpu_budget`; cancelled 09:23 UTC | $0.00 |
+| 50 MHz `ss` | | 5, 09:09:26 | `klt-sim-40eac0e02936` | `batch_no_capacity`: `shared_vcpu_budget`; cancelled 09:23 UTC | $0.00 |
+| 50 MHz `ss` | | 6, 09:21:43 | not logged | pass interrupted 09:22:27 UTC, 44 s in; never admitted | $0.00 |
+| 50 MHz `sf` | never written (`20261227-082027-8302620`) | 1, 08:20:29 | `klt-sim-ba27e3d93430` | `batch_no_capacity`: `profile_vcpu_slice`; cancelled 09:23 UTC | $0.00 |
+| 50 MHz `sf` | | 2, 08:32:42 | `klt-sim-fc7861895f07` | `batch_no_capacity`: `profile_vcpu_slice`; cancelled 09:24 UTC | $0.00 |
+| 50 MHz `sf` | | 3, 08:44:59 | `klt-sim-0700a53ea0ba` | `batch_no_capacity`: `profile_vcpu_slice`; cancelled 09:24 UTC | $0.00 |
+| 50 MHz `sf` | | 4, 08:57:13 | `klt-sim-952967ff58a8` | **admitted**: `m6i.4xlarge` spot, launched 09:03:37 UTC; recorded `lost` and cancelled by the fleet 09:36:43 UTC, 1992 s after its start record | $4.00 |
+
+**The admitted `sf` job.** `klt-sim-952967ff58a8` was admitted 386 s into its
+fourth pass and launched as `i-036559867d3ea6bcc`, `m6i.4xlarge` spot in
+us-east-1d, start record 09:03:31 UTC, instance 09:03:37 UTC. Its last
+`status.json` refresh was 09:04:14 UTC, `detail: executing`, 23 s in, and
+none after. At 09:36:43 UTC, as another sweep's `simlong` job ended and two
+launched, the fleet wrote the job's end record with `outcome: cancelled`,
+`wall_clock_sec: 1992`, and its otel record with `outcome: lost`. No client
+of this session asked for that cancel: `klt sim --cancel` is the only caller
+of the fleet's cancel in klt, and this session ran it on the eight refused
+jobs above. The job wrote no output for any point. Neither that cancel nor a
+re-issued `klt sim --cancel` at 09:50:40 UTC could terminate the instance
+(`WARNING: could not terminate i-036559867d3ea6bcc ... its capacity is not
+released`); it stays in the fleet's inventory until its runner ends or the
+7200 s job ceiling, 11:03:51 UTC at the latest. The ledger charges it the
+ceiling: 2.0 instance-hours, at most **$4.00**, of which $1.11 is the 1992 s
+to the cancel.
+
+**What this session got wrong.** At 09:22 UTC it stopped both drivers on the
+reading that neither row had been admitted, which was wrong for `sf`: its
+client was polling the running job. The check that produced the wrong reading
+matched uploaded deck names beginning `ss_`/`sf_`; the fleet stores them as
+`sha-<digest>-sf_-40c_1.62v.spice`, and the digest is of deck bytes, so a
+match on `-sf_` after `sha-` identifies this campaign's jobs. The interrupt
+killed the client, not the job. At 09:33 UTC the session resumed the row as
+`run_corners.py ... --resume 20261227-082027-8302620` with `SKY130_PLL_KLT`
+pointing at a wrapper that replaced the harness's submit with
+`--attach klt-sim-952967ff58a8`, so the unmodified harness ingested the same
+job and submitted nothing. That attach saw the job `running`, then the
+09:36:43 cancel, and exited `batch_job_cancelled`; the driver wrote no
+record, as it does for any failed batch submit. That route collects a job
+whose client died without staging a replacement, and it needs no change to
+the harness; a `--attach` flag on `run_corners.py` would make it a documented
+step instead of a wrapper.
+
+**Reading a driver while it waits.** The driver's retry lines (`fleet at
+capacity (...; staged job klt-sim-...)`) go to stdout, which Python
+block-buffers when it is redirected, so a log file stays empty until the
+driver exits; this session saw five refusals only after the interrupt
+flushed them. Run the driver with `python3 -u`, or read the fleet's
+inventory and `klt sim --job-status`, and budget 600 s per pass plus 120 s
+between passes against the time left to collect a row.
+
+**Spend.** This attempt added at most **$4.00**, the admitted job charged to
+the 2 h ceiling because its instance could not be terminated. Including the
+earlier attempts' $23.21, runtime spend over all six attempts is at most
+**$27.21** of the $50 cap. Of the $22.79 remaining, $10 stays reserved for
+launch, storage and other charges, leaving **$12.79** for runtime: three rows
+at the 2 h ceiling ($4 each), or two with $4.79 to spare. The eight refused
+jobs never launched. The next attempt must read `klt sim --job-status
+klt-sim-952967ff58a8` and the fleet inventory for `i-036559867d3ea6bcc` first,
+and charge any run past 11:03:51 UTC against the same cap.
+
 ### Point ledger
 
 | Frequency | Process row | Points | Record | Status |
@@ -542,7 +657,7 @@ to the procedure above and a decision for the issue, not for a run.
 | 50 MHz | tt | 9 | [`20261227-010217-1474431`](../pll-iq-50mhz/records/20261227-010217-1474431.md) | recorded, 8/9 pass (1 FAIL, 1 timed out) |
 | 50 MHz | fs | 9 | [`20261226-220123-87f9934`](../pll-iq-50mhz/records/20261226-220123-87f9934.md) | recorded, 2/9 pass (7 FAIL, 7 timed out) |
 | 50 MHz | ff | 9 | [`20261227-052722-87e271e`](../pll-iq-50mhz/records/20261227-052722-87e271e.md) | recorded, 9/9 pass |
-| 50 MHz | ss, sf | 9 each, 18 | none | unrun. Attempt 3 exhausted its admission window. Attempt 4 lacked the artifact broker and batch provisioner needed to submit. Attempt 5 launched both and Spot reclaimed each at 06:48 UTC, about 80 min into a 90 min job, with no result for any point. |
+| 50 MHz | ss, sf | 9 each, 18 | none | unrun. Attempt 3 exhausted its admission window. Attempt 4 lacked the artifact broker and batch provisioner needed to submit. Attempt 5 launched both and Spot reclaimed each at 06:48 UTC, about 80 min into a 90 min job, with no result for any point. Attempt 6: `ss` was refused on five passes over 59 min and stopped still unadmitted; `sf` was admitted at 09:03 UTC and the fleet cancelled it as lost at 09:36 UTC, 33 min in, with no output; no point ran to a result. |
 
 72 points recorded, 63 passing and 9 failing on the per-deck timeout (eight
 at 2700 s, one at 3400 s); 18 unrun, all at 50 MHz.
@@ -552,18 +667,22 @@ at 2700 s, one at 3400 s); 18 unrun, all at 50 MHz.
 - Use a fleet host session provisioned for batch submission. Run the
   preflight above in that session and confirm the current rate and available
   admission window before submitting.
-- Read `klt sim --job-status` for `klt-sim-3ecb1229b3ea` and
-  `klt-sim-ceb9589bb9c5` first. Both are `interrupted` with no running
-  instance; a relaunch by the fleet's `reconcile` is spend the ledger above
-  has not seen. Before budgeting a replacement, copy each staging directory and
-  collect or account for any relaunch (see "Recovering an interrupted row");
-  do not use `--resume` for this. A replacement is a new record id.
+- Read `klt sim --job-status` for `klt-sim-3ecb1229b3ea`,
+  `klt-sim-ceb9589bb9c5` and `klt-sim-952967ff58a8` first. The first two are
+  `interrupted` with no running instance (unchanged when re-read at 08:18 UTC
+  in the sixth attempt); a relaunch by the fleet's `reconcile` is spend the
+  ledger above has not seen. The third is `cancelled` with its instance
+  `i-036559867d3ea6bcc` not terminated at 09:51 UTC. Before budgeting a
+  replacement, copy each staging directory and collect or account for any
+  relaunch (see "Recovering an interrupted row"); do not use `--resume` for
+  this. A replacement is a new record id.
 - The two unrun 50 MHz rows, `ss` and `sf`, with the procedure above and the
   same invocation. Each is 80 to 90 min of job wall after admission on a
   16-vCPU `simlong` instance, about $3 at the bound; two rows are at most $8
-  and fit the $16.79 beyond the held allowance, with no allowance for a
-  reclaimed row. A reclamation has now cost two rows their whole runtime, so
-  budget the rows at the 2 h ceiling ($4 each) if the cap must hold.
+  and fit the $12.79 beyond the held allowance, with no allowance for a
+  reclaimed or cancelled row. A reclamation has now cost two rows their whole
+  runtime and a fleet cancel a third, so budget the rows at the 2 h ceiling
+  ($4 each) if the cap must hold.
 - Expect timeouts at 3400 s in the `ss` row only if its decks run slower
   than every row so far: the `tt` row's decks ran 2434 to 3347 s with one
   past 3400, and the `ff` row's ran 2198 to 3054 s. The 3400 s budget leaves
@@ -577,7 +696,22 @@ at 2700 s, one at 3400 s); 18 unrun, all at 50 MHz.
 - `simlong` runs at most four jobs at once across the fleet, this campaign's
   own rows included. In the fifth attempt the campaign's own two running
   rows held half the slice and refused the third row twice, so a session
-  that wants several rows should expect about two admissions at a time.
+  that wants several rows should expect about two admissions at a time. In
+  the sixth attempt every slot that freed went to another sweep's job before
+  this campaign's waiting pass was refused: `ss` never matched a free slot in
+  five passes, and `sf` matched one 386 s into its fourth.
+- Decide whether a row is admitted from the fleet, not from the driver's log
+  (see "Reading a driver while it waits"). A job of this campaign is one
+  whose uploaded decks are named `sha-<digest>-ss_` or `sha-<digest>-sf_`;
+  the digest is of deck bytes, so no other request shares it. Stopping a
+  driver does not stop its job: the client's exit leaves the job running with
+  nothing to collect it, and the fleet later records such a job as lost.
+- A running job whose `status.json` stops refreshing can be cancelled by the
+  fleet as lost while its instance stays up (sixth attempt, 33 min in). The
+  fleet's cancel then reports that it could not terminate the instance, and
+  `klt sim --cancel` re-issued from this session reports the same. Nothing
+  this session tried recovers such a job: `--attach` exits
+  `batch_job_cancelled`. Record it as a loss and charge it to the 2 h ceiling.
 - Spot reclamation is a recorded loss, not a hypothetical: see "What
   reclamation means for a row" above. Whether to ask for on-demand capacity
   is a decision for the issue.
