@@ -659,7 +659,8 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
 
     Measure from lock, or from `settle_from` without lock. Express the lag to
     the `quad` rising edge inside that individual `ref` period, in degrees of
-    that period. Every complete settled `ref` period must hold exactly one
+    that period. Each paired lag must fit the declared window.
+    Every complete settled `ref` period must hold exactly one
     `quad` rising edge -- in lock or not -- or the grade is FAIL: a `quad`
     output that stops, or one that runs at twice the rate, is not a
     quadrature output however well the cycles that happen to pair agree.
@@ -669,7 +670,7 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     gap -- window start to first edge, edge to edge, last edge to the end of
     the dump -- may exceed `_MAX_REF_GAP_PERIODS` median periods, or the grade
     is FAIL and `freq_hz` is the running (median-period) rate. With fewer than
-    `min_edges` `ref` edges there is no frequency at all (`freq_hz` is None),
+    `max(2, min_edges)` `ref` edges there is no frequency at all (`freq_hz` is None),
     matching the clock measurement.
     """
     q = spec.quadrature
@@ -682,7 +683,7 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     usable_q = [t for t in q_rise if t >= settle]
     f = None
     reasons = []
-    if len(usable_r) >= spec.min_edges:
+    if len(usable_r) >= max(2, spec.min_edges):
         f = mean_frequency(usable_r)
         period = median(b - a for a, b in zip(usable_r, usable_r[1:]))
         marks = [settle, *usable_r, times[-1]]
@@ -724,14 +725,15 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
                           tuple(reasons) or ("no CLK90 edge could be paired with a CLK cycle",),
                           complete)
     mean = fmean(offsets)
+    low, high = min(offsets), max(offsets)
     if in_band is False:
         reasons.append(
             f"f_out {_fmt_hz(f)} outside +/-{q.freq_tolerance * 100:g}% of "
             f"{_fmt_hz(q.target_freq_hz)}: point not at its operating frequency"
         )
-    if abs(mean - q.target_deg) > q.window_deg:
+    if low < q.target_deg - q.window_deg or high > q.target_deg + q.window_deg:
         reasons.append(
-            f"offset {mean:.1f} deg outside {q.target_deg:g} +/- {q.window_deg:g} deg"
+            f"offset range [{low:.1f}..{high:.1f}] deg outside {q.target_deg:g} +/- {q.window_deg:g} deg"
         )
     for name, d in ((q.ref, d_ref), (q.quad, d_q)):
         if d is None or not (q.duty_min <= d <= q.duty_max):
@@ -741,7 +743,7 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
             )
     grade = "PASS" if not reasons else "FAIL"
     return QuadResult(
-        mean, min(offsets), max(offsets), len(offsets), d_ref, d_q, f, in_band, grade,
+        mean, low, high, len(offsets), d_ref, d_q, f, in_band, grade,
         tuple(reasons), complete,
     )
 

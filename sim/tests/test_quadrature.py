@@ -330,14 +330,21 @@ class GradedRowSelectionTests(unittest.TestCase):
         spec = measure.MeasureSpec.from_manifest(json.loads(path.read_text()))
         return spec, {"duration_s": spec.tran_stop_s, "step_s": STEP}
 
-    def _render(self, frequencies):
+    def _render(self, frequencies, *, alternate_lag=False):
         spec, waves = self._bench()
         measurements = []
         for clk_hz, clk90_hz in frequencies:
             times, clk = square_wave(freq_hz=clk_hz or 100e6, **waves)
             if not clk_hz:
                 clk = [0.0] * len(times)
-            if clk90_hz:
+            if alternate_lag and clk_hz == 100e6:
+                # Use integer sample indices on the 50 ps grid for exact
+                # 10 ns CLK periods and alternating 0.5 ns / 4.5 ns lags.
+                clk = [1.8 if i % 200 < 100 else 0.0 for i in range(len(times))]
+                # Half of each 14 ns / 6 ns CLK90 period is high.
+                clk90 = [1.8 if 10 <= i % 400 < 150 or 290 <= i % 400 < 350 else 0.0
+                         for i in range(len(times))]
+            elif clk90_hz:
                 _, clk90 = square_wave(freq_hz=clk90_hz, t0_s=2.5e-9, **waves)
             else:
                 clk90 = [0.0] * len(times)
@@ -346,6 +353,31 @@ class GradedRowSelectionTests(unittest.TestCase):
         lines = []
         report_measure._render_quadrature_tables(lines.append, [result], spec)
         return "\n".join(lines)
+
+    def test_each_paired_offset_must_fit_the_window_even_when_the_mean_passes(self):
+        bracket = [(95e6, 95e6), (100e6, 100e6), (106e6, 106e6)]
+        for alternate, tally in ((False, 1), (True, 0)):
+            with self.subTest(alternate=alternate):
+                text = self._render(bracket, alternate_lag=alternate)
+                swept, graded = text.split("**Graded point per PVT point**")
+                self.assertIn("| 0.8346 | 100 MHz |", graded)
+                self.assertIn(f"Quadrature tally: {tally}/1 PVT points pass", graded)
+                if alternate:
+                    self.assertIn("91.8 [18.0..162.0]", swept)
+                    self.assertIn("| 91.8 | 50.0% | 50.0% | **FAIL** |", graded)
+                    self.assertIn("outside 90 +/- 54 deg", graded)
+                else:
+                    self.assertIn("| 50.0% | 50.0% | PASS |", graded)
+
+    def test_one_reference_edge_cannot_establish_a_period(self):
+        spec, waves = self._bench()
+        times, clk = square_wave(freq_hz=100e6, t0_s=795e-9, **waves)
+        _, clk90 = square_wave(freq_hz=100e6, t0_s=797.5e-9, **waves)
+        m = measure.measure_trace(times, clk, replace(spec, min_edges=1), 1.8,
+                                  extra={"clk90": clk90})
+        self.assertIsNone(m.quad.freq_hz)
+        self.assertEqual(m.quad.grade, "FAIL")
+        self.assertEqual(m.quad.n_complete_cycles, 0)
 
     def test_unmeasured_phase_at_the_nearest_clk_is_a_quadrature_failure(self):
         for clk90_hz, duty, reason in (
@@ -374,7 +406,12 @@ class GradedRowSelectionTests(unittest.TestCase):
         self.assertIsNone(m.quad.freq_hz)
         self.assertEqual(m.quad.grade, "FAIL")
 
-    def test_a_missing_dump_is_a_miss_not_a_neighbour_pass(self):
+    def test_incomplete_dumps_cannot_promote_a_passing_neighbour(self):
+        for failure in ("missing", "invalid encoding", "read error"):
+            with self.subTest(failure=failure):
+                self._check_incomplete_dump(failure)
+
+    def _check_incomplete_dump(self, failure):
         spec, waves = self._bench()
         point = PvtPoint("tt", 27, 1.8)
         prefix = f"{point.corner_id}-"
@@ -383,14 +420,20 @@ class GradedRowSelectionTests(unittest.TestCase):
             for name, hz in ((names[0], 95e6), (names[2], 106e6)):
                 times, clk = square_wave(freq_hz=hz, **waves)
                 _, clk90 = square_wave(freq_hz=hz, t0_s=0.25 / hz, **waves)
-                rows = (f"{x} {a} {x} {b}" for x, a, b in zip(times, clk, clk90))
+                rows = (f"{x} {a} {b} 0" for x, a, b in zip(times, clk, clk90))
                 (Path(tmp) / name).write_text("\n".join(rows) + "\n")
+            middle = Path(tmp) / names[1]
+            if failure == "invalid encoding":
+                middle.write_bytes(b"\xff")
+            elif failure == "read error":
+                middle.mkdir()
             ms, passed, reason = runner._reduce_measurements(spec, 1.8, Path(tmp), prefix)
         self.assertFalse(passed)
         lines = []
         report_measure._render_quadrature_tables(
             lines.append, [PointResult(point, passed, reason, ms)], spec)
         swept, graded = "\n".join(lines).split("**Graded point per PVT point**")
+        self.assertEqual(swept.count("| yes | PASS |"), 1)
         self.assertEqual(swept.count("| not measured |"), 2)
         self.assertIn(names[1], graded)
         self.assertIn("VCTRL 0.8346, 0.8406 V not measured", graded)
