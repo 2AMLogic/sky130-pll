@@ -245,14 +245,14 @@ def _execution_note(
             "finish in. It does share the host between them: a point already "
             "close to its manifest's `timeout_s` budget can be pushed past it by "
             "contention, which is recorded as a failed point exactly as it would "
-            "be in a serial run."
+            "be in a serial run. "
         )
     if executor_note:
         note += executor_note + " "
     return note.strip()
 
 
-def _executor_note(provenance: dict | None) -> str | None:
+def _executor_note(provenance: dict | None, *, checkpoint=None) -> str | None:
     """The executor sentence of the `**Execution**` bullet for a backend's
     `provenance()`: the batch route's own, the local route's (a point split
     across several ngspice invocations, issue #870), or `None` when the
@@ -260,7 +260,13 @@ def _executor_note(provenance: dict | None) -> str | None:
     if not provenance:
         return None
     if provenance.get("executor") == cp_klt_mod.BATCH_EXECUTOR:
-        return cp_klt_mod.execution_note(provenance)
+        note = cp_klt_mod.execution_note(provenance)
+        if checkpoint is not None:
+            missing = checkpoint.results.keys() - checkpoint.jobs.keys()
+            if missing:
+                return (f"The checkpoint has no batch job details for {len(missing)} restored "
+                        f"result(s). {note}").rstrip()
+        return note or None
     return executor_mod.local_execution_note(provenance)
 
 
@@ -402,6 +408,15 @@ def _run_experiment(
             f"run_corners.py: unknown executor {executor_name!r} -- choose one "
             f"of {', '.join(executor_mod.EXECUTORS)} (via --executor or the "
             "manifest's `executor` key)",
+            file=sys.stderr,
+        )
+        return 1
+    attach_job_id = (getattr(args, "attach", None) or "").strip() or None
+    if attach_job_id and executor_name != "batch":
+        print(
+            "run_corners.py: --attach needs --executor batch: it collects a fleet job "
+            "an earlier driver submitted, and there is nothing for the local route to "
+            "attach to",
             file=sys.stderr,
         )
         return 1
@@ -608,6 +623,7 @@ def _run_experiment(
             log=print,
             transients_per_shard=getattr(args, "batch_transients_per_shard", None),
             in_job_workers=getattr(args, "batch_in_job_workers", None),
+            attach_job_id=attach_job_id,
         )
         execute_kwargs: dict = {}
         if executor_name != executor_mod.DEFAULT_EXECUTOR:
@@ -732,7 +748,7 @@ def _run_experiment(
                         jobs=jobs,
                         unit_noun=unit_noun,
                         record_id=record_id,
-                        executor_note=_executor_note(provenance),
+                        executor_note=_executor_note(provenance, checkpoint=ckpt),
                     ),
                 )
                 evidence = evidence_store_mod.stage_files(
@@ -1033,6 +1049,22 @@ def build_parser() -> argparse.ArgumentParser:
             "if the manifest, DUT netlist, PDK build or requested point list have "
             "changed since the checkpoint was written. For sharded cp batch runs, "
             "preserve and reconcile any staged, uncheckpointed job before resuming"
+        ),
+    )
+    p.add_argument(
+        "--attach",
+        metavar="JOB_ID",
+        help=(
+            "with --executor batch on a `measure`, `ac` or bare-analysis manifest: "
+            "collect the fleet job JOB_ID that an earlier driver submitted (its client "
+            "died, or the fleet recorded it lost while its instance kept running) "
+            "instead of submitting a new one. The run stages the same decks, `klt sim "
+            "--attach` polls and collects the job and launches nothing, and the returned "
+            "dumps are reduced, judged and recorded exactly as a submitted job's would "
+            "be; the record names the job and says it was attached. klt refuses a job "
+            "whose deck ids differ from this run's, so pass the same corner selection. "
+            "A `cp` manifest (one job per point) is refused; attach to a point's job "
+            "with `klt sim` directly"
         ),
     )
     p.add_argument(

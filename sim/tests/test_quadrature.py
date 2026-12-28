@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import shlex
 import sys
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from harness import measure, report_measure  # noqa: E402
+from harness import cli, corners, measure, records_guard, report_measure  # noqa: E402
 from harness.corners import PvtPoint
 from harness import runner
 from harness.runner import PointResult
@@ -88,6 +89,12 @@ class QuadratureTests(unittest.TestCase):
         m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q})
         self.assertFalse(m.quad.freq_in_band)
         self.assertEqual(m.quad.grade, "FAIL")
+
+    def test_summary_states_the_graded_frequency_limit(self):
+        """The record's criteria are rendered from `summary` (issue #859)."""
+        summary = _spec(target_freq_hz=F, freq_tolerance=0.1).quadrature.summary
+        self.assertIn("post-lock mean v(clk) frequency 25 MHz +/- 10%", summary)
+        self.assertNotIn("frequency", _spec().quadrature.summary)
 
     def test_dead_quad_node_fails_rather_than_dropping(self):
         spec = _spec()
@@ -231,6 +238,45 @@ class ClosedLoopQuadratureTests(unittest.TestCase):
         del manifest["measure"]["lock"]
         with self.assertRaisesRegex(measure.MeasureError, "require_lock"):
             measure.MeasureSpec.from_manifest(manifest)
+
+    def test_documented_retries_cover_the_entire_superseded_row(self):
+        # The rollup drops the whole named record, even for a one-temperature retry.
+        guide = (SIM_DIR / "pll-iq-25mhz" / "README.md").read_text()
+        commands = [
+            line for line in guide.replace("\\\n", "").splitlines()
+            if line.startswith("python3 sim/run_corners.py ") and "--supersedes" in line
+        ]
+        parser = cli.build_parser()
+        valid = tuple(json.loads((SIM_DIR / "pdk.json").read_text())["process_corners"])
+        retries = []
+        for command in commands:
+            args = parser.parse_args(shlex.split(command)[2:])
+            retries.append((args.experiment, args.corners))
+            with self.subTest(experiment=args.experiment, corner=args.corners):
+                self.assertTrue(args.write)
+                bench = SIM_DIR / args.experiment
+                original = records_guard.parse_record(bench / "records" / f"{args.supersedes}.md")
+                manifest = json.loads((bench / "testbench" / "tb.json").read_text())
+                points = corners.build_matrix(
+                    manifest,
+                    valid,
+                    corners_override=cli._parse_list(args.corners),
+                    temps_override=cli._parse_list(args.temps, cast=float),
+                    supply_tol_override=args.supply_tol,
+                )
+                self.assertEqual(len(points), 9)
+                matrix = records_guard.pvt_matrix_key(
+                    points=points,
+                    manifest_has_supply=manifest.get("supply_pattern") is not None,
+                    corner_note=manifest.get("corner_note"),
+                    subset_reason=args.subset_reason,
+                )
+                self.assertEqual(matrix, original.matrix_key)
+        self.assertCountEqual(retries, [
+            ("pll-iq-25mhz", "ff"),
+            ("pll-iq-50mhz", "fs"),
+            ("pll-iq-50mhz", "tt"),
+        ])
 
     def test_wrong_frequency_even_with_perfect_quadrature_fails(self):
         t, clk, q = _waves(90)

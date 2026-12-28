@@ -69,6 +69,28 @@ def refused_shards(job_id, *, coded, processes):
     return result(4, json.dumps({"corners": corners}), f"klt: batch job {job_id} submitting to x\n")
 
 
+def cancelled_after_wait(job_id, *, stream, wait_first=True):
+    """The fleet wrote the job off after a capacity wait and a launch (#892): the
+    wait's marker is still in the output, but the outcome is the envelope, on
+    either stream. `wait_first` is a launch refused then waited for; otherwise a
+    first try that printed its submit line before the fleet refused it."""
+    error = envelope(code="batch_job_cancelled", message=f"job {job_id} was cancelled by the fleet")
+    wait = "klt: waiting for capacity (last refusal: batch_no_capacity)\n"
+    submit = f"klt: batch job {job_id} submitting to x\n"
+    progress = wait + submit if wait_first else submit + wait + submit
+    return result(stdout=error, stderr=progress) if stream == "stdout" else result(stderr=progress + error)
+
+
+def cancelled_shards(job_id):
+    """A collected report whose every corner was lost to a cancelled job, after
+    a wait."""
+    diagnostic = {"severity": "error", "code": "lost_shard", "cause_code": "batch_job_cancelled",
+                  "message": "shard lost: job cancelled by the fleet"}
+    corners = [{"process": p, "temperature_c": 27, "status": "error", "diagnostics": [diagnostic]}
+               for p in ("tt", "ss")]
+    return after_wait(job_id, stdout=json.dumps({"corners": corners}))
+
+
 # The expected detail before the attempt-specific staged ID.
 WAIT_REFUSALS = ((exhausted_vcpu, f"limit shared_vcpu_budget: {VCPU_MESSAGE}"),
                  (truncated_refusal, WAIT_LINE))
@@ -111,14 +133,31 @@ class TerminalCapacityDiagnostic(unittest.TestCase):
         proc = after_wait("job-2", stdout=json.dumps(report))
         self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3), has_results=True, job_failure=failure))
 
-    def test_a_collection_error_code_takes_precedence_on_either_stream(self):
+    def test_a_collection_error_code_is_not_a_refusal_on_either_stream(self):
         error = envelope(code="batch_collect_credentials",
                          message="artifact download failed after a batch_no_capacity wait")
         for proc in (result(stdout=error),
                      result(stderr="klt: waiting for capacity (batch_no_capacity)\n" + error)):
             with self.subTest(proc=proc):
-                self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+                self.assertFalse(S.refused_for_capacity(proc, (0, 3)))
                 self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
+    def test_a_cancelled_job_after_a_wait_is_not_a_refusal(self):
+        for stream in ("stdout", "stderr"):
+            for wait_first in (True, False):
+                proc = cancelled_after_wait("job-1", stream=stream, wait_first=wait_first)
+                with self.subTest(stream=stream, wait_first=wait_first):
+                    self.assertTrue(S.is_capacity_refusal(proc.stderr))
+                    self.assertFalse(S.refused_for_capacity(proc, (0, 3)))
+                    self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
+
+    def test_a_report_of_cancelled_shards_after_a_wait_is_not_a_refusal(self):
+        proc = cancelled_shards("job-1")
+        failure = S.job_level_failure(json.loads(proc.stdout))
+        self.assertIsNone(failure)
+        self.assertFalse(S.refused_for_capacity(proc, (0, 3)))
+        self.assertIsNone(S.terminal_capacity_diagnostic(
+            proc, (0, 3), has_results=True, job_failure=failure))
 
     def test_capacity_envelopes_keep_their_detail(self):
         legacy = result(stdout=envelope(message="all workers busy"), stderr="batch_no_capacity")
@@ -130,7 +169,7 @@ class TerminalCapacityDiagnostic(unittest.TestCase):
     def test_a_legacy_error_message_takes_precedence_over_wait_progress(self):
         proc = result(stdout=envelope(message="artifact download failed"),
                       stderr="klt sim: waiting for capacity: last refusal: batch_no_capacity\n")
-        self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+        self.assertFalse(S.refused_for_capacity(proc, (0, 3)))
         self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
 
     def test_final_refusal_after_a_wait_keeps_its_reason_and_staged_job(self):
@@ -142,9 +181,9 @@ class TerminalCapacityDiagnostic(unittest.TestCase):
                 self.assertEqual(S.capacity_diagnostic(proc), expected)
                 self.assertEqual(S.terminal_capacity_diagnostic(proc, (0, 3)), expected)
 
-    def test_plain_collection_failure_after_wait_is_still_retried(self):
+    def test_plain_collection_failure_after_wait_is_not_retried(self):
         proc = plain_collection_failure("job-31")
-        self.assertTrue(S.refused_for_capacity(proc, (0, 3)))
+        self.assertFalse(S.refused_for_capacity(proc, (0, 3)))
         self.assertIsNone(S.terminal_capacity_diagnostic(proc, (0, 3)))
 
     def test_uncoded_capacity_bound_with_an_unmarked_message(self):
@@ -218,6 +257,80 @@ class SubmitWithCapacityRetry(unittest.TestCase):
         self.assertEqual({l.strip("L: ") for l in logs},
                          {"fleet at capacity (no detail); retry 1/2 in 1.5s",
                           "fleet at capacity (no detail); retry 2/2 in 1.5s"})
+
+    def test_a_launched_job_that_failed_after_a_wait_makes_one_call(self):
+        """A capacity wait, then a launch, then a failure (#892). The wait's
+        marker is progress, not the outcome: nothing is resubmitted."""
+        legacy = result(stdout=envelope(message="artifact download failed"),
+                        stderr="klt sim: waiting for capacity: last refusal: batch_no_capacity\n")
+        for proc in (cancelled_after_wait("job-1", stream="stdout"),
+                     cancelled_after_wait("job-1", stream="stderr"),
+                     collection_failure_after_wait("job-1"), plain_collection_failure("job-1"), legacy):
+            with self.subTest(proc=proc):
+                (out, attempts), calls, waits, logs = submit([proc, OK])
+                self.assertEqual((out, attempts, len(calls)), (proc, 0, 1))
+                self.assertEqual((waits, logs), ([], []))
+
+    def test_a_report_is_resubmitted_only_when_every_corner_was_refused(self):
+        """A collected report means the job ran. It is a refusal when every
+        corner says the fleet refused; a cancelled job, or one that produced a
+        usable corner, is returned to the caller."""
+        refused = refused_shards("job-1", coded=True, processes=("tt", "ss"))
+        (out, attempts), calls, waits, _ = submit([refused, OK])
+        self.assertEqual((out, attempts, len(calls), waits), (OK, 1, 2, [1.5]))
+        mixed = json.loads(refused.stdout)
+        mixed["corners"][1] = {"process": "ss", "temperature_c": 27, "status": "pass", "diagnostics": []}
+        decks = after_wait("job-1", stdout=json.dumps({"mode": "decks", "units": [
+            {"id": "a", "diagnostics": [{"code": "batch_no_capacity", "message": "refused"}]}]}))
+        for proc in (cancelled_shards("job-1"), result(4, json.dumps(mixed), refused.stderr), decks):
+            with self.subTest(proc=proc):
+                (out, attempts), calls, waits, _ = submit([proc, OK])
+                self.assertEqual((out, attempts, len(calls), waits), (proc, 0, 1, []))
+
+    def assert_one_call(self, proc):
+        (out, attempts), calls, waits, logs = submit([proc, OK, OK])
+        self.assertEqual((out, attempts, len(calls)), (proc, 0, 1))
+        self.assertEqual((waits, logs), ([], []))
+
+    def test_an_inconclusive_outcome_after_a_launch_makes_one_call(self):
+        """A truncated error must not erase a confirmed launch, before or after
+        the latest wait: the job may still be running."""
+        for launch in ("klt sim: batch job job-1 launched; re-attach with `klt sim`",
+                       "klt: batch job job-1 state=running elapsed=60s",
+                       "klt sim: batch job job-1 state=no status.json yet elapsed=60s",
+                       "klt: batch job job-1 no readable status.json elapsed=60s",
+                       "klt sim: shards 1/2 launched, 0 launching, 1 pending, 0 collected"):
+            for stderr in (f"{WAIT_LINE}\n{launch}\n", f"{launch}\n{WAIT_LINE}\n"):
+                for proc in (after_wait("job-1", stderr=stderr + '{"error":'),
+                             after_wait("job-1", stdout='{"error":', stderr=stderr)):
+                    with self.subTest(proc=proc):
+                        self.assert_one_call(proc)
+
+    def test_a_signal_death_is_an_unknown_outcome(self):
+        for proc in (result(-9, stderr=f"klt: batch job job-1 submitting to x\n{WAIT_LINE}\n"),
+                     result(-9, stdout='{"error": "batch_no_capacity"}')):
+            with self.subTest(proc=proc):
+                self.assert_one_call(proc)
+
+    def test_a_malformed_report_after_a_wait_makes_one_call(self):
+        for report in ({"status": "error", "corners": {}}, {"status": "error", "corners": []},
+                       {"status": "error", "units": []}, {"corners": {"tt": "error"}}):
+            with self.subTest(report=report):
+                self.assert_one_call(after_wait("job-1", stdout=json.dumps(report)))
+
+    def test_a_refusal_envelope_with_an_empty_corners_array_is_retried(self):
+        refusal = result(stdout=json.dumps({"corners": [], "error": {"code": "batch_no_capacity"}}))
+        (out, attempts), calls, waits, _ = submit([refusal, OK])
+        self.assertEqual((out, attempts, len(calls), waits), (OK, 1, 2, [1.5]))
+
+    def test_an_unknown_limit_without_a_wait_makes_one_call(self):
+        self.assert_one_call(result(stdout='{"error": {"limit": "other"}}'))
+
+    def test_a_final_refusal_after_a_wait_is_still_retried(self):
+        for response, _ in WAIT_REFUSALS:
+            with self.subTest(response=response.__name__):
+                (out, attempts), calls, waits, _ = submit([response("job-1"), OK])
+                self.assertEqual((out, attempts, len(calls), waits), (OK, 1, 2, [1.5]))
 
 
 class CapacityDiagnostic(unittest.TestCase):
@@ -337,7 +450,10 @@ class CapacityDiagnostic(unittest.TestCase):
 
 
 class RefusedForCapacity(unittest.TestCase):
-    def test_non_usable_exit_with_a_capacity_marker(self):
+    """The invocation's final outcome decides. A capacity marker is the
+    outcome only when nothing later in the output says otherwise."""
+
+    def test_a_refusal_envelope_on_either_stream(self):
         self.assertTrue(S.refused_for_capacity(STDOUT_REFUSAL, (0, 3)))
         self.assertTrue(S.refused_for_capacity(STDERR_REFUSAL, (0, 3)))
 

@@ -111,6 +111,13 @@ Two deliberate differences from the local netlist, both mechanical:
     transient at the pool of 2 the old runner gave (90 s vs 72 s, jobs
     `klt-sim-f9dccabaf0ee` vs `klt-sim-b78c29874f2a`), which is why it was
     not shipped then.
+  * An unsharded set (`measure`, `ac`, plumbing) ships the same pin only when
+    more than one of its decks would run at once (`deck_spiceinit`); a lone
+    deck keeps the repo's file byte for byte. The fleet's runner image
+    reported klt 0.10.0 on 2026-12-26, which pins nothing on its own
+    (klayout-tools#9908 first shipped in 0.10.8), so a multi-deck `measure`
+    request at `--jobs 8` risks the slowdown measured above. The
+    record's execution note names the pin when one was shipped.
 
 Failure policy
 --------------
@@ -293,19 +300,20 @@ def reroot_pdk(netlist_text: str, local_pdk_root: str) -> str:
     return netlist_text.replace(root, "$PDK_ROOT")
 
 
-def unit_outputs(spec, corner_id: str) -> list:
-    """The dump files a unit's control block promises, as declared outputs.
+def _unsharded_outputs(spec, corner_id: str) -> list:
+    """The dump files an unsharded unit's control block promises, as declared outputs.
 
-    `spec` is a `cp` block (`cpmeasure.CpSpec`), a transient `measure` block
-    (`measure.MeasureSpec`, issue #365) or an `ac` block (`acmeasure.AcSpec`,
-    issue #653); each names its dumps `<corner_id>-<name>` through its own
-    `waveform_names`. `None` is a bare plumbing deck, which promises no dump."""
+    `spec` is a transient `measure` block (`measure.MeasureSpec`, issue #365)
+    or an `ac` block (`acmeasure.AcSpec`, issue #653); each names its dumps
+    `<corner_id>-<name>` through its own `waveform_names`. `None` is a bare
+    plumbing deck, which promises no dump. A `cp` point never reaches this
+    helper: it is sharded (issue #625) and each of its shards declares its own
+    dumps through `CpShard.outputs`."""
     if spec is None:
         return []
     if isinstance(spec, ac_mod.AcSpec):
         return ac_mod.waveform_names(spec, f"{corner_id}-")
-    names = cp_mod.waveform_names if isinstance(spec, cp_mod.CpSpec) else measure_mod.waveform_names
-    return names(spec, f"{corner_id}-")
+    return measure_mod.waveform_names(spec, f"{corner_id}-")
 
 
 def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
@@ -454,6 +462,27 @@ def shard_spiceinit(repo_spiceinit_text: str) -> str:
             "for oversubscribes the fleet instance otherwise (issue #625)\n" + SHARD_SPICEINIT_PIN + "\n")
 
 
+def decks_at_once(deck_count: int, max_workers: int | None) -> int:
+    """How many of an unsharded set's decks the request runs at once: the
+    stated pool width, else one per deck (the fleet's runner runs one ngspice
+    per physical core when `options.max_workers` is omitted)."""
+    return min(int(deck_count), int(max_workers)) if max_workers is not None else int(deck_count)
+
+
+def deck_spiceinit(repo_spiceinit_text: str, *, deck_count: int, max_workers: int | None) -> str:
+    """The `.spiceinit` shipped beside an unsharded set's decks (`measure`,
+    `ac`, plumbing): the repo's file byte for byte, then `SHARD_SPICEINIT_PIN`
+    when more than one deck would run at once. This limits ngspice to one
+    thread per deck (issue #625). A lone deck keeps the ambient init. The
+    fleet's runner image reported klt 0.10.0 on 2026-12-26, which pins
+    nothing on its own (klayout-tools#9908 first shipped in 0.10.8).
+    The shipped file is the same for every set of the same shape."""
+    if decks_at_once(deck_count, max_workers) <= 1:
+        return repo_spiceinit_text
+    text = repo_spiceinit_text if repo_spiceinit_text.endswith("\n") else repo_spiceinit_text + "\n"
+    return f"{text}* One ngspice thread per deck (issue #625)\n{SHARD_SPICEINIT_PIN}\n"
+
+
 def shard_cost_s(spec, shard: CpShard, *, transient_s: float = FLEET_TRANSIENT_S) -> float:
     """Estimated wall time (s) of one indivisible shard deck on one worker:
     its main-grid transients at `transient_s` each, plus one `transient_s`
@@ -551,9 +580,17 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                  image_profile: str | None = None,
                  transients_per_shard: int = DEFAULT_TRANSIENTS_PER_SHARD,
                  supply_pattern: str | None = None,
-                 in_job_workers: int = MEASURED_IN_JOB_WORKERS, repo_root: Path | None = None):
+                 in_job_workers: int = MEASURED_IN_JOB_WORKERS, repo_root: Path | None = None,
+                 attach_job_id: str | None = None):
         self._pdk = pdk
         self._repo_root = repo_root
+        #: A fleet job to collect instead of submitting one (`run_corners.py
+        #: --attach`): `klt sim --attach <id>` polls and collects that job and
+        #: launches nothing, so a run whose earlier driver died (or that the
+        #: fleet recorded as lost while its instance kept going) is graded
+        #: rather than paid for twice. Unsharded sets only: one job is the
+        #: whole set (issue #859).
+        self.attach_job_id = (attach_job_id or "").strip() or None
         self._spiceinit = Path(spiceinit)
         # Exactly one analysis spec names the dumps a unit promises; a bare
         # plumbing deck promises none, which `plumbing=True` says explicitly
@@ -590,8 +627,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         self._jobs_by_unit: dict = {}
         self._preflight_done: bool = False
         self._version: str | None = None
-        self.jobs: list = []
-        self.job: dict = {}
 
     @property
     def is_cp(self) -> bool:
@@ -630,7 +665,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             self._preflight_done = True
             self._version = self.klt_version()
         self._stage_cp_point(unit, self._version)
-        self.job = _rollup_jobs(self.jobs, unit_count=len(self._jobs_by_unit))
 
     def stage(self, units) -> None:
         """Submit the unit set to the fleet, or raise.
@@ -657,8 +691,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             for unit in units:
                 runner_mod.purge_unit_artifacts(unit.work_dir, unit.corner_id)
             self._stage_measure(units, version)
-        unit_count = len(self._jobs_by_unit) if self.is_cp else len(units)
-        self.job = _rollup_jobs(self.jobs, unit_count=unit_count)
 
     def job_for(self, corner_id: str) -> dict | None:
         record = self._jobs_by_unit.get(corner_id)
@@ -668,19 +700,16 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         """Reload per-point job provenance from a resumed checkpoint so the
         final record's execution note includes earlier segments' jobs."""
         for corner_id, record in jobs.items():
-            if corner_id not in self._jobs_by_unit:
-                copy_rec = dict(record)
-                self._jobs_by_unit[corner_id] = copy_rec
-                self.jobs.append(copy_rec)
-        if self.jobs:
-            self.job = _rollup_jobs(self.jobs, unit_count=len(self._jobs_by_unit))
+            self._jobs_by_unit.setdefault(corner_id, dict(record))
 
     def _stage_measure(self, units, version) -> None:
         """One deck-list request for the whole `measure` set (issue #365)."""
         bdir = units[0].work_dir / BATCH_DIR
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True, exist_ok=True)
-        (bdir / ".spiceinit").write_text(self._spiceinit.read_text())
+        repo_init = self._spiceinit.read_text()
+        shipped_init = deck_spiceinit(repo_init, deck_count=len(units), max_workers=self.max_workers)
+        (bdir / ".spiceinit").write_text(shipped_init)
         local_root = str(self._pdk.pdk_root)
         for unit in units:
             text = reroot_pdk(unit.netlist_text, local_root)
@@ -688,7 +717,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         timeout_s = max(u.timeout_s for u in units)
         req = build_request(
             units, pdk_variant=self._pdk.variant,
-            outputs_for=lambda u: unit_outputs(self.spec, u.corner_id),
+            outputs_for=lambda u: _unsharded_outputs(self.spec, u.corner_id),
             timeout_s=timeout_s, max_workers=self.max_workers,
             image_profile=self.image_profile,
         )
@@ -700,9 +729,20 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         # The dumps and logs now live beside each unit (where the reducer and
         # judge read them); the collected tree would only duplicate them.
         shutil.rmtree(bdir / "out", ignore_errors=True)
-        self.jobs.append(_job_record(
+        record = _job_record(
             report, version, deck_count=len(units), max_workers=self.max_workers,
-        ))
+            spiceinit_pin=SHARD_SPICEINIT_PIN if shipped_init != repo_init else None,
+        )
+        if self.attach_job_id:
+            # Say in the record that this segment collected a job it did not
+            # submit, and which: the run's cost is an earlier attempt's.
+            record["attach_job_id"] = self.attach_job_id
+        if not record["job_id"]:
+            # A report may omit the fleet ID. The requested deck list shrinks
+            # on resume, so its digest still distinguishes the submissions.
+            record["request_sha256"] = report_mod.sha256_file(bdir / REQUEST_NAME)
+        for unit in units:
+            self._jobs_by_unit[unit.corner_id] = record
 
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
@@ -824,7 +864,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             },
         )
         self._jobs_by_unit[unit.corner_id] = record
-        self.jobs.append(record)
 
     def finish_unit(self, work_dir: Path, corner_id: str) -> None:
         """Drop the duplicate collection after the caller has consumed the point."""
@@ -832,17 +871,29 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _submit(self, bdir: Path, wall_s: int) -> dict:
         cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
-                "--backend", "batch", "--format", "json",
-                # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
-                # failing the step (host rule: every batch `klt sim` passes this).
-                "--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]
-        try:
-            proc, attempt = submit_with_capacity_retry(
-                cmd, runner=self.runner, timeout=wall_s + 1800, usable_exit=_USABLE_EXIT,
-                retries=self.capacity_retries, wait_s=self.capacity_wait_s,
-                sleep=self._sleep, log=self._log, label="run_corners.py")
-        except (OSError, subprocess.TimeoutExpired) as e:
-            raise CpBatchError(f"klt sim did not complete: {e}") from e
+                "--backend", "batch", "--format", "json"]
+        attempt = 0
+        if self.attach_job_id:
+            # Collect the job an earlier driver submitted. `--attach` launches
+            # nothing: there is no capacity to wait for (klt refuses the two
+            # flags together) and nothing to retry, so one invocation, judged
+            # by the same report checks as a submit.
+            cmd += ["--attach", self.attach_job_id]
+            try:
+                proc = self.runner(cmd, capture_output=True, text=True, timeout=wall_s + 1800)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise CpBatchError(f"klt sim --attach {self.attach_job_id} did not complete: {e}") from e
+        else:
+            # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
+            # failing the step (host rule: every batch `klt sim` passes this).
+            cmd += ["--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]
+            try:
+                proc, attempt = submit_with_capacity_retry(
+                    cmd, runner=self.runner, timeout=wall_s + 1800, usable_exit=_USABLE_EXIT,
+                    retries=self.capacity_retries, wait_s=self.capacity_wait_s,
+                    sleep=self._sleep, log=self._log, label="run_corners.py")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                raise CpBatchError(f"klt sim did not complete: {e}") from e
         text = (proc.stdout or "") + (proc.stderr or "")
         if proc.stderr:
             (bdir / "stderr.log").write_text(proc.stderr)
@@ -898,7 +949,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             unit.log_path.write_text(log_text)
             unit.spice_path.write_text((bdir / f"{unit.corner_id}.spice").read_text())
             missing = set(entry.get("missing_outputs") or [])
-            for name in unit_outputs(self.spec, unit.corner_id):
+            for name in _unsharded_outputs(self.spec, unit.corner_id):
                 src = udir / name
                 if name not in missing and src.is_file():
                     shutil.copy2(src, unit.work_dir / name)
@@ -979,8 +1030,23 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                 "refusing to run it locally")
         return outcome
 
+    @property
+    def jobs(self) -> list:
+        """Group the results by the request that produced them, also after resume."""
+        by_id = {}
+        for corner_id, record in self._jobs_by_unit.items():
+            key = record.get("job_id") or record.get("request_sha256") or corner_id
+            if key not in by_id:
+                by_id[key] = {**record, "corner_ids": []}
+            by_id[key]["corner_ids"].append(corner_id)
+        return list(by_id.values())
+
+    @property
+    def job(self) -> dict:
+        return _rollup_jobs(self.jobs, unit_count=len(self._jobs_by_unit))
+
     def provenance(self) -> dict:
-        return {"executor": BATCH_EXECUTOR, "job": dict(self.job)}
+        return {"executor": BATCH_EXECUTOR, "job": self.job}
 
 
 def _verify_cp_shard(bdir: Path, deck: dict, entry: dict, current: str, repo_root: Path | None) -> None:
@@ -1091,7 +1157,7 @@ def _error_for_envelope(error: dict) -> CpBatchError:
 
 
 def _job_record(report: dict, version, *, deck_count: int, max_workers=None,
-                sharding: dict | None = None) -> dict:
+                sharding: dict | None = None, spiceinit_pin: str | None = None) -> dict:
     """One request's execution facts, as the record's execution note and the
     provenance read them."""
     env = report.get("environment") or {}
@@ -1119,6 +1185,7 @@ def _job_record(report: dict, version, *, deck_count: int, max_workers=None,
         "observed_max_workers": _pool_width(env.get("max_workers")),
         "pool_diagnostic": _pool_diagnostic(remote.get("pool_diagnostic")),
         "longest_deck_s": durations[-1] if durations else None,
+        "spiceinit_pin": spiceinit_pin,
         "runner_klt_version": remote.get("runner_klt_version"),
         "client_klt_version": remote.get("client_klt_version") or version,
         "installed_klt_version": version,
@@ -1151,7 +1218,7 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
     cycles = sorted({j["lifecycle"] for j in jobs if j.get("lifecycle")})
     longest_vals = [j["longest_deck_s"] for j in jobs if isinstance(j.get("longest_deck_s"), (int, float))]
     rollup = {
-        "job_id": ids[0] if one else None,
+        "job_id": first.get("job_id") if one else None,
         "job_ids": ids,
         "instance_type": first["instance_type"] if one else None,
         "instance_types": types,
@@ -1173,6 +1240,10 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
         "job_count": len(jobs),
         "dir": BATCH_DIR,
     }
+    if not one or "spiceinit_pin" in first:
+        rollup["spiceinit_pin"] = first.get("spiceinit_pin") if one else None
+    if one and first.get("attach_job_id"):
+        rollup["attach_job_id"] = first["attach_job_id"]
     sharding = first.get("sharding")
     if sharding is not None:
         durations = [j["sharding"].get("shard_duration_s") for j in jobs]
@@ -1201,6 +1272,8 @@ def _rollup_jobs(jobs: list, *, unit_count: int) -> dict:
             rollup["sharding"]["by_job"] = [
                 {"job_id": j.get("job_id"), **s} for j, s in zip(jobs, settings)
             ]
+    elif not one:
+        rollup["by_job"] = jobs
     return rollup
 
 
@@ -1342,38 +1415,69 @@ def _shard_settings_note(settings: dict) -> str:
     return note
 
 
+def _deck_job_note(job: dict) -> str:
+    """The execution details of one unsharded request, as saved with its results."""
+    profile = job.get("image_profile") or "sim"
+    concurrency = _pool_note(job)
+    longest = job.get("longest_deck_s")
+    reported = _ceiling_number(job.get("ceiling_s"))
+    if reported is not None:
+        source = job.get("ceiling_source")
+        ceiling = (f"whole-job ceiling {_seconds(reported)} s, reported by klt"
+                   + (f": max_job_seconds from {source}" if source else ""))
+    else:
+        # The report carried no ceiling: this repo's own figure for the
+        # profile, which it believes about the fleet and cannot check against
+        # it (the source lives in another repo). A direct lookup: a profile
+        # without a ceiling is a bug to raise on, never a `?` in a record.
+        configured = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[profile]
+        ceiling = (f"whole-job ceiling {_seconds(configured)} s, "
+                   "this repo's configured figure for the profile, not a reported one")
+    pin = job.get("spiceinit_pin")
+    pin_note = ""
+    if pin:
+        pin_note = f" The shipped `.spiceinit` appends `{pin}` for each deck."
+    elif "spiceinit_pin" in job:
+        pin_note = " The harness shipped the repository `.spiceinit` without an added thread pin."
+    attach_note = ""
+    if job.get("attach_job_id"):
+        attach_note = (f" Collected with `--attach {job['attach_job_id']}`: this run submitted "
+                       "nothing; klt polled and collected the job an earlier driver had submitted, "
+                       "and the decks it ran are the job's own.")
+    return (
+        f"instance_type: `{job.get('instance_type')}`, lifecycle: `{job.get('lifecycle')}`, "
+        f"fleet image profile `{profile}` ({ceiling}), {concurrency}, "
+        + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
+        + f"ngspice {job.get('engine_version')}, "
+        f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
+        f"(installed `klt --version`: {job.get('installed_klt_version')})."
+        + pin_note + attach_note
+    )
+
+
 def execution_note(prov: dict) -> str:
     job = prov.get("job") or {}
+    if not job:
+        return ""
     sharding = job.get("sharding")
     if not sharding:
-        profile = job.get("image_profile") or "sim"
-        concurrency = _pool_note(job)
-        longest = job.get("longest_deck_s")
-        reported = _ceiling_number(job.get("ceiling_s"))
-        if reported is not None:
-            source = job.get("ceiling_source")
-            ceiling = (f"whole-job ceiling {_seconds(reported)} s, reported by klt"
-                       + (f": max_job_seconds from {source}" if source else ""))
+        if "by_job" in job:
+            summary = (f"{job['unit_count']} points from {job['deck_count']} deck submissions "
+                       f"across {job['job_count']} jobs.")
+            for request in job["by_job"]:
+                corners = ", ".join(f"`{c}`" for c in sorted(request["corner_ids"]))
+                job_id = request.get("job_id") or "unreported"
+                summary += (f" Job `{job_id}` supplied {corners} "
+                            f"({request['deck_count']} deck(s) submitted), {_deck_job_note(request)}")
         else:
-            # The report carried no ceiling: this repo's own figure for the
-            # profile, which it believes about the fleet and cannot check against
-            # it (the source lives in another repo). A direct lookup: a profile
-            # without a ceiling is a bug to raise on, never a `?` in a record.
-            configured = executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[profile]
-            ceiling = (f"whole-job ceiling {_seconds(configured)} s, "
-                       "this repo's configured figure for the profile, not a reported one")
+            decks = job.get("deck_count", job.get("unit_count", "?"))
+            summary = (f"{decks} deck(s) in one job, job_id: `{job.get('job_id') or 'unreported'}`, "
+                       + _deck_job_note(job))
         return (
             "executor: `batch` (`klt sim --backend batch`, `decks[]` deck-list request, S3 job "
-            f"contract), {job.get('unit_count', '?')} deck(s) in one job, job_id: "
-            f"`{job.get('job_id')}`, instance_type: `{job.get('instance_type')}`, "
-            f"lifecycle: `{job.get('lifecycle')}`, fleet image profile `{profile}` ({ceiling}), "
-            f"{concurrency}, "
-            + (f"longest deck {longest:.1f} s, " if isinstance(longest, (int, float)) else "")
-            + f"ngspice {job.get('engine_version')}, "
-            f"runner klt {job.get('runner_klt_version')} / client klt {job.get('client_klt_version')} "
-            f"(installed `klt --version`: {job.get('installed_klt_version')}). Each PVT point is one "
-            "caller-composed deck run byte-for-byte as `ngspice -b` on the fleet; the only difference "
-            "from the local netlist is this host's absolute PDK root rewritten to `$PDK_ROOT`, which "
+            f"contract), {summary} The fleet runs each caller-composed deck byte-for-byte "
+            "with `ngspice -b`. The only difference from the local netlist is this host's "
+            "absolute PDK root rewritten to `$PDK_ROOT`, which "
             "the fleet resolves from its own image (the model identity is the image's, not the local "
             "pinned install). The returned dump files are reduced and the returned log judged by "
             "exactly the code a local unit uses."

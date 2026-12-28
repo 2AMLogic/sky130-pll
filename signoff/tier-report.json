@@ -569,7 +569,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f2744f71960534103ef0b105f73eb9d7c424ce1de70f172143feae5909dadcd5",
+        "content_hash": "sha256:9dc10f002e13d3fbcb0c519c9859e54cb063d00ac198a0b6e986232dabc5ece5",
         "input_verified": true,
         "exit_status": 0,
         "attestation": {
@@ -593,7 +593,7 @@
         "command": null,
         "kind": "generic",
         "check_status": "pass",
-        "content_hash": "sha256:f2744f71960534103ef0b105f73eb9d7c424ce1de70f172143feae5909dadcd5",
+        "content_hash": "sha256:9dc10f002e13d3fbcb0c519c9859e54cb063d00ac198a0b6e986232dabc5ece5",
         "input_verified": true,
         "exit_status": 0,
         "attestation": {

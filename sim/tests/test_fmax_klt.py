@@ -42,7 +42,8 @@ from harness import report as R  # noqa: E402
 from pdk_fixture import make_resolved_pdk  # noqa: E402
 from test_fmax import MANIFEST, SPEC, make_cells, output_edges, trace  # noqa: E402
 from test_klt_submit import (  # noqa: E402
-    COLLECT_ERROR, WAIT_REFUSALS, collection_failure_after_wait, plain_collection_failure, refused_shards,
+    COLLECT_ERROR, WAIT_REFUSALS, cancelled_after_wait, collection_failure_after_wait,
+    plain_collection_failure, refused_shards,
 )
 
 NETLIST = """* fake testbench
@@ -755,7 +756,9 @@ class CampaignViaFakeKlt(unittest.TestCase):
                 if "ss" in corners:
                     self.assertEqual(list(backend.cache_dir.glob("*/report.json")), [])
 
-    def failure_after_wait(self, response):
+    def failure_after_wait(self, response, submits):
+        """Run one stage against a `klt` that always answers `response`;
+        `submits` is how many paid jobs that costs."""
         fake = FakeKlt(mode=response)
         with tempfile.TemporaryDirectory() as tmp:
             backend = backend_for(tmp, fake)
@@ -765,29 +768,40 @@ class CampaignViaFakeKlt(unittest.TestCase):
             with self.assertRaises(K.KltBatchError) as caught:
                 backend.run([(c, 0, 1e9) for c in make_cells(corners=("tt",))],
                             netlists={25: NETLIST}, stage_no=1, probe_id=C.probe_id)
-        self.assertEqual(len(fake.calls), 2)
+        self.assertEqual(len(fake.calls), submits)
         return str(caught.exception)
 
-    def test_terminal_collection_error_takes_precedence_over_capacity_wait(self):
-        failure = self.failure_after_wait(collection_failure_after_wait)
+    def test_a_collection_failure_after_a_capacity_wait_is_not_resubmitted(self):
+        """A job that waited, launched and then failed to collect is not a
+        refusal to wait out: one submission, and the failure as klt said it."""
+        failure = self.failure_after_wait(collection_failure_after_wait, 1)
         self.assertIn("batch_collect_credentials", failure)
         self.assertIn("job finished but the artifact download was denied", failure)
         self.assertNotIn("fleet at capacity", failure)
-        failure = self.failure_after_wait(plain_collection_failure)
+        failure = self.failure_after_wait(plain_collection_failure, 1)
         self.assertIn(COLLECT_ERROR, failure)
+        self.assertNotIn("fleet at capacity", failure)
+
+    def test_a_cancelled_job_after_a_capacity_wait_is_not_resubmitted(self):
+        """The fleet wrote the job off after a capacity wait and a launch
+        (#892): the driver reports that and pays for no replacement."""
+        failure = self.failure_after_wait(lambda job: cancelled_after_wait(job, stream="stderr"), 1)
+        self.assertIn('"batch_job_cancelled"', failure)
+        self.assertIn("job job-1 was cancelled by the fleet", failure)
         self.assertNotIn("fleet at capacity", failure)
 
     def test_exhausted_wait_raises_with_final_refusal_and_job(self):
         for response, detail in WAIT_REFUSALS:
             with self.subTest(response=response.__name__):
-                self.assertIn(f"fleet at capacity ({detail}; staged job job-2)", self.failure_after_wait(response))
+                self.assertIn(f"fleet at capacity ({detail}; staged job job-2)",
+                              self.failure_after_wait(response, 2))
 
     def test_nonobject_report_keeps_final_staged_refusal_on_validation_error(self):
         def refused(job_id):
             return SimpleNamespace(returncode=4, stdout="[]", stderr=(
                 f"klt: batch job {job_id} submitting to x\nbatch_no_capacity: all workers busy\n"))
 
-        error = self.failure_after_wait(refused)
+        error = self.failure_after_wait(refused, 2)
         self.assertIn("expected a report object with a corners array", error)
         self.assertIn("fleet at capacity (batch_no_capacity: all workers busy; staged job job-2)", error)
 
