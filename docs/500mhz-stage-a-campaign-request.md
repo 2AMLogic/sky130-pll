@@ -1,9 +1,9 @@
 # Stage A campaign request: oscillator and divider screening for a proposed 500 MHz output
 
-- **Status**: Stage A authorized on 2026-11-26 for the full VCO matrix and
-  divider M2 on Spot. The preflight stopped before submission. Section 4
-  records the coverage, spend and blockers for this attempt. The remaining
-  sections give the original proposal and decision criteria. [Operator decision and limits](https://github.com/2AMLogic/sky130-pll/issues/333#issuecomment-7184276839)
+- **Status**: Stage A screening stopped with the 500 MHz divider result
+  unresolved. The operator authorized the full VCO matrix and divider M2 on
+  Spot. The fleet checkpoint accounts for 20 paid launches and 4.5494
+  job-hours. [Campaign outcome and evidence](#2026-12-28-stage-a-screening-outcome)
 - **Issue**: #333 (`Part of`, not `Closes`; the issue stays open for the later
   interface-scope disposition). Bench preparation for section 2.2 is #352
   (offline preparation only; nothing in it was simulated).
@@ -283,6 +283,176 @@ benches, including any jobs since the last ledger read. Preserve group
 membership across resumes or re-chunking. Verify the deployed version pair
 and the fleet-reported ceiling for each group's remaining launch allowance.
 [Fleet reconciliation handoff](https://github.com/2AMLogic/sky130-pll/issues/595)
+
+### 2026-12-28 Stage A screening outcome
+
+**20 paid launches across 19 groups, 16,378 billed seconds (4.5494 Spot job-hours), and
+zero Stage A reservations at the last fleet read, 2026-12-27 16:54:36 UTC.**
+That left 295.4506 hours on the known ledger. Through December 28 at
+15:24 UTC this recovery attempt added zero jobs, reservations or hours.
+Current Stage A reservations and intervening fleet spend were unknown.
+[Per-instance receipt checkpoint](https://github.com/2AMLogic/sky130-pll/issues/584#issuecomment-8125605717)
+
+#### Launches and recovery
+
+Each divider row is one N=20 stage-1 group from the original plan at the indicated
+supply, across the five process corners and three temperatures. Start
+times are UTC on November 27. “Left” counts from the two-launch limit
+at the checkpoint. Billed seconds come from instance end records. The
+checkpoint recorded a harness pass on every paid group's final launch.
+It joined the jobs to this campaign by sweep, schematic path and deck
+contents. The two preflight attempts above added no launches.
+
+| Bench or supply | Probe MHz (divider) | Job ID | UTC start and instance | Billed s | Paid | Left |
+|---|---|---|---|---:|---:|---:|
+| VCO | ten VCTRL values | `klt-sim-2c22229a63db` | 03:58 `i-0a9f4486947f195d4` | 201 | 1 | 1 |
+| 1.62 V | 400/500 | `klt-sim-e9b617f02ad2` | 04:21 `i-05475409198e011dd` | 1770 | 1 | 1 |
+| 1.62 V | 600/800 | `klt-sim-15e77ecb3c11` | 04:21 `i-00a35798c3d72b0c5` | 1154 | 1 | 1 |
+| 1.62 V | 1000/1200 | `klt-sim-07fc155d8db4` | 04:21 `i-027dba7026a804db5` | 835 | 1 | 1 |
+| 1.62 V | 1400/1600 | `klt-sim-ca3728271d4e` | 04:21 `i-07638aad03ec6d08e` | 646 | 1 | 1 |
+| 1.62 V | 1800/2000 | `klt-sim-4ef55bf2beff` | 04:21 `i-07138d552b34e581a` | 611 | 1 | 1 |
+| 1.62 V | 2200/2400 | `klt-sim-90f36328f680` | 04:21 `i-049bd128b11e3340b` | 458 | 1 | 1 |
+| 1.62 V | 2600 | `klt-sim-e18fc395284a` | 04:30 `i-03b5234eba4b34afc` | 179 | 1 | 1 |
+| 1.80 V | 400/500 | `klt-sim-9710c52b02dd` | 04:32 `i-02c27a3ea34f70e82` | 1541 | 1 | 1 |
+| 1.80 V | 600/800 | `klt-sim-1e2a1e2cfb2a` | 04:33 `i-0cac7192b723912bd` | 1223 | 1 | 1 |
+| 1.80 V | 1000/1200 | `klt-sim-68a45c2ef71b` | 04:33 `i-0439b67e4a51595c4` | 897 | 1 | 1 |
+| 1.80 V | 1400/1600 | `klt-sim-862da5834d0d` | 04:36 `i-05e4127560dbd27a2`, 05:48 `i-0f83d88be64854f38` | 710 + 660 = 1,370 | 2 | 0 |
+| 1.80 V | 1800/2000 | `klt-sim-2fa0dcc93876` | 04:41 `i-0753828587d52e12` | 603 | 1 | 1 |
+| 1.80 V | 2200/2400 | `klt-sim-9aecd9d25351` | 04:49 `i-0773a1fba9e4ad379` | 476 | 1 | 1 |
+| 1.80 V | 2600 | `klt-sim-cdd2342840f7` | 04:51 `i-076b7eec60367537c` | 147 | 1 | 1 |
+| 1.98 V | 400/500 | `klt-sim-ecf51281d687` | 04:52 `i-099f3cc2f7385d9d8` | 1552 | 1 | 1 |
+| 1.98 V | 600/800 | `klt-sim-0dd6842ccecb` | 04:54 `i-085036698fe00f0e2` | 1157 | 1 | 1 |
+| 1.98 V | 1000/1200 | `klt-sim-06f87cddb73b` | 04:54 `i-00551b49720df2cef` | 794 | 1 | 1 |
+| 1.98 V | 1400/1600 | `klt-sim-8bb19d14a3c6` | 04:58 `i-09bd54691b7b4c501` | 764 | 1 | 1 |
+| 1.98 V | 1800/2000 | `klt-sim-e6dbff0fe730` | 04:59 start only | 0 | 0 | 1 |
+| 1.98 V | 2200/2400 | — | — | 0 | 0 | 2 |
+| 1.98 V | 2600 | — | — | 0 | 0 | 2 |
+
+The 710 s interruption and 660 s replacement belong to the **same**
+1.80 V group and job ID. Its allowance is exhausted. For
+`klt-sim-e6dbff0fe730`, the checkpoint found a start, no instance,
+no status object and no admission reservation. Count the start against
+one allowance despite zero billing. Preserve its ID for status or
+collection. Splitting a group or assigning another ID cannot reset its
+count. No refinement requests were formed.
+
+The receipt window began 2026-11-26 06:17:05 UTC. By December 27 the
+objects before 2026-11-27 00:06:44 UTC had aged out. The earlier scan
+reported zero matches among 662 jobs, but only seven of those were still
+readable. A launch outside the identified sweep in that interval cannot
+be ruled out. [November 27 scan](https://github.com/2AMLogic/sky130-pll/issues/584#issuecomment-7209408391)
+
+The reported fleet retention cutoff was December 28 at 00:00 UTC.
+This table preserves the receipt details available from the checkpoint.
+A fresh read of the abandoned divider job stopped at the missing
+`batch-runner-submit` profile, before it could establish whether the
+objects still existed. The receipt cache on `loom-crew-9`
+(`/tmp/issue-595-ledger`) was unavailable on this worker.
+
+- **VCO.** The Guide traced `klt-sim-2c22229a63db` to source `9019caeb`
+  and record `20261127-035754-9019cae` in unpushed commit `d93d75e3`.
+  The Guide reported 45/45 PVT rows passing the oscillation criterion and
+  verified 142 manifest objects on December 6. This checkout and the
+  origin commit lookup yielded neither that commit nor its manifest.
+  The backup on `loom-crew-1` at `/tmp/sky130-pll-handoff-20261206/`
+  was unavailable here. The
+  artifact store requires the manifest to retrieve the stored decks and logs. No per-VCTRL table from this job was recovered for review.
+  [VCO record and artifact handoff](https://github.com/2AMLogic/sky130-pll/issues/584#issuecomment-7467286451)
+- **Divider.** For every paid divider row above, the job ID, group and
+  billed time are attributable to the checkpoint. No corresponding
+  request/report bundle, FBCLK waveform or per-period reducer output
+  was found in this checkout, its local campaign caches or the published
+  repository artifacts. The abandoned and never-launched groups produced
+  no measurements. The existing divider records cover other modulus sets.
+  There is no new verified electrical evidence to install under
+  `sim/*/records/`. [Evidence retention policy](../sim/README.md#retention-policy)
+
+#### Electrical coverage and section 5 decision
+
+**VCO.** The paid deck list covered the planned 45 PVT decks × 10 VCTRL
+values (450 requested measurements, 180 additions to the six-value
+sweep). The oscillation row criterion requires at least three oscillating
+values. Its reported pass count cannot establish the 500 MHz threshold.
+For the reused six-value data, all nine `ss` cells exceed 500 MHz at
+1.20 V control. At `ss`, −40 °C, 1.62 V the crossing lies between
+1.00 V (395.3 MHz) and 1.20 V (575.1 MHz). The separate November 30
+characterization, `klt-sim-599aaa168a30` from #297, narrows this to
+1.05–1.10 V (458.1–508.1 MHz). These records clear the slow-corner
+reachability threshold on their own grids. The finer crossing for the
+November 27 Stage A job is unavailable. [Six-value sweep](../sim/vco/records/20260904-163130-f3ae976.md) · [Independent ten-value sweep](../sim/vco/records/20261130-070036-4154748.md)
+
+**Divider.** Of the 585 planned stage-1 probes, the 18 paid groups
+requested 510. The remaining 75 were unrun (five frequencies × 15
+cells at 1.98 V). Refinement, up to 315 probes, requires measured
+stage-1 boundaries. Its membership is undetermined. The table gives
+the independent 500 MHz disposition for **every** N=20 cell. Each entry
+covers the three supplies in order, **1.62 / 1.80 / 1.98 V**. U means
+a paid 400/500 MHz group exists, but its per-cell waveform and verdict
+are unavailable.
+
+| Process | −40 °C | 27 °C | 125 °C |
+|---|---|---|---|
+| tt | U/U/U | U/U/U | U/U/U |
+| ff | U/U/U | U/U/U | U/U/U |
+| ss | U/U/U | U/U/U | U/U/U |
+| sf | U/U/U | U/U/U | U/U/U |
+| fs | U/U/U | U/U/U | U/U/U |
+
+At 500 MHz, correct division requires eight or more steady-state
+output periods after skipping two periods. Every steady-state period must
+fall within 2% of 40 ns, with no leading or trailing gap over 40.8 ns. No cell
+has a verified pass, electrical fail or diagnosed invalid measurement.
+Missing evidence prevents assessment of division, reducer validity and
+solver convergence. No Fmax boundary can substitute for that independent
+probe. Stage A stopped with electrical feasibility unresolved.
+[M2 criterion](../sim/divider-fmax/testbench/fmax-stage-a-500mhz.json)
+
+#### Zero-spend admission check
+
+The November 27 preflight identified sky130A/open_pdks `f6eeac7d`,
+ngspice-47 and xschem 3.4.7. The paid jobs' recorded client was
+`0.9.3.dev5778+g4599a1f7b02e`, runner `0.9.0`, a major.minor match.
+The divider jobs started after the last source commit named in the Guide
+handoff. The sweep and netlist paths identify the jobs, but their exact
+source revision is unverified. On December 27 the checkpoint instead observed
+client `0.10.14.dev890+g7f510ae0cc2a` and runner `0.10.0` on 12 recent
+jobs. Both version pairs are dated observations.
+
+On December 28 at source `0475998e`, netlisting used xschem 3.4.7
+(built with a writable configuration directory) and sky130A/open_pdks
+`f6eeac7dad085ffcc829ccfd721f7b4ce39edcf7`. The installed simulator
+was ngspice-47. The M2 driver dry run reproduced 45 cells, 585 stage-1
+probes, a mandatory 500 MHz probe per cell and up to 315 refinements.
+The batch adapters generated one VCO deck list and 21 divider groups
+at chunk size two (six frequency pairs and one singleton per supply).
+Preflight stopped each adapter at request construction.
+
+For each of the 21 groups with an allowance left at the checkpoint,
+`klt sim --backend batch --dry-run --format json` validated a request
+copy with `runner_version_check=enforce` and its remaining launch count.
+The VCO request expanded to 45 decks with ten waveform outputs each.
+Each of the 20 divider requests expanded to 15 corners. The exhausted
+group was excluded. These checks establish request shape only.
+
+The installed client, `0.9.2.dev111+g978f7464fae1`, reported
+`published_runner.status=unknown` with zero images on the divider path.
+It accepted a deliberately invalid `batch.max_launch_attempts=0` for
+both request types. Serializing a 400/500 MHz request through this
+client's batch job builder dropped even its requested limit of one.
+The group requested 4,848 s per corner against a 3,600 s fleet job
+ceiling. The [divider adapter](../sim/harness/fmax_klt.py) itself sets
+`runner_version_check=warn`, omits the launch limit and allows three
+client retries on interruption. A fleet limit per job ID would also need
+an enforced allowance across client resubmissions of the same group.
+
+At the checkpoint, the 22 groups had at most **23** remaining launch
+allowances counting the abandoned start conservatively. At the historical
+3,600 s whole-job ceiling that would add at most 23 job-hours for these
+groups *if* the attempt counts and ceiling were enforced. The current
+ledger, outstanding exposure, runner compatibility and group ceilings
+could not be verified together. **Zero further attempts admitted,
+zero additional exposure from this decision.** The unused historical
+balance does not authorize replay.
 
 ### Historical basis for the request
 
