@@ -26,11 +26,24 @@ now measures its rising delays at three points:
 |---|---:|---:|
 | ff / -40 / 1.98 | 1.864 | 4.861 |
 | tt / 27 / 1.80 | 2.540 | 6.633 |
-| ss / -40 / 1.62 | 3.636 | 9.499 |
+| ss / -40 / 1.62 | 3.636 | 9.500 |
 
-All are inside 1.5-4.0 ns and 4.5-10.0 ns. The slow/fast ratios are 1.95
-and 1.95, against band ratios of 2.67 and 2.22. This is three of 45 points,
-one input, ideal 10 fF loads. The record grades `INCONCLUSIVE` as a subset.
+The record is three of 45 points, one input, ideal 10 fF loads, and grades
+`INCONCLUSIVE` as a subset.
+
+A fourth point was then measured in review of PR #902. It is a **reviewer's
+local single-corner probe, not an evidence record** (the same deck and
+reducer, only the temperature changed, klt 0.10.0, ngspice 47; to repeat it:
+[`probe_fixed_chain.py`](../../design/lock-detector/timing/probe_fixed_chain.py)):
+
+| Point (process / C / V) | `W_acq` (ns) | `W_rel` (ns) |
+|---|---:|---:|
+| ss / 125 / 1.62, 38 / 100 stages | 3.809 | 9.979 |
+| ss / 125 / 1.62, 101 release stages | 3.809 | 10.078 (MISS) |
+
+The measured 38 / 100 chains are inside both bands at all four points, but the
+hot release headroom is **20.7 ps (0.2%)**. The 0.500 ns slow release margin
+holds only for the three points of the batch record.
 
 ## Decision
 
@@ -41,20 +54,24 @@ calibration source and no tap control. No band, port or cell-library change
 is requested.
 
 **Operator decision called out:** whether to drop the tracking window that
-#823 selected. The case for it is that the fixed chain is measured in band at
-the points that bounded earlier chains, while the tracking route still has no
-source that holds. The case against is the margin: 0.36 ns (7%) at the fast
-release point and 0.50 ns (5%) at the slow one, before loading, layout and
-mismatch, with no way to trim after fabrication.
+#823 selected. The case for it is that the fixed chain has no source, codes or
+recalibration and is measured in band at the four points above. The case
+against is the margin, before loading, layout and mismatch, with no way to
+trim after fabrication: at 100 release stages 0.361 ns at the fast point and
+0.021 ns at the hot slow point; for acquisition (38 stages) 0.364 ns and
+0.191 ns.
 
 ## Alternatives considered
 
 - **Keep tracking and build a `buf_4`-timed source for `trkcal`.** Stays
-  within DR-017. Not excluded and not characterized. Its interval has the
-  same cell-delay spread as the direct chain, and tap quantization and mux
-  offsets are added on top. See
-  [`DESIGN.md`](../../design/lock-detector/DESIGN.md#absolute-time-reference-recommendation-issue-899)
-  for the calculation. This is the next candidate if this record is rejected.
+  within DR-017. Not built or simulated. An estimate from the committed
+  records puts both bands within reach at ff, tt and ss / -40 C: 25-38 source
+  stages for acquisition and 91-95 for release, for every tap code the model
+  allows. It predicts more slow release margin than the fixed chain (0.645 ns)
+  and less fast margin (0.236 ns), with no hot data. It costs the source, tap
+  control and recalibration that the fixed chain does not have. See
+  [`DESIGN.md`](../../design/lock-detector/DESIGN.md#absolute-time-reference-recommendation-issue-899).
+  This is the next candidate if this record is rejected.
 - **Non-standard-cell timing element** (on-chip RC or current-charged
   capacitor). Uncharacterized here. It would need its own decision record.
 - **Require a known `REF` frequency, or add a configuration input.** Would
@@ -66,8 +83,17 @@ mismatch, with no way to trim after fabrication.
 
 - On ratification, #901 characterizes the loaded chains on the full 45-point
   grid. A miss there rejects the candidate and is recorded as a miss.
-- Stage counts can move only within a factor of 0.926-1.053 of the measured
-  delays before one release endpoint leaves the band.
+- The 100-stage release count is a measured starting point, not a ratified
+  value. Assuming delay proportional to stage count (not measured), and from
+  the extremes of the four points, the release chain may have 93-100 stages
+  and the separately sized acquisition chain 31-39. About 96 release stages
+  would split the release margin (predicted 4.667 and 9.580 ns, not
+  simulated). #901 picks the counts from loaded full-grid data.
+- A rising width in band does not ensure a correct capture: at 25 MHz and 70%
+  duty the release tap can still carry the previous cycle's high when the next
+  edge arrives. The evaluator in #901 / #845 must tie each capture to its own
+  cycle, and DR-017's falling-edge records are carried along with the rising
+  widths.
 - Two 138-cell chain pairs (one per input) replace the two 181-cell selectable
   lines and the source: about 2072 um2 of cells against 4384 um2, placement
   free. Switching current is not measured.

@@ -285,7 +285,7 @@ group manifest passed `klt artifact verify`.
 | --- | ---: | ---: |
 | ff / -40 C / 1.98 V | 1.864 | 4.861 |
 | tt / 27 C / 1.80 V | 2.540 | 6.633 |
-| ss / -40 C / 1.62 V | 3.636 | 9.499 |
+| ss / -40 C / 1.62 V | 3.636 | 9.500 |
 
 This does not establish a band pass over the grid. What it supports is in
 [`DESIGN.md`](../../../design/lock-detector/DESIGN.md#absolute-time-reference-recommendation-issue-899)

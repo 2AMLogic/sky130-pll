@@ -280,7 +280,7 @@ ss / -40 C / 1.62 V. Bands: acquisition 1.5-4.0, release 4.5-10.0.
 
 | Candidate (what sets the time) | `W_acq` ff / tt / ss | `W_rel` ff / tt / ss | Outcome |
 |---|---|---|---|
-| `trk`: fixed 38 / 100 `buf_4` stages | 1.864 / 2.540 / 3.636 | 4.861 / 6.633 / 9.499 | in band at three points; recommended for 45-point test |
+| `trk`: fixed 38 / 100 `buf_4` stages | 1.864 / 2.540 / 3.636 | 4.861 / 6.633 / 9.500 | in band at three batch points and one hot local probe (9.979 release); recommended for 45-point test |
 | `s25`: fixed 14 / 39 `clkdlybuf4s25_1` | 1.748 / - / 4.064 | 4.748 / - / 11.064 | 45-point miss |
 | `s50`: fixed 7 / 18 `clkdlybuf4s50_1` | 1.885 / 2.710 / 4.584 | 4.745 / 6.853 / 11.573 | 45-point miss |
 | `cal-s25`: 10 / 31 `s25` one-shot calibrating `trkcal` | 1.557 / 2.111 / 3.117 | 3.941 / 5.359 / 9.355 | release floor miss |
@@ -297,21 +297,59 @@ The fixed chains have no taps and were simulated on one input. Their `W` for
 REF and for FBCLK is taken as the row above, assuming identical copies with
 the same input slew, load and layout. That is an assumption to measure.
 
-Scaling `trk` delays, the release endpoints allow a factor of 4.5/4.861 =
-0.926 to 10.0/9.499 = 1.053 (acquisition 0.805 to 1.100). At the three points
-`max(W_acq)` 3.636 < `min(W_rel)` 4.861 and `max(W_rel)` 9.499 < 12 ns.
+**Hot slow point (local probe, not an evidence record).** Found in review of
+PR #902: the committed deck at ss / **125 C** / 1.62 V gives `W_acq` 3.809 and
+`W_rel` **9.979** ns, 20.7 ps under the release ceiling. With 101 release
+stages it gives 10.078 ns, a MISS. The batch record's 0.500 ns slow release
+margin is therefore scoped to its three points. Reproduce (pinned PDK, klt
+0.10.0, ngspice 47; one local corner per call). The values are the reviewer's;
+the script below packages the probe, and its own run had not finished on the
+loaded authoring host, so it is unverified:
 
-**`buf_4`-timed source for `trkcal` (stays within DR-017; calculation only).**
-No such source is built, so no loaded interval or selected tap is measured.
-Model: interval `I = k * D`, where `D` is the `trk` release delay (4.861 /
-6.633 / 9.499), and `W = I + e`, where `e` is width minus interval in the
-`cal-s25` records: +0.071..+0.085 ns (ff), -0.037..-0.035 (tt), +0.381 (ss).
-Holding `e` fixed, `k` must lie in (4.5 - 0.071)/4.861 = 0.911 to
-(10 - 0.381)/9.499 = 1.013. But `e` depends on the selected tap. Allowing one
-tap (0.397 ns at ff, 0.780 ns at ss) against each limit gives `k >= 0.993`
-and `k <= 0.931`: no `k`. This is a bound on an allowance, not a measured
-miss. The candidate is uncharacterized, and has no shown PVT advantage over
-the direct chain that provides its time.
+```
+python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --stop-ns 175
+python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --rel-stages 101 --stop-ns 175
+```
+
+Over the four points, scaling the measured delays may use a release factor of
+4.5/4.861 = 0.926 to 10.0/9.979 = 1.002, and an acquisition factor of
+1.5/1.864 = 0.805 to 4.0/3.809 = 1.050. If delay is proportional to stage
+count (an assumption), that is 93-100 release stages and, sized separately,
+31-39 acquisition stages. `max(W_acq)` 3.809 < `min(W_rel)` 4.861 and
+`max(W_rel)` 9.979 < 12 ns.
+
+**`buf_4`-timed source for `trkcal` (stays within DR-017; estimate only).**
+No such source is built or simulated.
+[`estimate_buf4_source.py`](timing/estimate_buf4_source.py) recomputes this
+from the `trk` record and the `cal-s25` 30% duty record:
+
+- Sample interval of an `N`-stage source: `I = N*d + delta`, `d` one `trk`
+  release stage, `delta` what the `cal-s25` loaded sample clock (30 flop
+  clock pins) adds beyond its own chain.
+- Tap: `floor((I - c)/s)`, `s` the `cal-s25` width per tap, `c` bounded by all
+  observed (interval, tap) pairs, including the ideal-interval probes above.
+- Width: the arm's observed `cal-s25` width moved by `s` per tap.
+
+| Point | `d` / `delta` / `s` (ns) | `c` (ns) |
+|---|---|---|
+| ff | 0.0486 / 0.146 / 0.397 | (-0.064, 0.155] |
+| tt | 0.0663 / 0.177 / 0.541 | (0.087, 0.176] |
+| ss | 0.0950 / 0.286 / 0.780 | (0.042, 0.241] |
+
+Source counts that stay in band for every allowed `c` on both arms: 25-38
+(acquisition) and 91-95 (release). At the largest of each:
+
+| Point | Acq `N=38`: taps, `W_acq` REF = FBCLK | Rel `N=95`: taps, `W_rel` REF / FBCLK |
+|---|---|---|
+| ff | 4-5, 1.954-2.351 | 11-12, 4.736-5.133 / 4.750-5.147 |
+| tt | 4, 2.652-2.653 | 11, 6.441 / 6.444 |
+| ss | 4, 3.897 | 11, 9.355 / 9.355 |
+
+So this candidate is not excluded: at these three points it has more slow
+release margin than the fixed chain (0.645 ns) and less fast margin
+(0.236 ns). It has no hot estimate (no 125 C calibration data), needs the
+source, tap control and recalibration, and its model is unvalidated. The fixed
+chain is still proposed for having none of those parts, not for more margin.
 
 **Excluded, and on what basis.**
 
@@ -329,7 +367,7 @@ references.
 ### Assumptions, REF extremes and open measurements
 
 - **Load.** Each `trk` tap drove 10 fF. Flop pins and routing are not included.
-  Wire load raises delay, which eats the slow margin (0.50 ns release).
+  Wire load raises delay, which eats the slow margin (0.021 ns release, hot).
 - **Quantization.** None: the stage count is fixed, and cannot be trimmed.
 - **Capture timing.** `W` is equated with chain delay, assuming setup/hold and
   clock-to-Q offsets cancel between the compared arms. Not validated.
@@ -340,14 +378,29 @@ references.
   ([`lt-20261222-030705-991480`](../../sim/lockdet-timing/phase/records/lt-20261222-030705-991480.json)),
   3.4 ns longer than rising, which narrows a low pulse (12 ns minimum at
   25 MHz). Falling widths are not the DR-017 selection basis.
-- **PVT and mismatch.** 42 grid points and local mismatch are unmeasured.
-  Extremes of `buf_4` need not fall where the other chains' did.
+- **Capture cycle.** A pulse that survives the chain is not enough. At
+  ss / -40 C / 1.62 V with REF at 25 MHz and 70% duty (27.9 ns plateau, 100 ps
+  edges; the same reviewer's local probe), an input rise at 190.056 ns finds REL still high from
+  the previous cycle until 195.561 ns; the current edge arrives at REL at
+  199.555 ns. A flop sampling that tap on a coincident FBCLK rise reads the
+  previous cycle's high although the rising delay is in band. The falling
+  delay (17.5 ns) exceeds the 12 ns low time. **Handoff to #901 / #845:** the
+  evaluator must tie each capture to the delayed edge of the same cycle, and
+  show it on both arms at this case.
+
+  ```
+  python3 design/lock-detector/timing/probe_fixed_chain.py ss -40 1.62 --period-ns 40 --high-ns 27.9 --stop-ns 235
+  ```
+- **PVT and mismatch.** 41 grid points and local mismatch are unmeasured.
+  Extremes of `buf_4` did not fall where the first three points put them: the
+  slowest is hot.
 
 **Falsification check.** Reject the fixed chain if, on the loaded circuit over
 the 45-point grid, any rising `W_acq` or `W_rel` on either input leaves its
-band or a strict inequality fails, or if local mismatch exceeds the margin
-left at an extreme (today 0.364 ns acquisition, 0.361 ns fast release,
-0.501 ns slow release).
+band or a strict inequality fails, if a capture reads another cycle's level,
+or if local mismatch exceeds the margin left at an extreme (today 0.364 ns
+fast and 0.191 ns slow acquisition; 0.361 ns fast and 0.021 ns slow release).
+DR-017's full-grid falling-edge records are kept alongside.
 
 ## Internal calibration source
 

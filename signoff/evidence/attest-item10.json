@@ -178,7 +178,7 @@
         "role": "hygiene",
         "path": "spec/decision-records/DR-020-lock-window-fixed-buf4-chain.md",
         "passed": true,
-        "content_hash": "sha256:930bae948584b86b704dacb43b16054026b99b1e6d21063355abb60bb7b30fb4"
+        "content_hash": "sha256:975573692f46d5108d823844c842d836f7a736294a841d337a856195613c7089"
       },
       {
         "check": "present",
