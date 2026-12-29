@@ -142,11 +142,15 @@ reasoning as of the proposal and the #344 study.
   the reported 100 MHz pairing replay (#858) require the original waveforms or
   equivalent edge evidence. All three original runs also predate the checks
   that CLK runs throughout the measurement window and that a bracket with any
-  missing or unreadable swept measurement fails. The committed tables show
-  three measured values per bracket at every corner. Replay with those two
-  checks remains outstanding at all three frequencies.
-- Closed-loop behaviour, and behaviour with a real output load, are not shown
-  (#859).
+  unusable swept measurement fails, including an absent or unreadable dump,
+  nonfinite samples or an incomplete sampling grid. The committed tables show
+  three reported values per bracket at every corner. Replay with these checks
+  remains outstanding at all three frequencies.
+- Closed-loop behaviour with real output loads at 100 MHz remains unproven.
+  The 25 and 50 MHz loaded closed-loop campaign (#859) recorded 73 passes
+  and 17 per-deck timeout failures across 90 points with 1 pF on each output
+  ([point ledger](../../sim/pll-iq-25mhz/README.md#point-ledger)). The timed-out
+  points remain misses.
 
 ## Status notes
 

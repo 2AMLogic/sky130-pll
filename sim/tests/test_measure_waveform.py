@@ -590,5 +590,48 @@ class MultiColumnWrdataTests(unittest.TestCase):
             measure.parse_wrdata_columns("\n", 2)
 
 
+class LinearizedWrdataTests(unittest.TestCase):
+    """The production transient reader validates the complete sampled grid."""
+
+    def _parse(self, rows, *, n_vectors=2, stop_s=3e-9):
+        return measure.parse_linearized_wrdata(
+            "\n".join(rows), n_vectors, step_s=1e-9, stop_s=stop_s
+        )
+
+    def test_complete_single_and_paired_scale_grids_with_printed_precision(self):
+        for paired in (False, True):
+            # Include timestamp rounding smaller than the grid's print tolerance.
+            times = ["0", "1.00000000e-9", "2.00000000e-9", "3.00000001e-9"]
+            rows = [f"{t} 0 {t} 1.8" if paired else f"{t} 0 1.8" for t in times]
+            with self.subTest(paired=paired):
+                self.assertEqual(
+                    self._parse(rows), ([float(t) for t in times], [[0.0] * 4, [1.8] * 4])
+                )
+
+    def test_non_integral_stop_uses_ngspice_linearize_sample_count(self):
+        rows = ["0 0", "1e-9 0", "2e-9 0", "3e-9 0"]
+        self.assertEqual(self._parse(rows, n_vectors=1, stop_s=2.8e-9)[0],
+                         [0.0, 1e-9, 2e-9, 3e-9])
+
+    def test_missing_duplicate_reordered_or_off_grid_timestamp_is_incomplete(self):
+        for times in (
+            ("0", "3e-9"),
+            ("0", "2e-9", "3e-9"),
+            ("0", "1e-9", "1e-9", "3e-9"),
+            ("0", "2e-9", "1e-9", "3e-9"),
+            ("0", "1e-9", "2.1e-9", "3e-9"),
+        ):
+            with self.subTest(times=times):
+                with self.assertRaisesRegex(measure.MeasureError, "incomplete evidence.*sampling grid"):
+                    self._parse([f"{t} 0 0" for t in times])
+
+    def test_nonfinite_or_malformed_rows_are_not_clock_measurements(self):
+        for row in ("nan 0 0", "1e-9 nan 0", "1e-9 0 inf", "1e-9 invalid 0",
+                    "1e-9 0", "1e-9 0 1.1e-9 0", "1e-9 0 nan 0"):
+            with self.subTest(row=row):
+                with self.assertRaisesRegex(measure.MeasureError, "incomplete evidence"):
+                    self._parse(["0 0 0", row, "2e-9 0 0", "3e-9 0 0"])
+
+
 if __name__ == "__main__":
     unittest.main()

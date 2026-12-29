@@ -22,6 +22,7 @@ from harness import cli, corners, measure, records_guard, report_measure  # noqa
 from harness.corners import PvtPoint
 from harness import runner
 from harness.runner import PointResult
+from test_harness import _render_record  # noqa: E402
 from test_measure import square_wave  # noqa: E402
 
 F = 25e6
@@ -332,8 +333,8 @@ class PerPointSweepTests(unittest.TestCase):
 class GradedRowSelectionTests(unittest.TestCase):
     """The graded row is chosen by CLK frequency before its quadrature is read."""
 
-    def _bench(self):
-        path = SIM_DIR / "vco-2x-iq-100mhz" / "testbench" / "tb.json"
+    def _bench(self, mhz=100):
+        path = SIM_DIR / f"vco-2x-iq-{mhz}mhz" / "testbench" / "tb.json"
         spec = measure.MeasureSpec.from_manifest(json.loads(path.read_text()))
         return spec, {"duration_s": spec.tran_stop_s, "step_s": STEP}
 
@@ -418,33 +419,78 @@ class GradedRowSelectionTests(unittest.TestCase):
             with self.subTest(failure=failure):
                 self._check_incomplete_dump(failure)
 
-    def _check_incomplete_dump(self, failure):
-        spec, waves = self._bench()
+    def test_corrupt_dumps_cannot_promote_a_passing_neighbour(self):
+        # Both corruptions used to look like a measured dead CLK. Repeat the
+        # nonfinite case on all three graded manifest configurations.
+        for mhz, failure in ((25, "nan"), (50, "nan"), (100, "nan"), (100, "sparse")):
+            with self.subTest(mhz=mhz, failure=failure):
+                self._check_incomplete_dump(failure, mhz=mhz, reason_contains="incomplete evidence")
+
+    def _check_incomplete_dump(self, failure, *, mhz=100, reason_contains=None):
+        spec, result, swept, graded = self._reduce_dump_bracket(failure, mhz)
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.measurements), 1)
+        self.assertEqual(swept.count("| yes | PASS |"), 1)
+        self.assertEqual(swept.count("| not measured |"), 2)
+        self.assertNotIn("no oscillation", swept)
+        prefix = f"{result.point.corner_id}-"
+        resolved = spec.resolved(prefix)
+        names = measure.waveform_names(resolved, prefix)
+        self.assertIn(names[1], graded)
+        missing = ", ".join(measure._fmt_sweep_v(sp.value) for sp in resolved.sweep[1:])
+        self.assertIn(f"VCTRL {missing} V not measured", graded)
+        self.assertIn("Quadrature tally: 0/1 PVT points pass", graded)
+        if reason_contains is not None:
+            self.assertIn(reason_contains, result.reason)
+
+    def _reduce_dump_bracket(self, middle, mhz=100):
+        spec, waves = self._bench(mhz)
         point = PvtPoint("tt", 27, 1.8)
         prefix = f"{point.corner_id}-"
         names = measure.waveform_names(spec.resolved(prefix), prefix)
         with tempfile.TemporaryDirectory() as tmp:
-            for name, hz in ((names[0], 95e6), (names[2], 106e6)):
+            for i, (name, scale) in enumerate(zip(names, (0.95, 1.0, 1.06))):
+                path = Path(tmp) / name
+                hz = mhz * 1e6 * scale
                 times, clk = square_wave(freq_hz=hz, **waves)
                 _, clk90 = square_wave(freq_hz=hz, t0_s=0.25 / hz, **waves)
-                rows = (f"{x} {a} {b} 0" for x, a, b in zip(times, clk, clk90))
-                (Path(tmp) / name).write_text("\n".join(rows) + "\n")
-            middle = Path(tmp) / names[1]
-            if failure == "invalid encoding":
-                middle.write_bytes(b"\xff")
-            elif failure == "read error":
-                middle.mkdir()
+                if i == 1:
+                    if middle == "missing":
+                        continue
+                    if middle == "invalid encoding":
+                        path.write_bytes(b"\xff")
+                        continue
+                    if middle == "read error":
+                        path.mkdir()
+                        continue
+                    if middle == "nan":
+                        clk = [float("nan")] * len(times)
+                    if middle == "flat":
+                        clk = [0.0] * len(times)
+                rows = [f"{x:.8e} {a:.8e} {b:.8e} 0" for x, a, b in zip(times, clk, clk90)]
+                if i == 1 and middle == "sparse":
+                    rows = [rows[0], rows[-1]]
+                path.write_text("\n".join(rows) + "\n")
             ms, passed, reason = runner._reduce_measurements(spec, 1.8, Path(tmp), prefix)
-        self.assertFalse(passed)
-        lines = []
-        report_measure._render_quadrature_tables(
-            lines.append, [PointResult(point, passed, reason, ms)], spec)
-        swept, graded = "\n".join(lines).split("**Graded point per PVT point**")
-        self.assertEqual(swept.count("| yes | PASS |"), 1)
-        self.assertEqual(swept.count("| not measured |"), 2)
-        self.assertIn(names[1], graded)
-        self.assertIn("VCTRL 0.8346, 0.8406 V not measured", graded)
-        self.assertIn("Quadrature tally: 0/1 PVT points pass", graded)
+        result = PointResult(point, passed, reason, ms)
+        text = _render_record(
+            slug=f"vco-2x-iq-{mhz}mhz", claim="synthetic bracket",
+            spec_rows_line="DR-010", points=[point], results=[result],
+            methodology_note="synthetic traces", analysis="transient", spec=spec,
+        )
+        quadrature = text.split("**CLK/CLK90 quadrature**", 1)[1]
+        swept, graded = quadrature.split("**Graded point per PVT point**", 1)
+        return spec, result, swept, graded
+
+    def test_sampled_clocks_preserve_the_frequency_selection(self):
+        for middle, selected, dead in (("valid", "0.8346", 0), ("flat", "0.8286", 1)):
+            with self.subTest(middle=middle):
+                _, result, swept, graded = self._reduce_dump_bracket(middle)
+                self.assertTrue(result.passed, result.reason)
+                self.assertEqual(len(result.measurements), 3)
+                self.assertEqual(swept.count("no oscillation"), dead)
+                self.assertIn(f"| {selected} |", graded)
+                self.assertIn("Quadrature tally: 1/1 PVT points pass", graded)
 
     def test_a_dead_clk_row_is_still_no_oscillation_and_cannot_be_graded(self):
         text = self._render([(0, 0), (100e6, 100e6), (106e6, 106e6)])

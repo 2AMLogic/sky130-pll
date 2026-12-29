@@ -18,6 +18,7 @@ public name defined here, so existing callers keep importing from
 
 from __future__ import annotations
 
+from math import isfinite
 from statistics import fmean, median, pstdev
 
 from .measure_spec import LockSpec, MeasureError
@@ -46,7 +47,7 @@ def parse_wrdata(text: str) -> tuple:
     return times, values
 
 
-def parse_wrdata_columns(text: str, n_vectors: int) -> tuple:
+def parse_wrdata_columns(text: str, n_vectors: int, *, strict: bool = False) -> tuple:
     """Parse a multi-vector ngspice `wrdata` dump into (times, [values, ...]).
 
     Accepts both layouts ngspice can write for `n_vectors` vectors: the
@@ -55,22 +56,32 @@ def parse_wrdata_columns(text: str, n_vectors: int) -> tuple:
     column count matches neither is rejected rather than guessed at -- a
     silently mis-assigned column would attribute one node's waveform to
     another.
+
+    Strict mode is for harness-produced dumps with no header. Every nonblank
+    row must be numeric and finite, and a paired layout must give every
+    vector the same timestamp.
     """
     if n_vectors < 1:
         raise MeasureError("parse_wrdata_columns needs at least one vector")
     times = []
     columns = [[] for _ in range(n_vectors)]
-    for line in text.splitlines():
+    for line_no, line in enumerate(text.splitlines(), start=1):
         parts = line.split()
         if not parts:
             continue
         try:
             nums = [float(p) for p in parts]
-        except ValueError:
+        except ValueError as exc:
+            if strict:
+                raise MeasureError(f"waveform dump row {line_no} is not numeric") from exc
             continue
+        if strict and not all(isfinite(n) for n in nums):
+            raise MeasureError(f"waveform dump row {line_no} contains a nonfinite value")
         if len(nums) == n_vectors + 1:
             row = nums[1:]
         elif len(nums) == 2 * n_vectors:
+            if strict and any(t != nums[0] for t in nums[2::2]):
+                raise MeasureError(f"waveform dump row {line_no} has mismatched timestamps")
             row = nums[1::2]
         else:
             raise MeasureError(
@@ -83,6 +94,40 @@ def parse_wrdata_columns(text: str, n_vectors: int) -> tuple:
             col.append(v)
     if not times:
         raise MeasureError("waveform dump contained no samples")
+    return times, columns
+
+
+def parse_linearized_wrdata(text: str, n_vectors: int, *, step_s: float, stop_s: float) -> tuple:
+    """Read a complete, uniform ngspice `linearize` grid before measuring it.
+
+    The harness runs `tran` from time zero. ngspice's linearize emits
+    floor(TSTOP / TSTEP + 0.5) + 1 samples, indexed from zero. Validate
+    each timestamp as well as the count, so duplicate, shifted or missing
+    samples cannot be mistaken for a stopped clock or valid interpolated
+    edges. Allow for the default printed timestamp precision (nine
+    significant digits), but never tolerate a displacement of a grid step.
+    """
+    try:
+        times, columns = parse_wrdata_columns(text, n_vectors, strict=True)
+    except MeasureError as exc:
+        raise MeasureError(f"incomplete evidence: {exc}") from exc
+
+    if not (isfinite(step_s) and step_s > 0 and isfinite(stop_s) and stop_s > 0):
+        raise MeasureError("linearized waveform requires positive finite TSTEP and TSTOP")
+    expected_count = int(stop_s / step_s + 0.5) + 1
+    if len(times) != expected_count:
+        raise MeasureError(
+            f"incomplete evidence: waveform dump has {len(times)} samples; "
+            f"expected {expected_count} on the {step_s:g} s sampling grid"
+        )
+    tolerance = min(step_s / 4, stop_s * 1e-8)
+    for i, t in enumerate(times):
+        expected = i * step_s
+        if abs(t - expected) > tolerance:
+            raise MeasureError(
+                f"incomplete evidence: waveform sample {i + 1} is at {t:.9g} s; "
+                f"expected {expected:.9g} s on the sampling grid"
+            )
     return times, columns
 
 

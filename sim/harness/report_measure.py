@@ -424,8 +424,8 @@ def _render_quadrature_tables(a, results, spec) -> None:
     compare and is listed as such. A point with no swept value inside the
     frequency tolerance is reported as a miss in the tally -- it is never
     omitted. A point with any swept value unmeasured (a missing or unreadable
-    dump) is a miss too: which value is nearest is then unknown, so no
-    measured neighbour is graded in its place.
+    dump, or one with unusable samples) is a miss too: which value is nearest
+    is then unknown, so no measured neighbour is graded in its place.
     """
     q = spec.quadrature
     a("")

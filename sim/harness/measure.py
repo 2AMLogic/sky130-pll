@@ -334,6 +334,7 @@ from .measure_waveform import (
     lock_time,
     mean_frequency,
     output_levels,
+    parse_linearized_wrdata,
     parse_wrdata,
     parse_wrdata_columns,
     period_jitter,
@@ -526,7 +527,8 @@ def _require_coverage(times, spec: MeasureSpec) -> None:
     Every edge count and end-of-run condition below assumes the samples reach
     `tran_stop`, so a dump cut short could hide a clock that stopped. One
     `tran_step` of slack covers the dump grid, and one part per million of
-    `tran_stop` covers the printed timestamp precision.
+    `tran_stop` covers the printed timestamp precision. Harness-generated
+    files also pass `parse_linearized_wrdata` before this trace reducer.
     """
     if not times:
         raise MeasureError("incomplete evidence: the waveform dump has no samples")
