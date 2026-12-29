@@ -114,29 +114,37 @@ reasoning as of the proposal and the #344 study.
 - #422 (PR #423): transistor-level I/Q ÷2 (`design/divider-iq/`) driven by the
   2x VCO over the DR-003 PVT set. Records
   `sim/vco-2x-iq-25mhz/records/20261110-182507-04538e4.md` and
-  `sim/vco-2x-iq-50mhz/records/20261110-183741-04538e4.md`: 45/45 pass each.
+  `sim/vco-2x-iq-50mhz/records/20261110-183741-04538e4.md`: 45/45 pass each
+  under the original frequency, mean phase lag and duty checks. Both
+  open-loop grades predate mandatory pairing of one CLK90 rising edge per
+  complete settled CLK cycle.
   CLK-to-CLK90 offset 89.1 - 94.4 deg (25 MHz) and 89.5 - 96.0 deg (50 MHz).
   Limits: open-loop VCO, 10 fF stand-in load on each output, and DRAFT
   thresholds (consumer window 90 ± 81 deg and ± 72 deg before pad, skew and
   jitter terms; spec row 14 duty 45 - 55 %).
 - #858: the 100 MHz output stretch point (200 MHz VCO), graded by the same
-  bench and reducer over the DR-003 PVT set. Record
+  open-loop bench and grading method over the DR-003 PVT set. Record
   `sim/vco-2x-iq-100mhz/records/20261226-163327-4cb608d.md`: 45/45 pass
   under the original reducer's frequency, phase and duty checks.
   CLK-to-CLK90 offset 90.1 - 97.8 deg, CLK duty 50.0 - 50.6 %, CLK90 duty
   48.9 - 49.6 %, CLK 99.62 - 100.1 MHz. Limits: open-loop VCO, 10 fF
   stand-in load on each output, and DRAFT thresholds (consumer window
   90 ± 54 deg before pad, skew and jitter terms; spec row 14 duty 45 - 55 %).
-  The current reducer also requires one CLK90 rising edge in each complete
-  settled CLK cycle. The builder reported that replaying the job's waveform
-  dumps paired every cycle at all 135 swept values, including 39 of 39 at
+  The original grade predates the full-cycle pairing rule. The builder
+  reported that replaying the job's waveform dumps with that rule paired
+  every cycle at all 135 swept values, including 39 of 39 at
   each graded row, with the same figures. The waveform dumps were retained
   as scratch files. [Builder's replay report](https://github.com/2AMLogic/sky130-pll/pull/882#issuecomment-8100450149)
 
 **Still unproven:**
 
-- Independent verification of the 100 MHz full-cycle pairing check from
-  the original waveforms or equivalent edge evidence (#858).
+- Full-cycle pairing at 25 and 50 MHz (#422) and independent verification of
+  the reported 100 MHz pairing replay (#858) require the original waveforms or
+  equivalent edge evidence. All three original runs also predate the checks
+  that CLK runs throughout the measurement window and that a bracket with any
+  missing or unreadable swept measurement fails. The committed tables show
+  three measured values per bracket at every corner. Replay with those two
+  checks remains outstanding at all three frequencies.
 - Closed-loop behaviour, and behaviour with a real output load, are not shown
   (#859).
 
@@ -146,8 +154,8 @@ History: the record was filed `proposed`. On 2026-11-10 the operator asked for
 PVT-corner and simulated ÷2 evidence before adoption (#422). After that
 evidence passed, the operator chose `adopt` on 2026-12-06 (attended
 `/fleet:decide` round `20261206-r27`, on #332), with rows 2, 14 and 15 staying
-DRAFT and the two unproven items above as follow-ups (the first, #858, has
-since been graded -- see the evidence section above).
+DRAFT and the 100 MHz stretch point (#858) and closed-loop behaviour with a
+real output load (#859) as follow-ups.
 
 Ratification applies at a PR head carrying a current EE-key approval, and a
 market-key approval where the procedure requires it. The approval and merge of

@@ -106,13 +106,20 @@ class QuadratureTests(unittest.TestCase):
     def test_doubled_quad_node_fails_in_open_loop(self):
         # CLK90 at twice CLK's frequency puts two rising edges in every
         # complete CLK cycle. The open-loop reducer used to take the first and
-        # skip the rest, so this graded PASS at ~90 deg (PR #882 review).
-        spec = _spec(window_deg=54, target_freq_hz=F)
-        t, ref, _ = _waves(90.0)
-        _, q2 = square_wave(freq_hz=2 * F, duration_s=800e-9, step_s=STEP)
-        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q2})
-        self.assertEqual(m.quad.grade, "FAIL")
-        self.assertTrue(any("exactly one" in r for r in m.quad.reasons), m.quad.reasons)
+        # skip the rest. Use all three DR-010 benches with a 90-degree first lag.
+        for mhz in (25, 50, 100):
+            with self.subTest(mhz=mhz):
+                path = SIM_DIR / f"vco-2x-iq-{mhz}mhz" / "testbench" / "tb.json"
+                spec = measure.MeasureSpec.from_manifest(json.loads(path.read_text()))
+                self.assertFalse(spec.require_lock)
+                freq_hz = mhz * 1e6
+                waves = {"duration_s": spec.tran_stop_s, "step_s": STEP}
+                t, ref = square_wave(freq_hz=freq_hz, **waves)
+                _, q2 = square_wave(freq_hz=2 * freq_hz, t0_s=0.25 / freq_hz, **waves)
+                result = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q2}).quad
+                self.assertTrue(result.freq_in_band)
+                self.assertEqual(result.grade, "FAIL")
+                self.assertIn("expected exactly one CLK90 rising edge", " ".join(result.reasons))
 
     def test_stopped_quad_node_fails_in_open_loop(self):
         # CLK90 held low from 550 ns: the settled CLK cycles after that carry
