@@ -1229,9 +1229,11 @@ shards at eight workers, and the separate 2026-12-26 job
   is about 1.9 h in one engine and cannot be the one deck this route submits
   per PVT point under `sim` or `simlong`. A `measure` deck-list job is one
   job: it cannot be sharded, so its wall time is
-  `ceil(n_decks / --jobs) x (longest deck)`, and that product -- not the
-  per-deck `timeout_s` -- has to fit the profile's ceiling. Check it before
-  launching. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
+  `ceil(n_decks / w) x (longest deck)`, and that product -- not the
+  per-deck `timeout_s` -- has to fit the profile's ceiling. `w` is the pool
+  the fleet actually runs (`environment.max_workers`), not the `--jobs`
+  requested: a request for eight has run on two (above). Budget a measured or
+  conservative pool, and check before launching. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
   spot, `simlong`, `--jobs 6`): six 50 us cold-start decks of the
   `pll-lock-mc` DUT at `tt`/125 degC under `reltol=1e-4` (the negative
   control's campaign, `sim/pll-lock-mc-negative-control/`) did **not** finish
@@ -1243,13 +1245,15 @@ shards at eight workers, and the separate 2026-12-26 job
   ceiling). Each PVT point stays one unsplit 100 us deck (operator ruling on
   #629: splitting the time axis and stitching is not authorized). The route
   submits the whole selected `measure` set as **one job**, so the four hours
-  bound the whole invocation, not each point: `ceil(n_points / --jobs)` must
-  be 1 for any run whose points take more than half the ceiling (at most 8
-  points, one per physical core; `klt` reserves 120 s, leaving 14280 s).
-  **A full 45-point grid does not fit and must not be launched through this
-  route**: nothing in the harness refuses it, and the fleet would kill it with
-  nothing recovered. Getting a grid into one record needs more than one job
-  per record, which this route does not do for `measure`. Three further limits:
+  would bound the whole invocation, not each point. A point's wall time under
+  this profile is unmeasured, so the harness **refuses a `simxlong` set of
+  more than one point** before anything is submitted, whatever `--jobs` says.
+  **Launch one PVT point per invocation** (`--corners tt --temps 27
+  --supply-tol 0` for the nominal point, with a `--subset-reason`). A full
+  45-point grid cannot be launched through this route: getting a grid into one
+  record needs more than one job per record, which the route does not yet do
+  for `measure` (issue #897). `--attach` is not refused, since it launches
+  nothing. Three further limits:
   - **The dispatch client must support `simxlong`.** A client that validates
     only `sim` and `simlong` rejects the new name. A client that ignores the
     selector can return `status: valid` and silently use the default profile.

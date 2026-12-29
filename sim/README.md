@@ -332,7 +332,8 @@ python3 sim/run_corners.py pll-lock-25mhz --executor batch \
 python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 
-# The full-window pll-lock point waits on the longer fleet profile in #629.
+# The full-window pll-lock point selects simxlong (one point per invocation);
+# it waits on klt accepting that name (2AMLogic/klayout-tools#10889).
 # python3 sim/run_corners.py pll-lock --executor batch \
 #   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 ```
@@ -359,7 +360,7 @@ python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   | `clk-output` | 45 decks, 1 dump each | 4.4–5.0 s: 4.4–4.5 s at tt/27 °C/1.80 V (both proof jobs), 5.0 s longest across the grid (job `klt-sim-0c4efb56e690`) | `simlong`, 7200 s | 3720 s |
   | `vco-buffered` | 45 decks, 6 dumps each | 9.0 s longest across the grid (job `klt-sim-264885e46a48`) | `simlong`, 7200 s | 3720 s |
   | `pll-lock-1mhz`, `pll-lock-25mhz` | 45 decks, 1 dump each | 31 s / 40 s at the nominal point (issue #303), 22.4 s / 27.2 s re-measured (jobs `klt-sim-3203c0e9109b`, `klt-sim-fd3373b593ae`); 28–582 s across the 25 MHz grid under the unconstrained start, 23.7–29.3 s (26.5 s nominal) across it under `DR-005`'s cold start | `sim`, 3600 s | 1920 s |
-  | `pll-lock` | 45 decks, 1 dump each | about 1.9 h per 100 us point, more from a cold start | none fits | 172,920 s |
+  | `pll-lock` | 45 decks, 1 dump each | about 1.9 h per 100 us point, more from a cold start | `simxlong`, 14400 s; one point per job, fit unmeasured | 172,920 s |
 
   At the measured deck, 45 `clk-output` decks are about 200 s of engine time;
   the job ran 120 s on the fleet at pool 2 (189 s from submit to record), and
@@ -374,21 +375,20 @@ python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   budget, and that budget plus klt's 120 s job overhead is over the default
   `sim` ceiling. The superseded proof record `20261206-231056-4012529` was
   submitted that way and carries klt's warning in its stored `stderr.log`.
-  The three lock manifests stay on the default `sim` profile.
-- **The full-window `pll-lock` point does not fit: #629.** A 100 us point is
-  one unsplit transient of about 1.9 h in one engine even at the measured
-  warm-start cost, and the cold start costs more: the six 50 us cold-start
-  decks of job `klt-sim-5849d2befba1` did not finish inside the longest
-  ceiling the fleet has (7200 s; `sim/harness/README.md` → "Whole-job
-  ceiling"). No profile this repo can name covers the point, so
-  `pll-lock --executor batch` would be launched, billed and lost with every
-  unit `batch_job_timeout`. It waits on the longer profile (about 4 h) in
-  #629. The ceiling test in `sim/tests/test_measure_batch.py` checks that
-  `pll-lock` leaves `batch_image_profile` unset and that its declared
-  single-deck bound of 172,920 s exceeds every listed ceiling. Adding a
-  14,400 s profile alone still passes both checks. When #629 opts the manifest
-  in, its `assertIsNone` check must change to assert the selected profile.
-  The two 3 us runs can use the existing `sim` profile.
+  `pll-lock-1mhz` and `pll-lock-25mhz` stay on the default `sim` profile;
+  `pll-lock` selects `simxlong` (below).
+- **The full-window `pll-lock` point selects `simxlong` (#629).** A 100 us
+  point is one unsplit transient of about 1.9 h in one engine even at the
+  measured warm-start cost, and the cold start costs more: the six 50 us
+  cold-start decks of job `klt-sim-5849d2befba1` did not finish inside
+  7200 s. The manifest opts into the 14400 s profile, but no point has been
+  run under it, so it may still be too short. It also needs a `klt` that
+  accepts the name (2AMLogic/klayout-tools#10889). The harness submits **one
+  point per invocation** and refuses a larger set, so the full grid waits on
+  #897 (`sim/harness/README.md` → "The four-hour route"). The ceiling test in
+  `sim/tests/test_measure_batch.py` checks that `pll-lock` selects `simxlong`
+  and that its declared single-deck bound of 172,920 s still exceeds that
+  ceiling. The two 3 us runs use the default `sim` profile.
 - **Records.** Each command above mints an append-only record. A nominal-only
   run is a declared subset (its `--subset-reason` is part of the record) and
   is its own matrix: never give it `--supersedes` naming a full-grid record,

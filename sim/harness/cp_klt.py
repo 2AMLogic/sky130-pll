@@ -706,6 +706,17 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _stage_measure(self, units, version) -> None:
         """One deck-list request for the whole `measure` set (issue #365)."""
+        # A `simxlong` point is a 100 us closed-loop transient taking hours, and
+        # this route bounds the whole set, not each point, by the job ceiling: a
+        # killed job recovers nothing. Refuse more than one point before staging
+        # until issue #897 provides per-point jobs or a fit rule. `--attach` is
+        # exempt: it collects an existing job and launches nothing.
+        if self.image_profile == "simxlong" and len(units) > 1 and not self.attach_job_id:
+            raise CpBatchError(
+                f"refusing to submit {len(units)} points as one `simxlong` job: the "
+                f"{executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[self.image_profile]} s ceiling "
+                "bounds the whole job, and a job killed there recovers nothing. Run one "
+                "PVT point per invocation; grids wait on issue #897.")
         bdir = units[0].work_dir / BATCH_DIR
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True, exist_ok=True)
