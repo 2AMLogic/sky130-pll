@@ -281,14 +281,15 @@ ss / -40 C / 1.62 V. Bands: acquisition 1.5-4.0, release 4.5-10.0.
 | Candidate (what sets the time) | `W_acq` ff / tt / ss | `W_rel` ff / tt / ss | Outcome |
 |---|---|---|---|
 | `trk`: fixed 38 / 100 `buf_4` stages | 1.864 / 2.540 / 3.636 | 4.861 / 6.633 / 9.500 | in band at three batch points and one hot local probe (9.979 release); recommended for 45-point test |
-| `s25`: fixed 14 / 39 `clkdlybuf4s25_1` | 1.748 / - / 4.064 | 4.748 / - / 11.064 | 45-point miss |
+| `s25`: fixed 14 / 39 `clkdlybuf4s25_1` | 1.748 / 2.425 / 4.064 | 4.748 / 6.634 / 11.064 | 45-point miss |
 | `s50`: fixed 7 / 18 `clkdlybuf4s50_1` | 1.885 / 2.710 / 4.584 | 4.745 / 6.853 / 11.573 | 45-point miss |
 | `cal-s25`: 10 / 31 `s25` one-shot calibrating `trkcal` | 1.557 / 2.111 / 3.117 | 3.941 / 5.359 / 9.355 | release floor miss |
 
 Sources: `trk`
 [`lt-20261229-102207-069213`](../../sim/lockdet-timing/phase/records/lt-20261229-102207-069213.json);
 fixed `s25` / `s50`, the [phase campaign](../../sim/lockdet-timing/phase/README.md#full-pvt-grid)
-(their extremes are the ff and ss points; `s25` has no nominal row quoted);
+(their extremes are the ff and ss points; the `s25` nominal row is in
+[`lt-20261012-220148-142698`](../../sim/lockdet-timing/phase/records/lt-20261012-220148-142698.json));
 `cal-s25`, REF values from the section below.
 
 **REF and FBCLK.** `cal-s25` is measured on both: FBCLK widths are
@@ -301,14 +302,15 @@ the same input slew, load and layout. That is an assumption to measure.
 PR #902: the committed deck at ss / **125 C** / 1.62 V gives `W_acq` 3.809 and
 `W_rel` **9.979** ns, 20.7 ps under the release ceiling. With 101 release
 stages it gives 10.078 ns, a MISS. The batch record's 0.500 ns slow release
-margin is therefore scoped to its three points. Reproduce (pinned PDK, klt
-0.10.0, ngspice 47; one local corner per call). The values are the reviewer's;
-the script below packages the probe, and its own run had not finished on the
-loaded authoring host, so it is unverified:
+margin is therefore scoped to its three points. Reproduce (pinned PDK,
+ngspice 47; one local corner per call; non-zero exit if a width is absent).
+On the authoring host the 100-stage command printed 3.809299 / 9.979258 ns
+and exited 0 (klt 0.10.16.dev169); the 101-stage command hit a time limit on
+the loaded host, so 10.078 ns remains the reviewer's value:
 
 ```
-python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --stop-ns 175
-python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --rel-stages 101 --stop-ns 175
+python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62
+python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --rel-stages 101
 ```
 
 Over the four points, scaling the measured delays may use a release factor of
@@ -386,10 +388,14 @@ references.
   previous cycle's high although the rising delay is in band. The falling
   delay (17.5 ns) exceeds the 12 ns low time. **Handoff to #901 / #845:** the
   evaluator must tie each capture to the delayed edge of the same cycle, and
-  show it on both arms at this case.
+  show it on both arms at this case. Times are at the manifest's 0.9 V
+  threshold. The command samples `REL` at the input crossing and reports a
+  missing or out-of-order pulse as a failure; its classification is tested on
+  synthetic waveforms, but its simulation of this case hit a time limit on the
+  authoring host, so the figures remain the reviewer's.
 
   ```
-  python3 design/lock-detector/timing/probe_fixed_chain.py ss -40 1.62 --period-ns 40 --high-ns 27.9 --stop-ns 235
+  python3 design/lock-detector/timing/probe_fixed_chain.py ss -40 1.62 --period-ns 40 --high-ns 27.9
   ```
 - **PVT and mismatch.** 41 grid points and local mismatch are unmeasured.
   Extremes of `buf_4` did not fall where the first three points put them: the
