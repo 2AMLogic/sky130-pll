@@ -578,6 +578,13 @@ class MultiColumnWrdataTests(unittest.TestCase):
         with self.assertRaises(measure.MeasureError):
             measure.parse_wrdata_columns(" 0 1 2\n", 3)
 
+    def test_a_dump_cannot_switch_between_valid_layouts(self):
+        single, paired = "0 1 2 3", "0 1 0 2 0 3"
+        for first, second in ((single, paired), (paired, single)):
+            with self.subTest(first=first):
+                with self.assertRaisesRegex(measure.MeasureError, "row 2"):
+                    measure.parse_wrdata_columns(f"{first}\n{second}\n", 3)
+
     def test_first_column_pair_still_reads_with_the_two_column_parser(self):
         # The clock node is dumped first, so the unchanged two-column parser
         # reads it correctly out of a single-scale multi-node dump too.
@@ -613,9 +620,25 @@ class LinearizedWrdataTests(unittest.TestCase):
         self.assertEqual(self._parse(rows, n_vectors=1, stop_s=2.8e-9)[0],
                          [0.0, 1e-9, 2e-9, 3e-9])
 
+    def test_ngspice_half_step_endpoints(self):
+        # Captured with ngspice 47, V1 out 0 DC 1, R1 out 0 1k:
+        # tran <step> <stop>, linearize v(out), wrdata <file> v(out).
+        fixtures = Path(__file__).parent / "fixtures" / "ngspice-47"
+        for step, stop, last in (("50p", "0.275n", 250e-12), ("1n", "15.5n", 16e-9)):
+            with self.subTest(step=step, stop=stop):
+                data = (fixtures / f"linearize-{step}-{stop}.dat").read_text()
+                grid = dict(step_s=measure.parse_spice_time(step),
+                            stop_s=measure.parse_spice_time(stop))
+                times, _ = measure.parse_linearized_wrdata(data, 1, **grid)
+                self.assertEqual(times[-1], last)
+                truncated = "\n".join(data.splitlines()[:-1])
+                with self.assertRaisesRegex(measure.MeasureError, "samples; expected"):
+                    measure.parse_linearized_wrdata(truncated, 1, **grid)
+
     def test_missing_duplicate_reordered_or_off_grid_timestamp_is_incomplete(self):
         for times in (
             ("0", "3e-9"),
+            ("0", "1e-9", "2e-9"),
             ("0", "2e-9", "3e-9"),
             ("0", "1e-9", "1e-9", "3e-9"),
             ("0", "2e-9", "1e-9", "3e-9"),
@@ -627,10 +650,14 @@ class LinearizedWrdataTests(unittest.TestCase):
 
     def test_nonfinite_or_malformed_rows_are_not_clock_measurements(self):
         for row in ("nan 0 0", "1e-9 nan 0", "1e-9 0 inf", "1e-9 invalid 0",
-                    "1e-9 0", "1e-9 0 1.1e-9 0", "1e-9 0 nan 0"):
+                    "1e-9 0", "1e-9 0 nan 0"):
             with self.subTest(row=row):
                 with self.assertRaisesRegex(measure.MeasureError, "incomplete evidence"):
                     self._parse(["0 0 0", row, "2e-9 0 0", "3e-9 0 0"])
+
+    def test_paired_scales_must_agree_within_each_row(self):
+        with self.assertRaisesRegex(measure.MeasureError, "row 2 has mismatched timestamps"):
+            self._parse(["0 0 0 0", "1e-9 0 1.1e-9 0"], stop_s=1e-9)
 
 
 if __name__ == "__main__":

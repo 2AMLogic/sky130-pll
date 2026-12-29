@@ -52,10 +52,9 @@ def parse_wrdata_columns(text: str, n_vectors: int, *, strict: bool = False) -> 
 
     Accepts both layouts ngspice can write for `n_vectors` vectors: the
     `wr_singlescale` one (`t v1 v2 ... vn`, which `build_control_block` asks
-    for) and the default paired one (`t v1 t v2 ... t vn`). Any row whose
-    column count matches neither is rejected rather than guessed at -- a
-    silently mis-assigned column would attribute one node's waveform to
-    another.
+    for) and the default paired one (`t v1 t v2 ... t vn`). The first
+    numeric row determines the layout of the entire dump. A width change
+    could otherwise make a timestamp look like a node voltage.
 
     Strict mode is for harness-produced dumps with no header. Every nonblank
     row must be numeric and finite, and a paired layout must give every
@@ -65,6 +64,7 @@ def parse_wrdata_columns(text: str, n_vectors: int, *, strict: bool = False) -> 
         raise MeasureError("parse_wrdata_columns needs at least one vector")
     times = []
     columns = [[] for _ in range(n_vectors)]
+    width = None
     for line_no, line in enumerate(text.splitlines(), start=1):
         parts = line.split()
         if not parts:
@@ -77,18 +77,25 @@ def parse_wrdata_columns(text: str, n_vectors: int, *, strict: bool = False) -> 
             continue
         if strict and not all(isfinite(n) for n in nums):
             raise MeasureError(f"waveform dump row {line_no} contains a nonfinite value")
-        if len(nums) == n_vectors + 1:
+        if width is None:
+            width = len(nums)
+            if width not in (n_vectors + 1, 2 * n_vectors):
+                raise MeasureError(
+                    f"waveform dump row {line_no} has {width} columns; expected "
+                    f"{n_vectors + 1} (single scale) or {2 * n_vectors} (paired) "
+                    f"for {n_vectors} vector(s)"
+                )
+        elif len(nums) != width:
+            raise MeasureError(
+                f"waveform dump row {line_no} has {len(nums)} columns; expected "
+                f"{width} from the first sample"
+            )
+        if width == n_vectors + 1:
             row = nums[1:]
-        elif len(nums) == 2 * n_vectors:
+        else:
             if strict and any(t != nums[0] for t in nums[2::2]):
                 raise MeasureError(f"waveform dump row {line_no} has mismatched timestamps")
             row = nums[1::2]
-        else:
-            raise MeasureError(
-                f"waveform dump row has {len(nums)} columns; expected "
-                f"{n_vectors + 1} (single scale) or {2 * n_vectors} (paired) "
-                f"for {n_vectors} vector(s)"
-            )
         times.append(nums[0])
         for col, v in zip(columns, row):
             col.append(v)
@@ -100,8 +107,9 @@ def parse_wrdata_columns(text: str, n_vectors: int, *, strict: bool = False) -> 
 def parse_linearized_wrdata(text: str, n_vectors: int, *, step_s: float, stop_s: float) -> tuple:
     """Read a complete, uniform ngspice `linearize` grid before measuring it.
 
-    The harness runs `tran` from time zero. ngspice's linearize emits
-    floor(TSTOP / TSTEP + 0.5) + 1 samples, indexed from zero. Validate
+    The harness runs `tran` from time zero and passes the two card literals
+    through `parse_spice_time`. ngspice's linearize emits
+    int(TSTOP / TSTEP + 1.5) samples, indexed from zero. Validate
     each timestamp as well as the count, so duplicate, shifted or missing
     samples cannot be mistaken for a stopped clock or valid interpolated
     edges. Allow for the default printed timestamp precision (nine
@@ -114,7 +122,9 @@ def parse_linearized_wrdata(text: str, n_vectors: int, *, step_s: float, stop_s:
 
     if not (isfinite(step_s) and step_s > 0 and isfinite(stop_s) and stop_s > 0):
         raise MeasureError("linearized waveform requires positive finite TSTEP and TSTOP")
-    expected_count = int(stop_s / step_s + 0.5) + 1
+    # Match com_linearize's order of operations. Moving the +1 outside
+    # the cast can lose a row when the ratio is just below a half step.
+    expected_count = int(stop_s / step_s + 1.5)
     if len(times) != expected_count:
         raise MeasureError(
             f"incomplete evidence: waveform dump has {len(times)} samples; "

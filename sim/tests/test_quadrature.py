@@ -426,6 +426,17 @@ class GradedRowSelectionTests(unittest.TestCase):
             with self.subTest(mhz=mhz, failure=failure):
                 self._check_incomplete_dump(failure, mhz=mhz, reason_contains="incomplete evidence")
 
+    def test_truncating_one_row_cannot_hide_an_extra_clk90_edge(self):
+        for middle, detail, tally in (
+            ("valid", "| 0.8346 | 100 MHz |", 1),
+            ("extra edge", "38 of 39 complete CLK cycles pair", 0),
+            ("truncated pair", "incomplete bracket", 0),
+        ):
+            with self.subTest(middle=middle):
+                _, _, _, graded = self._reduce_dump_bracket(middle, paired=True)
+                self.assertIn(detail, graded)
+                self.assertIn(f"Quadrature tally: {tally}/1 PVT points pass", graded)
+
     def _check_incomplete_dump(self, failure, *, mhz=100, reason_contains=None):
         spec, result, swept, graded = self._reduce_dump_bracket(failure, mhz)
         self.assertFalse(result.passed)
@@ -443,7 +454,7 @@ class GradedRowSelectionTests(unittest.TestCase):
         if reason_contains is not None:
             self.assertIn(reason_contains, result.reason)
 
-    def _reduce_dump_bracket(self, middle, mhz=100):
+    def _reduce_dump_bracket(self, middle, mhz=100, *, paired=False):
         spec, waves = self._bench(mhz)
         point = PvtPoint("tt", 27, 1.8)
         prefix = f"{point.corner_id}-"
@@ -467,7 +478,20 @@ class GradedRowSelectionTests(unittest.TestCase):
                         clk = [float("nan")] * len(times)
                     if middle == "flat":
                         clk = [0.0] * len(times)
-                rows = [f"{x:.8e} {a:.8e} {b:.8e} 0" for x, a, b in zip(times, clk, clk90)]
+                if paired:
+                    rows = [f"{x:.8e} {a:.8e} {x:.8e} {b:.8e} {x:.8e} 0"
+                            for x, a, b in zip(times, clk, clk90)]
+                    if i == 1 and middle in ("extra edge", "truncated pair"):
+                        # One extra CLK90 pulse during its low half-cycle.
+                        # Removing the CLK2X pair leaves the pulse in column 4.
+                        glitch = round(608.5e-9 / STEP)
+                        fields = rows[glitch].split()
+                        fields[3] = "1.8"
+                        if middle == "truncated pair":
+                            fields = fields[:-2]
+                        rows[glitch] = " ".join(fields)
+                else:
+                    rows = [f"{x:.8e} {a:.8e} {b:.8e} 0" for x, a, b in zip(times, clk, clk90)]
                 if i == 1 and middle == "sparse":
                     rows = [rows[0], rows[-1]]
                 path.write_text("\n".join(rows) + "\n")
