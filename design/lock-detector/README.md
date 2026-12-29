@@ -21,7 +21,12 @@ python3 -m unittest discover -s design/lock-detector/tests -p 'test_*.py'
 `npm run test:unit` runs these tests too.
 
 [DESIGN.md](DESIGN.md) links the phase-window and watchdog records. The
-loaded on-chip calibration source misses the fast release floor. Its
+loaded on-chip calibration source misses the fast release floor, confirmed
+by batch record
+[`lt-20261229-073009-159388`](../../sim/lockdet-timing/cal/records/lt-20261229-073009-159388.json)
+(three discriminator points). Record
+[`lt-20261229-071856-488203`](../../sim/lockdet-timing/cal/records/lt-20261229-071856-488203.json)
+covers 70% duty at nominal. Its earlier
 [engineering probe](../../sim/lockdet-timing/cal/probes/cp-20261222-132246-482106.json)
 and [reproduction instructions](../../sim/lockdet-timing/cal/README.md)
 cover the internal launch, both sample clocks and both loaded lines.

@@ -258,11 +258,16 @@ and reproduction commands. DR-007 stays proposed and row 16 stays DRAFT.
 
 ## Internal calibration source
 
-**MISS for the tested source. #845 cannot start.** The first normal REF
-edge at ff / −40 °C / 1.98 V produced a 3.913 ns rising release width.
-The release floor is 4.5 ns. The evidence is a local engineering probe.
-The batch discriminator and its artifact manifests are outstanding.
-[Measured record cp-20261222-132246-482106](../../sim/lockdet-timing/cal/probes/cp-20261222-132246-482106.json).
+**MISS for the tested source, confirmed on the batch path. #845 cannot
+start.** The first normal edges at ff / −40 °C / 1.98 V produced rising
+release widths of 3.941 ns (REF) and 3.955 ns (FBCLK). The release floor is
+4.5 ns. Batch record
+[lt-20261229-073009-159388](../../sim/lockdet-timing/cal/records/lt-20261229-073009-159388.json)
+(30% duty, three discriminator points) grades `w_rel` MISS. Batch record
+[lt-20261229-071856-488203](../../sim/lockdet-timing/cal/records/lt-20261229-071856-488203.json)
+(70% duty, nominal only) has both widths in band. The earlier local probe
+[cp-20261222-132246-482106](../../sim/lockdet-timing/cal/probes/cp-20261222-132246-482106.json)
+read 3.913 / 3.917 ns at that point. [Comparison](../../sim/lockdet-timing/cal/README.md#batch-results).
 
 The first REF rise after RESETB release clocks a high level into the launch
 flop (`CAL`). For acquisition, ten serial `clkdlybuf4s25_1` cells and a
@@ -274,22 +279,22 @@ one selector input. The first following REF fall captures CAL in the mode
 flop and lowers `CAL_MODE`, selecting the normal REF and FBCLK inputs. The
 chain delays and their loads supply the time scale in seconds.
 
-Measured at 0.9 V in cp-20261222-132246-482106. Intervals are launch to
+Measured at 0.9 V in the two batch records above. Intervals are launch to
 sample. Widths are the first normal rising edge, input to output. Both
-arms selected the listed taps. The record also gives the second edge.
+arms selected the listed taps. The records also give the second edge.
 
 | Process / °C / V | REF duty | Intervals acq / rel (ns) | Taps acq / rel | REF widths (ns) | FBCLK widths (ns) |
 |---|---:|---:|---:|---:|---:|
-| ff / −40 / 1.98 | 30% | 1.343 / 3.865 | 3 / 9 | 1.540 / **3.913** | 1.540 / **3.917** |
+| ff / −40 / 1.98 | 30% | 1.347 / 3.870 | 3 / 9 | 1.557 / **3.941** | 1.557 / **3.955** |
 | tt / 27 / 1.80 | 30% | 1.860 / 5.396 | 3 / 9 | 2.111 / 5.359 | 2.112 / 5.361 |
-| tt / 27 / 1.80 | 70% | 1.860 / 5.396 | 3 / 9 | 2.111 / 5.359 | 2.112 / 5.361 |
-| ss / −40 / 1.62 | 30% | 3.088 / 8.973 | 3 / 11 | 3.125 / 9.360 | 3.125 / 9.360 |
+| tt / 27 / 1.80 | 70% | 1.860 / 5.396 | 3 / 9 | 2.111 / 5.359 | 2.111 / 5.361 |
+| ss / −40 / 1.62 | 30% | 3.088 / 8.974 | 3 / 11 | 3.117 / 9.355 | 3.117 / 9.354 |
 
-The measured slow/fast release interval ratio is 2.322. The measured
-REF release width ratio is 2.392, against a band ratio of 10/4.5 = 2.222.
+The measured slow/fast release interval ratio is 2.319. The measured
+REF release width ratio is 2.374, against a band ratio of 10/4.5 = 2.222.
 The slow corner even selects a later release tap. The two strict limits
-hold over these observations (maximum acquisition 3.125 ns < minimum
-release 3.913 ns, maximum release 9.360 ns < 12 ns). The source fails
+hold over these observations (maximum acquisition 3.117 ns < minimum
+release 3.941 ns, maximum release 9.355 ns < 12 ns). The source fails
 the release floor despite meeting both limits. Other cell combinations
 and compensation mechanisms remain uncharacterized.
 
@@ -300,15 +305,15 @@ is 12 ns. Both clocks preceded the falling-edge mode change at the tested
 points and duties. At 1 MHz the shortest phase is 300 ns, giving this
 one-shot more settling time without correcting its PVT dependence.
 
-**Code readout and handoff.** The probe reads the banks at 44 ns, after
+**Code readout and handoff.** The runners read the banks at 44 ns, after
 the measured nominal mode exits at 22.312 ns (30%) and 38.312 ns (70%).
 The readout flags tap 0 and tap 15 as saturated. A Q between 20% and 80%
 of the supply or a zero followed by a one invalidates the readout. A
 settled adjacent code can still be a one-tap aperture error. Estimated
 from the measured width differences divided by tap separation, one tap is
-0.396 ns at ff, 0.541 ns at tt and 0.779 ns at ss. The fast acquisition
-margin is only 0.040 ns, and even one later release tap would recover
-less than the measured 0.587 ns fast REF deficit.
+0.397 ns at ff, 0.541 ns at tt and 0.780 ns at ss. The fast acquisition
+margin is only 0.057 ns, and even one later release tap would recover
+less than the measured 0.559 ns fast REF deficit.
 
 The source-first stop applies. The probe signals CAL, CAL_ACQ and CAL_REL
 are active on a rising edge. CAL_MODE is high during capture. The observed
