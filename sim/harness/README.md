@@ -1091,8 +1091,11 @@ shards at eight workers, and the separate 2026-12-26 job
   units would locally, so keep N at or below the instance's physical cores
   (8 on the 16-vCPU rows). A manifest's `"batch_image_profile"` key selects the
   fleet profile the job launches under -- `"simlong"` for the opt-in 7200 s
-  whole-job ceiling instead of the default `sim`'s 3600 s (`executor.
-  batch_image_profile`; anything else is refused before a submit). The record's
+  whole-job ceiling instead of the default `sim`'s 3600 s, or `"simxlong"` for
+  the opt-in 14400 s one (issue #629; `sim/pll-lock` and `sim/loop-ripple`)
+  (`executor.batch_image_profile`; anything else is refused before a submit).
+  `klt` keeps its own list of accepted names, and one without `simxlong`
+  refuses the request before launch (see "Whole-job ceiling"). The record's
   Execution bullet carries the profile the fleet reported, the pool width the
   fleet reported the job ran (`environment.max_workers`), the longest deck's
   duration and any `environment.remote.pool_diagnostic` the report carried.
@@ -1204,8 +1207,8 @@ shards at eight workers, and the separate 2026-12-26 job
   it does locally -- netlist through `klt netlist` with an xschem that
   evaluates `expr()` (2AMLogic/klayout-tools#3482, #4891).
 - **Whole-job ceiling**: the fleet kills a job at `BATCH_MAX_JOB_SECONDS`
-  (3600 s on the default `sim` profile, 7200 s on `simlong`; 2am
-  `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
+  (3600 s on the default `sim` profile, 7200 s on `simlong`, 14400 s on
+  `simxlong`; 2am `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
   recovering nothing. `klt sim`'s ceiling check only warns by default, and
   for a deck-list request it does not even do that (above), so an over-long
   deck is launched and then lost. On the fleet a `cp` transient (3.2 us at
@@ -1222,23 +1225,45 @@ shards at eight workers, and the separate 2026-12-26 job
   the same way: on the fleet 1 us of the oscillating closed loop costs about
   83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
   is about 1.9 h in one engine and cannot be the one deck this route submits
-  per PVT point either -- `--executor batch` on those manifests mints no
-  record as they stand (the grid, #218, needs a point split across decks or a
-  longer ceiling). Size a `measure` deck to the ceiling, as
-  `sim/pll-lock-smoke/` does. A deck-list job is one job: it cannot be
-  sharded, so its wall time is `ceil(n_decks / --jobs) x (longest deck)`, and
-  that product -- not the per-deck `timeout_s` -- has to fit the profile's
-  ceiling. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
+  per PVT point under `sim` or `simlong`. A `measure` deck-list job is one
+  job: it cannot be sharded, so its wall time is
+  `ceil(n_decks / --jobs) x (longest deck)`, and that product -- not the
+  per-deck `timeout_s` -- has to fit the profile's ceiling. Check it before
+  launching. Measured 2026-11-30 (job `klt-sim-5849d2befba1`, `m7i.4xlarge`
   spot, `simlong`, `--jobs 6`): six 50 us cold-start decks of the
   `pll-lock-mc` DUT at `tt`/125 degC under `reltol=1e-4` (the negative
-  control's campaign, `sim/pll-lock-mc-negative-control/`) did **not**
-  finish inside the longest ceiling the fleet has (7200 s) and came back
-  `batch_job_timeout`, nothing recovered. So the warm 1 us smoke's 83 s/µs
-  does not extend to a cold start (it would have put a 50 µs draw near 70
-  minutes): a 50 us cold-start deck, and a fortiori a 100 us `pll-lock`
-  point, needs a longer ceiling than any profile offers today (issue #629's
-  decision); `simlong` with every deck at once is necessary for such a
-  campaign but not sufficient.
+  control's campaign, `sim/pll-lock-mc-negative-control/`) did **not** finish
+  inside 7200 s and came back `batch_job_timeout`, nothing recovered. So the
+  warm 1 us smoke's 83 s/µs does not extend to a cold start (it would have put
+  a 50 µs draw near 70 minutes).
+- **The four-hour route (`simxlong`, issue #629)**: `sim/pll-lock` and
+  `sim/loop-ripple` set `"batch_image_profile": "simxlong"` (14400 s whole-job
+  ceiling). Each PVT point stays one unsplit 100 us deck (operator ruling on
+  #629: splitting the time axis and stitching is not authorized). The route
+  submits the whole selected `measure` set as **one job**, so the four hours
+  bound the whole invocation, not each point: `ceil(n_points / --jobs)` must
+  be 1 for any run whose points take more than half the ceiling (at most 8
+  points, one per physical core; `klt` reserves 120 s, leaving 14280 s).
+  **A full 45-point grid does not fit and must not be launched through this
+  route**: nothing in the harness refuses it, and the fleet would kill it with
+  nothing recovered. Getting a grid into one record needs more than one job
+  per record, which this route does not do for `measure`. Three further limits:
+  - **`klt` support is still owed.** A `klt` whose `klt sim` profile list is
+    `sim, simlong` refuses the request before launch
+    (`request.batch.image_profile must be one of ...`), so nothing is billed
+    and no record is minted. Neither manifest can run on the fleet until the dispatching host's
+    `klt` accepts `simxlong` (2AMLogic/klayout-tools#10889).
+  - **The ceiling may be too short.** The 1.9 h figure extrapolates a warm
+    start. By the 2026-11-30 measurement above, a 100 us cold-start point may
+    well exceed four hours (the note on #629 suggests 6 h or more). No point
+    has been run under this profile. A timeout is a recorded miss of the
+    route, not a reason to split the axis; a longer ceiling needs an operator
+    ruling.
+  - **The manifests' `timeout_s` (172800 s) does not extend it.** It is the
+    per-deck hang guard; the fleet kills the job at the profile's ceiling
+    whatever the request states.
+
+  Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 
 ## Monte Carlo (`--mc`)
 

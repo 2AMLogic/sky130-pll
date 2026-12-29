@@ -89,10 +89,10 @@ class MeasureFakeKlt(FakeKlt):
         return proc
 
 
-def units(root: Path, ids=("tt_27C_1.80V",)):
+def units(root: Path, ids=("tt_27C_1.80V",), timeout_s=4242):
     return [executor_mod.NgspiceUnit(corner_id=c, netlist_text=netlist(), work_dir=root,
                                      completion_marker=measure_mod.COMPLETION_MARKER,
-                                     timeout_s=4242) for c in ids]
+                                     timeout_s=timeout_s) for c in ids]
 
 
 def backend(root: Path, man: dict, klt, attach: str | None = None):
@@ -470,12 +470,11 @@ class BufferedClkCampaignTests(unittest.TestCase):
             bound = spec.timeout_s + KLT_JOB_OVERHEAD_S
             with self.subTest(campaign=name):
                 if name == "pll-lock":
-                    # #629: the 100 us window's deck outlasts every ceiling
-                    # this repo can name, so the point waits on a longer profile.
-                    self.assertIsNone(man.get("batch_image_profile"))
-                    self.assertGreater(
-                        bound, max(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S.values())
-                    )
+                    # #629: the 100 us window's hang guard exceeds even the
+                    # four-hour profile; the fleet's kill time is the ceiling,
+                    # and whether a point finishes inside it is unmeasured.
+                    self.assertEqual(profile, "simxlong")
+                    self.assertGreater(bound, ceiling)
                 else:
                     self.assertLessEqual(bound, ceiling)
 
@@ -524,7 +523,7 @@ class CeilingTests(unittest.TestCase):
 
     LONG = "pll-lock-mc-negative-control"
 
-    def stage(self, man, jobs, ceiling=None, pool=None, diagnostic=None):
+    def stage(self, man, jobs, ceiling=None, pool=None, diagnostic=None, timeout_s=4242):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             spec = measure_mod.MeasureSpec.from_manifest(man)
@@ -534,7 +533,7 @@ class CeilingTests(unittest.TestCase):
             be.klt, be.runner, be._environ = "klt", klt, {
                 "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
             (root / "si").write_text("set ngbehavior=hsa\n")
-            be.stage(units(root, ("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V")))
+            be.stage(units(root, ("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V"), timeout_s))
             (req, _), = klt.requests
         return req, be
 
@@ -616,7 +615,7 @@ class CeilingTests(unittest.TestCase):
                 self.assertNotIn("pool diagnostic", K.execution_note(be.provenance()))
 
     def test_default_profile_is_the_fleet_sim_ceiling(self):
-        req, be = self.stage(manifest("pll-lock"), jobs=2)
+        req, be = self.stage(manifest("pll-lock-smoke"), jobs=2)
         self.assertNotIn("image_profile", req["batch"])
         self.assertEqual(be.provenance()["job"]["image_profile"], "sim")
         self.assertIsNone(be.provenance()["job"]["ceiling_s"])
@@ -651,9 +650,28 @@ class CeilingTests(unittest.TestCase):
                 self.assertIsInstance(ceiling, int)
                 self.assertGreater(ceiling, 0)
         self.assertEqual(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S,
-                         {"sim": 3600, "simlong": 7200})
+                         {"sim": 3600, "simlong": 7200, "simxlong": 14400})
         self.assertFalse(hasattr(K, "PROFILE_CEILING_S"))
         self.assertFalse(hasattr(K, "FLEET_JOB_CEILING_S"))
+
+    def test_closed_loop_window_campaigns_opt_into_simxlong(self):
+        # #629: unsplit 100 us decks, one per point, under the four-hour
+        # profile. The harness neither refuses them nor clamps the manifest's
+        # own budget.
+        for name in ("pll-lock", "loop-ripple"):
+            with self.subTest(campaign=name):
+                man = manifest(name)
+                self.assertEqual(executor_mod.batch_image_profile(man), "simxlong")
+                self.assertEqual(man["measure"]["tran_stop"], "100u")
+                req, be = self.stage(man, jobs=3, timeout_s=man["measure"]["timeout_s"])
+                self.assertEqual(req["batch"]["image_profile"], "simxlong")
+                self.assertEqual(len(req["decks"]), 3)  # one per point, unsplit
+                for deck in req["decks"]:
+                    self.assertEqual(deck["timeout_s"], man["measure"]["timeout_s"])
+                self.assertEqual(req["options"]["timeout_s"], man["measure"]["timeout_s"])
+                self.assertNotIn("max_job_seconds", req["batch"])
+                self.assertIn("fleet image profile `simxlong` (whole-job ceiling 14400 s",
+                              K.execution_note(be.provenance()))
 
     def test_long_deck_campaign_opts_into_simlong(self):
         self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")

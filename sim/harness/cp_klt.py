@@ -328,7 +328,7 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
 
     `max_workers` is omitted when `None`, which leaves the worker pool to the
     executing host (the fleet's job command then runs one ngspice per
-    physical core). `image_profile` (`sim`/`simlong`) selects the fleet
+    physical core). `image_profile` (`sim`/`simlong`/`simxlong`) selects the fleet
     profile the job launches under; `None` leaves the fleet default (`sim`, a
     3600 s whole-job ceiling). `job_timeout_s` states the whole-job wall bound
     and `job_ceiling_check` what `klt` does with a request that does not fit
@@ -614,7 +614,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         # A `cp` point ignores it and asks for `min(shards, FLEET_PHYSICAL_CORES)`
         # decks at once (`_stage_cp_point`).
         self.max_workers = None if max_workers is None else max(1, int(max_workers))
-        #: Fleet profile the job asks for (`sim`/`simlong`), `None` for default.
+        #: Fleet profile the job asks for (`sim`/`simlong`/`simxlong`), `None` for default.
         self.image_profile = image_profile
         self.transients_per_shard = int(transients_per_shard)
         #: The pool the fleet's runner is assumed to give a `cp` point's
