@@ -302,11 +302,11 @@ the same input slew, load and layout. That is an assumption to measure.
 PR #902: the committed deck at ss / **125 C** / 1.62 V gives `W_acq` 3.809 and
 `W_rel` **9.979** ns, 20.7 ps under the release ceiling. With 101 release
 stages it gives 10.078 ns, a MISS. The batch record's 0.500 ns slow release
-margin is therefore scoped to its three points. Reproduce (pinned PDK,
-ngspice 47; one local corner per call; non-zero exit if a width is absent).
-On the authoring host the 100-stage command printed 3.809299 / 9.979258 ns
-and exited 0 (klt 0.10.16.dev169); the 101-stage command hit a time limit on
-the loaded host, so 10.078 ns remains the reviewer's value:
+margin is therefore scoped to its three points. With the pinned PDK, klt
+0.10.0 and ngspice 47, the expected release widths are 9.979258 and
+10.078003 ns respectively. The local probe measures each tap in the first
+input cycle and exits nonzero if the simulation fails or either width is
+absent. [Replay results](https://github.com/2AMLogic/sky130-pll/pull/902#issuecomment-8189361007).
 
 ```
 python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62
@@ -389,10 +389,9 @@ references.
   delay (17.5 ns) exceeds the 12 ns low time. **Handoff to #901 / #845:** the
   evaluator must tie each capture to the delayed edge of the same cycle, and
   show it on both arms at this case. Times are at the manifest's 0.9 V
-  threshold. The command samples `REL` at the input crossing and reports a
-  missing or out-of-order pulse as a failure; its classification is tested on
-  synthetic waveforms, but its simulation of this case hit a time limit on the
-  authoring host, so the figures remain the reviewer's.
+  threshold. The command samples `REL` at the input crossing. It reports
+  `previous_cycle_high` for this case and fails if a pulse is missing or out
+  of order.
 
   ```
   python3 design/lock-detector/timing/probe_fixed_chain.py ss -40 1.62 --period-ns 40 --high-ns 27.9

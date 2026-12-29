@@ -7,8 +7,8 @@ The deck, manifest thresholds and delay measurement are the committed ones; the
 options change one thing each. Only the two first-edge delays are measured (the
 campaign reducer also needs a second input rise for its stimulus period).
 
-Exit status 1 if either width is absent, or if the capture check cannot find
-the previous and current REL transitions in order.
+Exit status 1 if the simulator fails, either width is absent in the first
+input cycle, or the capture check cannot find the REL transitions in order.
 
   python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62
   python3 design/lock-detector/timing/probe_fixed_chain.py ss 125 1.62 --rel-stages 101
@@ -43,7 +43,7 @@ def release_chain(stages):
 
 
 def deck(text, a):
-    if a.rel_stages:
+    if a.rel_stages is not None:
         lines = text.splitlines()
         first = next(i for i, x in enumerate(lines) if x.startswith("XREL1 "))
         kept = [x for x in lines if not x.startswith("XREL")]
@@ -103,7 +103,7 @@ def measure(manifest, point, period_s=None):
     win, waves = manifest["windows"], point["waveforms"]
     for arm in ("acq", "rel"):
         try:
-            out[f"w_{arm}_s"] = L.delay(waves, manifest["measurement"][arm], win)
+            out[f"w_{arm}_s"] = L.delay(waves, manifest["measurement"][arm], win, same_cycle=True)
         except L.LockTimingError as e:
             out["status"], out["reason"] = "width_absent", f"{arm}: {e}"
         except (L._Absent, L._Unsettled) as e:
@@ -115,7 +115,22 @@ def measure(manifest, point, period_s=None):
     return out, ok
 
 
-def main():
+def run_local(klt, work):
+    cmd = [klt, "sim", str(work / C.K.REQUEST_NAME), "-o", str(work / "out"),
+           "--backend", "local", "--format", "json"]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900,
+                          env={**os.environ, "OMP_NUM_THREADS": "1"})
+    if proc.returncode not in (0, 4):
+        raise C.RunnerError(f"klt sim exited {proc.returncode}\n{proc.stderr}".strip())
+    report = json.loads(proc.stdout)
+    if not isinstance(report, dict):
+        raise C.RunnerError("expected a klt sim report object")
+    if proc.returncode == 4 and not C.waveform_only_exit(report):
+        raise C.RunnerError("klt sim exited 4 without a passing waveform-only report")
+    return report
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("process")
     ap.add_argument("temp_c", type=float)
@@ -127,7 +142,9 @@ def main():
                     help="transient stop; default 175, or 150 + 2 periods for the capture check "
                          "(the committed window ends at 800 ns)")
     ap.add_argument("--klt", default="klt")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.rel_stages is not None and a.rel_stages <= 0:
+        ap.error("--rel-stages must be a positive integer")
     if (a.period_ns is None) != (a.high_ns is None):
         ap.error("--period-ns and --high-ns go together")
     if a.stop_ns is None:
@@ -143,11 +160,12 @@ def main():
         req = C.build_group_request(cand, item["group"])
         del req["batch"]
         (work / C.K.REQUEST_NAME).write_text(json.dumps(req))
-        proc = subprocess.run([a.klt, "sim", str(work / C.K.REQUEST_NAME), "-o", str(work / "out"),
-                               "--backend", "local", "--format", "json"],
-                              capture_output=True, text=True, timeout=900, env={**os.environ, "OMP_NUM_THREADS": "1"})
-        report = json.loads(proc.stdout)
-        res = {"report": report, "gdir": work, "job": {"failure": None}}
+        try:
+            report = run_local(a.klt, work)
+            failure = None
+        except (OSError, subprocess.TimeoutExpired, ValueError, C.RunnerError) as exc:
+            report, failure = {}, str(exc)
+        res = {"report": report, "gdir": work, "job": {"failure": failure}}
         [point] = C.points_from_report(item, res)
         fields, ok = measure(cand["manifest"], point,
                              a.period_ns * 1e-9 if a.period_ns else None)
