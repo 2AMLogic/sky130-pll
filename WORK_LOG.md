@@ -9,8 +9,16 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-28
+
+- **PR #895**: docs: reconcile Stage A Spot launches and screening coverage
+- **Issue #584** (closed): Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours
+
 ### 2026-12-27
 
+- **PR #894**: fix(sim): retry a batch submit only when the final outcome is a capacity refusal (#892)
+- **Issue #595** (closed): Recover the Stage A Spot ledger after the November 27 worker handoff
+- **Issue #892** (closed): sim harness: a cancelled batch job after a capacity wait is retried as a capacity refusal, resubmitting a paid job
 - **PR #891**: Complete the loaded closed-loop 50 MHz rows: sf 9/9, ss 1/9, both recovered from fleet jobs (#859)
 - **PR #890**: docs(sim): record the sixth 50 MHz attempt: ss never admitted, sf finished but uncollected (#859)
 - **PR #889**: sim(pll-iq-50mhz): record the loaded closed-loop 50 MHz ff row; ss and sf unrun after Spot reclamation (#859)

@@ -1,12 +1,12 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-27T14:41:38Z (snapshot; compare against live labels)_
+_Generated: 2026-12-28T19:48:31Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
 
-- **#882**: sim(vco-2x-iq-100mhz): grade DR-010 CLK/CLK90 at the 100 MHz stretch point: PASS 45/45 *(held: champion ratification hold)*
+_None._
 
 ## Very Important
 
@@ -24,8 +24,6 @@ Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human 
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
 - **#379**: T1 item 2 (layout): cite the PLL layout stream for both partitions with an artifact-anchored envelope *(held)*
 - **#459**: layout: re-point reports/LATEST at the buffered-top record once klt can verify artifact-store evidence *(held)*
-- **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(held)*
-- **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(held)*
 - **#844**: design: generate and safely update the LOCK phase-window calibration on chip *(held)*
 - **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(held)*
 
@@ -46,19 +44,18 @@ _None._
 Issues currently being built (`loom:building`).
 
 - **#858**: DR-010 follow-up: grade CLK/CLK90 at the 100 MHz stretch point (200 MHz VCO)
-- **#892**: sim harness: a cancelled batch job after a capacity wait is retried as a capacity refusal, resubmitting a paid job
 
 ## PRs Awaiting Review
 
 PRs waiting on Judge (`loom:review-requested`).
 
-_None._
+- **#882**: sim(vco-2x-iq-100mhz): grade DR-010 CLK/CLK90 at the 100 MHz stretch point: PASS 45/45
 
 ## Approved (Awaiting Merge)
 
-PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides).
+PRs that passed review (`loom:pr`); unmarked PRs are queued for Champion auto-merge, PRs marked `*(held …)*` are not (the hold decides), and PRs marked `*(draft: not queued)*` are drafts the Champion queue skips.
 
-- **#882**: sim(vco-2x-iq-100mhz): grade DR-010 CLK/CLK90 at the 100 MHz stretch point: PASS 45/45 — closes #858 *(held: champion ratification hold)*
+_None._
 
 ## Proposed
 
@@ -73,13 +70,10 @@ Issues carrying `loom:curated`.
 - **#239**: Guard: recognize bounded explicit /tmp mktemp templates while preserving containment *(curated)* *(held)*
 - **#250**: sim: deliver standalone PFD pump full-PVT campaign evidence *(curated)* *(held)*
 - **#297**: Re-qualify cited sim reference records under open_pdks f6eeac7 (part of #295) *(curated)* *(held)*
-- **#584**: Run the 500 MHz Stage A screening campaign on Spot and record measured job-hours *(curated)* *(held)*
-- **#595**: Recover the Stage A Spot ledger after the November 27 worker handoff *(curated)* *(held)*
 - **#629**: sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker *(curated)* *(held)*
 - **#844**: design: generate and safely update the LOCK phase-window calibration on chip *(curated)* *(held)*
 - **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(curated)* *(held)*
 - **#858**: DR-010 follow-up: grade CLK/CLK90 at the 100 MHz stretch point (200 MHz VCO) *(curated)*
-- **#892**: sim harness: a cancelled batch job after a capacity wait is retried as a capacity refusal, resubmitting a paid job *(curated)*
 
 ## Proposed (Architect / Hermit)
 
@@ -96,15 +90,15 @@ _None._
 
 | Bucket | Count |
 |------|-------|
-| Operator merge-risk holds | 1 |
+| Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 10 |
+| Important | 8 |
 | Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
-| In Progress (`loom:building`) | 2 |
+| In Progress (`loom:building`) | 1 |
 | Held, no other bucket | 9 |
-| PRs awaiting review | 0 |
-| Approved PRs awaiting merge | 1 |
-| Curated | 16 |
+| PRs awaiting review | 1 |
+| Approved PRs awaiting merge | 0 |
+| Curated | 13 |
 | Architect / Hermit proposals | 4 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
