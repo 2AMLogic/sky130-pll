@@ -256,6 +256,99 @@ reducer `MISS`: `W_acq` 2.349 - 4.557 ns, `W_rel` 6.838 - 12.266 ns). See
 per-corner widths, the fleet whole-job ceiling that forced 5-corner groups,
 and reproduction commands. DR-007 stays proposed and row 16 stays DRAFT.
 
+## Absolute-time reference: recommendation (issue #899)
+
+**Recommendation: set the windows with a fixed `buf_4` delay chain on each
+input.** It departs from the tracking window DR-017 selected, so it is
+proposed in
+[DR-020](../../spec/decision-records/DR-020-lock-window-fixed-buf4-chain.md)
+and waits for an operator. Implementation and loaded characterization are
+#901. #845 stays blocked. Bands, ports, DR-007 and row 16 are unchanged.
+
+### What can set nanoseconds here
+
+The six ports carry no calibrated time. `REF` is 1-25 MHz at 30-70% duty and
+the block is not told which: its period spans 40-1000 ns (25x) and its high
+time 12-700 ns (58x), so no fixed fraction of either fits a band ratio of
+2.22. At lock `FBCLK` repeats `REF`, and `CLK` is not a port. Within standard
+cells, the remaining reference is transistor delay.
+
+### Candidates
+
+Rising widths in ns at ff / -40 C / 1.98 V, tt / 27 C / 1.8 V and
+ss / -40 C / 1.62 V. Bands: acquisition 1.5-4.0, release 4.5-10.0.
+
+| Candidate (what sets the time) | `W_acq` ff / tt / ss | `W_rel` ff / tt / ss | Outcome |
+|---|---|---|---|
+| `trk`: fixed 38 / 100 `buf_4` stages | 1.864 / 2.540 / 3.636 | 4.861 / 6.633 / 9.499 | in band at three points; recommended for 45-point test |
+| `s25`: fixed 14 / 39 `clkdlybuf4s25_1` | 1.748 / - / 4.064 | 4.748 / - / 11.064 | 45-point miss |
+| `s50`: fixed 7 / 18 `clkdlybuf4s50_1` | 1.885 / 2.710 / 4.584 | 4.745 / 6.853 / 11.573 | 45-point miss |
+| `cal-s25`: 10 / 31 `s25` one-shot calibrating `trkcal` | 1.557 / 2.111 / 3.117 | 3.941 / 5.359 / 9.355 | release floor miss |
+
+Sources: `trk`
+[`lt-20261229-102207-069213`](../../sim/lockdet-timing/phase/records/lt-20261229-102207-069213.json);
+fixed `s25` / `s50`, the [phase campaign](../../sim/lockdet-timing/phase/README.md#full-pvt-grid)
+(their extremes are the ff and ss points; `s25` has no nominal row quoted);
+`cal-s25`, REF values from the section below.
+
+**REF and FBCLK.** `cal-s25` is measured on both: FBCLK widths are
+1.557 / 2.112 / 3.117 and 3.955 / 5.361 / 9.354, taps 3/3/3 and 9/9/11.
+The fixed chains have no taps and were simulated on one input. Their `W` for
+REF and for FBCLK is taken as the row above, assuming identical copies with
+the same input slew, load and layout. That is an assumption to measure.
+
+Scaling `trk` delays, the release endpoints allow a factor of 4.5/4.861 =
+0.926 to 10.0/9.499 = 1.053 (acquisition 0.805 to 1.100). At the three points
+`max(W_acq)` 3.636 < `min(W_rel)` 4.861 and `max(W_rel)` 9.499 < 12 ns.
+
+**`buf_4`-timed source for `trkcal` (stays within DR-017; calculation only).**
+No such source is built, so no loaded interval or selected tap is measured.
+Model: interval `I = k * D`, where `D` is the `trk` release delay (4.861 /
+6.633 / 9.499), and `W = I + e`, where `e` is width minus interval in the
+`cal-s25` records: +0.071..+0.085 ns (ff), -0.037..-0.035 (tt), +0.381 (ss).
+Holding `e` fixed, `k` must lie in (4.5 - 0.071)/4.861 = 0.911 to
+(10 - 0.381)/9.499 = 1.013. But `e` depends on the selected tap. Allowing one
+tap (0.397 ns at ff, 0.780 ns at ss) against each limit gives `k >= 0.993`
+and `k <= 0.931`: no `k`. This is a bound on an allowance, not a measured
+miss. The candidate is uncharacterized, and has no shown PVT advantage over
+the direct chain that provides its time.
+
+**Excluded, and on what basis.**
+
+- The `cal-s25` topology, uniformly rescaled: release spread 2.374 > 2.222.
+- Fixed `clkdlybuf4s25_1` / `s50` chains: release spread 2.26-2.44.
+- Counting periods of the `wdb` `buf_1` ring: its 45-point tick spread is
+  161.4-371.2 ns, 2.30x.
+- Fractions of the `REF` period or high time: 25x and 58x, above.
+
+**Not characterized:** the `buf_4`-timed source above; delays that difference
+unlike cells to cancel spread; other cells (local two-point probes gave
+`inv_1` 2.09x and `nand2_1` 2.07x, see the phase campaign); non-standard-cell
+references.
+
+### Assumptions, REF extremes and open measurements
+
+- **Load.** Each `trk` tap drove 10 fF. Flop pins and routing are not included.
+  Wire load raises delay, which eats the slow margin (0.50 ns release).
+- **Quantization.** None: the stage count is fixed, and cannot be trimmed.
+- **Capture timing.** `W` is equated with chain delay, assuming setup/hold and
+  clock-to-Q offsets cancel between the compared arms. Not validated.
+- **REF frequency and duty.** The delay does not depend on either by design.
+  The stimulus was 250 ns period, 100 ns high; 1 and 25 MHz and 30/70% are
+  unmeasured. Pulses must also survive the chain: at nominal the falling
+  release delay is 10.041 ns
+  ([`lt-20261222-030705-991480`](../../sim/lockdet-timing/phase/records/lt-20261222-030705-991480.json)),
+  3.4 ns longer than rising, which narrows a low pulse (12 ns minimum at
+  25 MHz). Falling widths are not the DR-017 selection basis.
+- **PVT and mismatch.** 42 grid points and local mismatch are unmeasured.
+  Extremes of `buf_4` need not fall where the other chains' did.
+
+**Falsification check.** Reject the fixed chain if, on the loaded circuit over
+the 45-point grid, any rising `W_acq` or `W_rel` on either input leaves its
+band or a strict inequality fails, or if local mismatch exceeds the margin
+left at an extreme (today 0.364 ns acquisition, 0.361 ns fast release,
+0.501 ns slow release).
+
 ## Internal calibration source
 
 **MISS for the tested source, confirmed on the batch path. #845 cannot
@@ -352,3 +445,4 @@ Phase evidence: `sim/lockdet-timing/phase/README.md`.
 * Standalone LOCK still needs a timing source that holds the windows over PVT.
   The loaded internal source above missed the release floor. Recalibration,
   code qualification and assembled-circuit validation remain open under #260.
+  The proposed response is DR-020 and #901 (see the recommendation above).
