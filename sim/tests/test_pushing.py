@@ -12,8 +12,9 @@ and later verifies the derived section.
 `MakeVctrlTablesTests` covers `sim/vco-2x-iq-scan/analysis/make_vctrl_tables.py`,
 which reads the same **Swept-axis measurements** table through the shared
 `sim/analysis_common.parse_swept_table`: the committed stage-1 scan must
-re-derive the per-corner VCTRL brackets both graded manifests carry, and a
-corner or record the table cannot support must be reported, never dropped.
+re-derive the per-corner VCTRL brackets every graded manifest carries (25,
+50 and 100 MHz output), and a corner or record the table cannot support
+must be reported, never dropped.
 
     python3 -m unittest discover -s sim/tests -v
 """
@@ -44,11 +45,12 @@ VCTRL_TABLES_PATH = (
 SCAN_RECORD = (
     REPO_ROOT / "sim" / "vco-2x-iq-scan" / "records" / "20261110-175901-04538e4.md"
 )
-#: The two graded manifests whose `measure.sweep.per_point` the stage-1 scan
+#: The graded manifests whose `measure.sweep.per_point` the stage-1 scan
 #: record was turned into, keyed by the target output frequency each took.
 GRADED_MANIFESTS = {
     25e6: REPO_ROOT / "sim" / "vco-2x-iq-25mhz" / "testbench" / "tb.json",
     50e6: REPO_ROOT / "sim" / "vco-2x-iq-50mhz" / "testbench" / "tb.json",
+    100e6: REPO_ROOT / "sim" / "vco-2x-iq-100mhz" / "testbench" / "tb.json",
 }
 
 # sim/vco-supply-pushing/analysis/ is not an importable package (the slug
@@ -393,11 +395,11 @@ class MakeVctrlTablesTests(unittest.TestCase):
         path.write_text(text)
         return str(path)
 
-    def test_the_committed_scan_reproduces_both_graded_manifests(self):
-        # The stage-1 scan record is what the two graded campaigns' per-corner
+    def test_the_committed_scan_reproduces_every_graded_manifest(self):
+        # The stage-1 scan record is what the graded campaigns' per-corner
         # VCTRL brackets were derived from (sim/README.md, `vco-2x-iq-scan`);
         # the shared parser must re-derive exactly the brackets the private
-        # one committed, at both target frequencies.
+        # one committed, at every target frequency.
         for target_hz, manifest in GRADED_MANIFESTS.items():
             with self.subTest(target_hz=target_hz):
                 committed = json.loads(manifest.read_text())["measure"]["sweep"]

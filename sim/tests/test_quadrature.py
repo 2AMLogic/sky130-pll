@@ -10,6 +10,7 @@ from dataclasses import replace
 import json
 import shlex
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from harness import cli, corners, measure, records_guard, report_measure  # noqa: E402
 from harness.corners import PvtPoint
+from harness import runner
 from harness.runner import PointResult
+from test_harness import _render_record  # noqa: E402
 from test_measure import square_wave  # noqa: E402
 
 F = 25e6
@@ -100,6 +103,56 @@ class QuadratureTests(unittest.TestCase):
         m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": [0.0] * len(t)})
         self.assertEqual(m.quad.grade, "FAIL")
         self.assertIsNone(m.quad.offset_mean_deg)
+
+    def test_doubled_quad_node_fails_in_open_loop(self):
+        # CLK90 at twice CLK's frequency puts two rising edges in every
+        # complete CLK cycle. The open-loop reducer used to take the first and
+        # skip the rest. Use all three DR-010 benches with a 90-degree first lag.
+        for mhz in (25, 50, 100):
+            with self.subTest(mhz=mhz):
+                path = SIM_DIR / f"vco-2x-iq-{mhz}mhz" / "testbench" / "tb.json"
+                spec = measure.MeasureSpec.from_manifest(json.loads(path.read_text()))
+                self.assertFalse(spec.require_lock)
+                freq_hz = mhz * 1e6
+                waves = {"duration_s": spec.tran_stop_s, "step_s": STEP}
+                t, ref = square_wave(freq_hz=freq_hz, **waves)
+                _, q2 = square_wave(freq_hz=2 * freq_hz, t0_s=0.25 / freq_hz, **waves)
+                result = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q2}).quad
+                self.assertTrue(result.freq_in_band)
+                self.assertEqual(result.grade, "FAIL")
+                self.assertIn("expected exactly one CLK90 rising edge", " ".join(result.reasons))
+
+    def test_stopped_quad_node_fails_in_open_loop(self):
+        # CLK90 held low from 550 ns: the settled CLK cycles after that carry
+        # no CLK90 edge. The open-loop reducer used to skip them and grade the
+        # paired remainder PASS (PR #882 review).
+        spec = _spec(window_deg=54, target_freq_hz=F)
+        t, ref, q = _waves(90.0)
+        q = [0.0 if ti >= 550e-9 else v for ti, v in zip(t, q)]
+        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q})
+        self.assertEqual(m.quad.grade, "FAIL")
+        self.assertTrue(any("exactly one" in r for r in m.quad.reasons), m.quad.reasons)
+        # The paired cycles are still reported as data; they cannot pass.
+        self.assertIsNotNone(m.quad.offset_mean_deg)
+        self.assertLess(m.quad.n_cycles, m.quad.n_complete_cycles)
+
+    def test_every_complete_cycle_paired_still_passes_in_open_loop(self):
+        spec = _spec(window_deg=54, target_freq_hz=F)
+        t, ref, q = _waves(92.0)
+        m = measure.measure_trace(t, ref, spec, 1.8, extra={"clk90": q})
+        self.assertEqual(m.quad.grade, "PASS", m.quad.reasons)
+        self.assertEqual(m.quad.n_cycles, m.quad.n_complete_cycles)
+
+    def test_both_outputs_stopping_before_the_end_fail_but_keep_their_rate(self):
+        spec = _spec(window_deg=72, target_freq_hz=F)
+        t, ref, q = _waves(90.0)
+        ref = [v if x < 550e-9 else 0.0 for x, v in zip(t, ref)]
+        q = [v if x < 550e-9 else 0.0 for x, v in zip(t, q)]
+        r = measure.measure_quadrature(t, ref, q, spec, 1.8)
+        self.assertEqual((r.n_cycles, r.grade), (r.n_complete_cycles, "FAIL"))
+        self.assertAlmostEqual(r.freq_hz, F, delta=F * 1e-3)
+        self.assertTrue(r.freq_in_band)
+        self.assertIn("v(clk) is not continuous", r.reasons[0])
 
     def test_quad_nodes_are_dumped(self):
         spec = _spec()
@@ -275,6 +328,198 @@ class PerPointSweepTests(unittest.TestCase):
                 "node": "clk", "tran_step": "50p", "tran_stop": "1n",
                 "sweep": {"source": "V2", "values": [1, 2], "per_point": {"x": [1]}},
             }})
+
+
+class GradedRowSelectionTests(unittest.TestCase):
+    """The graded row is chosen by CLK frequency before its quadrature is read."""
+
+    def _bench(self, mhz=100):
+        path = SIM_DIR / f"vco-2x-iq-{mhz}mhz" / "testbench" / "tb.json"
+        spec = measure.MeasureSpec.from_manifest(json.loads(path.read_text()))
+        return spec, {"duration_s": spec.tran_stop_s, "step_s": STEP}
+
+    def _render(self, frequencies, *, alternate_lag=False):
+        spec, waves = self._bench()
+        measurements = []
+        for clk_hz, clk90_hz in frequencies:
+            times, clk = square_wave(freq_hz=clk_hz or 100e6, **waves)
+            if not clk_hz:
+                clk = [0.0] * len(times)
+            if alternate_lag and clk_hz == 100e6:
+                # Use integer sample indices on the 50 ps grid for exact
+                # 10 ns CLK periods and alternating 0.5 ns / 4.5 ns lags.
+                clk = [1.8 if i % 200 < 100 else 0.0 for i in range(len(times))]
+                # Half of each 14 ns / 6 ns CLK90 period is high.
+                clk90 = [1.8 if 10 <= i % 400 < 150 or 290 <= i % 400 < 350 else 0.0
+                         for i in range(len(times))]
+            elif clk90_hz:
+                _, clk90 = square_wave(freq_hz=clk90_hz, t0_s=2.5e-9, **waves)
+            else:
+                clk90 = [0.0] * len(times)
+            measurements.append(measure.measure_trace(times, clk, spec, 1.8, extra={"clk90": clk90}))
+        result = PointResult(PvtPoint("tt", 27, 1.8), True, "synthetic traces", tuple(measurements))
+        lines = []
+        report_measure._render_quadrature_tables(lines.append, [result], spec)
+        return "\n".join(lines)
+
+    def test_each_paired_offset_must_fit_the_window_even_when_the_mean_passes(self):
+        bracket = [(95e6, 95e6), (100e6, 100e6), (106e6, 106e6)]
+        for alternate, tally in ((False, 1), (True, 0)):
+            with self.subTest(alternate=alternate):
+                text = self._render(bracket, alternate_lag=alternate)
+                swept, graded = text.split("**Graded point per PVT point**")
+                self.assertIn("| 0.8346 | 100 MHz |", graded)
+                self.assertIn(f"Quadrature tally: {tally}/1 PVT points pass", graded)
+                if alternate:
+                    self.assertIn("91.8 [18.0..162.0]", swept)
+                    self.assertIn("| 91.8 | 50.0% | 50.0% | **FAIL** |", graded)
+                    self.assertIn("outside 90 +/- 54 deg", graded)
+                else:
+                    self.assertIn("| 50.0% | 50.0% | PASS |", graded)
+
+    def test_one_reference_edge_cannot_establish_a_period(self):
+        spec, waves = self._bench()
+        times, clk = square_wave(freq_hz=100e6, t0_s=795e-9, **waves)
+        _, clk90 = square_wave(freq_hz=100e6, t0_s=797.5e-9, **waves)
+        m = measure.measure_trace(times, clk, replace(spec, min_edges=1), 1.8,
+                                  extra={"clk90": clk90})
+        self.assertIsNone(m.quad.freq_hz)
+        self.assertEqual(m.quad.grade, "FAIL")
+        self.assertEqual(m.quad.n_complete_cycles, 0)
+
+    def test_unmeasured_phase_at_the_nearest_clk_is_a_quadrature_failure(self):
+        for clk90_hz, duty, reason in (
+            (0, "-", "v(clk90) has 0"),
+            (200e6, "50.0%", "exactly one CLK90 rising edge"),
+        ):
+            with self.subTest(clk90_hz=clk90_hz):
+                text = self._render([(95e6, 95e6), (100e6, clk90_hz), (106e6, 106e6)])
+                swept, graded = text.split("**Graded point per PVT point**")
+                self.assertNotIn("no oscillation", swept)
+                self.assertEqual(swept.count("| yes | PASS |"), 2)
+                cells = f"| 0.8346 | 100 MHz | - | 50.0% | {duty} |"
+                self.assertIn(f"{cells} yes | FAIL |", swept)
+                self.assertIn(f"{cells} **FAIL** |", graded)
+                self.assertIn(reason, graded)
+                self.assertIn("Quadrature tally: 0/1 PVT points pass", graded)
+
+    def test_too_few_clk_edges_give_no_frequency_to_select_by(self):
+        spec, waves = self._bench()
+        late = []
+        for t0 in (0.0, 2.5e-9):
+            times, v = square_wave(freq_hz=100e6, t0_s=t0, **waves)
+            late.append([y if x >= 778e-9 else 0.0 for x, y in zip(times, v)])
+        m = measure.measure_trace(times, late[0], spec, 1.8, extra={"clk90": late[1]})
+        self.assertFalse(m.oscillating)
+        self.assertIsNone(m.quad.freq_hz)
+        self.assertEqual(m.quad.grade, "FAIL")
+
+    def test_incomplete_dumps_cannot_promote_a_passing_neighbour(self):
+        for failure in ("missing", "invalid encoding", "read error"):
+            with self.subTest(failure=failure):
+                self._check_incomplete_dump(failure)
+
+    def test_corrupt_dumps_cannot_promote_a_passing_neighbour(self):
+        # Both corruptions used to look like a measured dead CLK. Repeat the
+        # nonfinite case on all three graded manifest configurations.
+        for mhz, failure in ((25, "nan"), (50, "nan"), (100, "nan"), (100, "sparse")):
+            with self.subTest(mhz=mhz, failure=failure):
+                self._check_incomplete_dump(failure, mhz=mhz, reason_contains="incomplete evidence")
+
+    def test_truncating_one_row_cannot_hide_an_extra_clk90_edge(self):
+        for middle, detail, tally in (
+            ("valid", "| 0.8346 | 100 MHz |", 1),
+            ("extra edge", "38 of 39 complete CLK cycles pair", 0),
+            ("truncated pair", "incomplete bracket", 0),
+        ):
+            with self.subTest(middle=middle):
+                _, _, _, graded = self._reduce_dump_bracket(middle, paired=True)
+                self.assertIn(detail, graded)
+                self.assertIn(f"Quadrature tally: {tally}/1 PVT points pass", graded)
+
+    def _check_incomplete_dump(self, failure, *, mhz=100, reason_contains=None):
+        spec, result, swept, graded = self._reduce_dump_bracket(failure, mhz)
+        self.assertFalse(result.passed)
+        self.assertEqual(len(result.measurements), 1)
+        self.assertEqual(swept.count("| yes | PASS |"), 1)
+        self.assertEqual(swept.count("| not measured |"), 2)
+        self.assertNotIn("no oscillation", swept)
+        prefix = f"{result.point.corner_id}-"
+        resolved = spec.resolved(prefix)
+        names = measure.waveform_names(resolved, prefix)
+        self.assertIn(names[1], graded)
+        missing = ", ".join(measure._fmt_sweep_v(sp.value) for sp in resolved.sweep[1:])
+        self.assertIn(f"VCTRL {missing} V not measured", graded)
+        self.assertIn("Quadrature tally: 0/1 PVT points pass", graded)
+        if reason_contains is not None:
+            self.assertIn(reason_contains, result.reason)
+
+    def _reduce_dump_bracket(self, middle, mhz=100, *, paired=False):
+        spec, waves = self._bench(mhz)
+        point = PvtPoint("tt", 27, 1.8)
+        prefix = f"{point.corner_id}-"
+        names = measure.waveform_names(spec.resolved(prefix), prefix)
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, (name, scale) in enumerate(zip(names, (0.95, 1.0, 1.06))):
+                path = Path(tmp) / name
+                hz = mhz * 1e6 * scale
+                times, clk = square_wave(freq_hz=hz, **waves)
+                _, clk90 = square_wave(freq_hz=hz, t0_s=0.25 / hz, **waves)
+                if i == 1:
+                    if middle == "missing":
+                        continue
+                    if middle == "invalid encoding":
+                        path.write_bytes(b"\xff")
+                        continue
+                    if middle == "read error":
+                        path.mkdir()
+                        continue
+                    if middle == "nan":
+                        clk = [float("nan")] * len(times)
+                    if middle == "flat":
+                        clk = [0.0] * len(times)
+                if paired:
+                    rows = [f"{x:.8e} {a:.8e} {x:.8e} {b:.8e} {x:.8e} 0"
+                            for x, a, b in zip(times, clk, clk90)]
+                    if i == 1 and middle in ("extra edge", "truncated pair"):
+                        # One extra CLK90 pulse during its low half-cycle.
+                        # Removing the CLK2X pair leaves the pulse in column 4.
+                        glitch = round(608.5e-9 / STEP)
+                        fields = rows[glitch].split()
+                        fields[3] = "1.8"
+                        if middle == "truncated pair":
+                            fields = fields[:-2]
+                        rows[glitch] = " ".join(fields)
+                else:
+                    rows = [f"{x:.8e} {a:.8e} {b:.8e} 0" for x, a, b in zip(times, clk, clk90)]
+                if i == 1 and middle == "sparse":
+                    rows = [rows[0], rows[-1]]
+                path.write_text("\n".join(rows) + "\n")
+            ms, passed, reason = runner._reduce_measurements(spec, 1.8, Path(tmp), prefix)
+        result = PointResult(point, passed, reason, ms)
+        text = _render_record(
+            slug=f"vco-2x-iq-{mhz}mhz", claim="synthetic bracket",
+            spec_rows_line="DR-010", points=[point], results=[result],
+            methodology_note="synthetic traces", analysis="transient", spec=spec,
+        )
+        quadrature = text.split("**CLK/CLK90 quadrature**", 1)[1]
+        swept, graded = quadrature.split("**Graded point per PVT point**", 1)
+        return spec, result, swept, graded
+
+    def test_sampled_clocks_preserve_the_frequency_selection(self):
+        for middle, selected, dead in (("valid", "0.8346", 0), ("flat", "0.8286", 1)):
+            with self.subTest(middle=middle):
+                _, result, swept, graded = self._reduce_dump_bracket(middle)
+                self.assertTrue(result.passed, result.reason)
+                self.assertEqual(len(result.measurements), 3)
+                self.assertEqual(swept.count("no oscillation"), dead)
+                self.assertIn(f"| {selected} |", graded)
+                self.assertIn("Quadrature tally: 1/1 PVT points pass", graded)
+
+    def test_a_dead_clk_row_is_still_no_oscillation_and_cannot_be_graded(self):
+        text = self._render([(0, 0), (100e6, 100e6), (106e6, 106e6)])
+        self.assertEqual(text.count("no oscillation"), 1)
+        self.assertIn("Quadrature tally: 1/1 PVT points pass", text)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,291 @@
+{
+  "schema": "sky130-pll.harness.tb/1",
+  "claim": "Graded transistor-level measurement of the DR-010 I/Q divide-by-2 driven by the open-loop 2x VCO at 100 MHz output (200 MHz VCO), the stretch point DR-010's evidence section names: CLK-to-CLK90 offset and both duty cycles measured from simulated waveforms over the ratified DR-003 PVT set, graded against the DRAFT consumer window 90 +/- 54 deg and the DRAFT 45-55% duty bound (issue #858, follow-up to #422, parent #332). Simulated, not measured silicon; thresholds unratified; ratifies nothing; spec rows 2, 14 and 15 stay DRAFT.",
+  "spec_rows": [],
+  "spec_rows_note": "Follow-up to the DR-010 interface evidence (#332, #422); claims no spec row.",
+  "schematic": "../../vco-2x-iq-scan/testbench/tb_vco_2x_iq.sch",
+  "corner_pattern": "(\\.lib\\s+\\S*sky130\\.lib\\.spice\\s+)(\\w+)",
+  "supply_pattern": "(V1 VDD GND )([0-9.]+)",
+  "process_corners": [
+    "tt",
+    "ff",
+    "ss",
+    "sf",
+    "fs"
+  ],
+  "temps_c": [
+    -40,
+    27,
+    125
+  ],
+  "supply_nominal": 1.8,
+  "supply_tolerance": 0.1,
+  "measure": {
+    "node": "clk",
+    "tran_step": "50p",
+    "tran_stop": "800n",
+    "settle_from": "400n",
+    "threshold_frac": 0.5,
+    "hysteresis_frac": 0.15,
+    "min_edges": 4,
+    "ic": [
+      "v(xxxvco.ring0)=0"
+    ],
+    "uic": true,
+    "require_oscillation": false,
+    "min_oscillating_points": 0,
+    "timeout_s": 3600,
+    "extra_nodes": [
+      "clk90",
+      "clk2x"
+    ],
+    "sweep": {
+      "source": "V2",
+      "quantity": "VCTRL",
+      "values": [
+        0.794,
+        0.8,
+        0.806
+      ],
+      "per_point": {
+        "ff_-40c_1.62v": [
+          0.8179,
+          0.8239,
+          0.8299
+        ],
+        "ff_-40c_1.80v": [
+          0.8239,
+          0.8299,
+          0.8359
+        ],
+        "ff_-40c_1.98v": [
+          0.8349,
+          0.8409,
+          0.8469
+        ],
+        "ff_125c_1.62v": [
+          0.7841,
+          0.7901,
+          0.7961
+        ],
+        "ff_125c_1.80v": [
+          0.8031,
+          0.8091,
+          0.8151
+        ],
+        "ff_125c_1.98v": [
+          0.8225,
+          0.8285,
+          0.8345
+        ],
+        "ff_27c_1.62v": [
+          0.796,
+          0.802,
+          0.808
+        ],
+        "ff_27c_1.80v": [
+          0.8084,
+          0.8144,
+          0.8204
+        ],
+        "ff_27c_1.98v": [
+          0.824,
+          0.83,
+          0.836
+        ],
+        "fs_-40c_1.62v": [
+          0.8795,
+          0.8855,
+          0.8915
+        ],
+        "fs_-40c_1.80v": [
+          0.8818,
+          0.8878,
+          0.8938
+        ],
+        "fs_-40c_1.98v": [
+          0.89,
+          0.896,
+          0.902
+        ],
+        "fs_125c_1.62v": [
+          0.8431,
+          0.8491,
+          0.8551
+        ],
+        "fs_125c_1.80v": [
+          0.8595,
+          0.8655,
+          0.8715
+        ],
+        "fs_125c_1.98v": [
+          0.8781,
+          0.8841,
+          0.8901
+        ],
+        "fs_27c_1.62v": [
+          0.8558,
+          0.8618,
+          0.8678
+        ],
+        "fs_27c_1.80v": [
+          0.8655,
+          0.8715,
+          0.8775
+        ],
+        "fs_27c_1.98v": [
+          0.8797,
+          0.8857,
+          0.8917
+        ],
+        "sf_-40c_1.62v": [
+          0.8131,
+          0.8191,
+          0.8251
+        ],
+        "sf_-40c_1.80v": [
+          0.8131,
+          0.8191,
+          0.8251
+        ],
+        "sf_-40c_1.98v": [
+          0.8199,
+          0.8259,
+          0.8319
+        ],
+        "sf_125c_1.62v": [
+          0.7646,
+          0.7706,
+          0.7766
+        ],
+        "sf_125c_1.80v": [
+          0.7811,
+          0.7871,
+          0.7931
+        ],
+        "sf_125c_1.98v": [
+          0.7999,
+          0.8059,
+          0.8119
+        ],
+        "sf_27c_1.62v": [
+          0.7858,
+          0.7918,
+          0.7978
+        ],
+        "sf_27c_1.80v": [
+          0.7934,
+          0.7994,
+          0.8054
+        ],
+        "sf_27c_1.98v": [
+          0.8055,
+          0.8115,
+          0.8175
+        ],
+        "ss_-40c_1.62v": [
+          0.8751,
+          0.8811,
+          0.8871
+        ],
+        "ss_-40c_1.80v": [
+          0.8724,
+          0.8784,
+          0.8844
+        ],
+        "ss_-40c_1.98v": [
+          0.8764,
+          0.8824,
+          0.8884
+        ],
+        "ss_125c_1.62v": [
+          0.8249,
+          0.8309,
+          0.8369
+        ],
+        "ss_125c_1.80v": [
+          0.839,
+          0.845,
+          0.851
+        ],
+        "ss_125c_1.98v": [
+          0.8561,
+          0.8621,
+          0.8681
+        ],
+        "ss_27c_1.62v": [
+          0.8473,
+          0.8533,
+          0.8593
+        ],
+        "ss_27c_1.80v": [
+          0.8514,
+          0.8574,
+          0.8634
+        ],
+        "ss_27c_1.98v": [
+          0.8618,
+          0.8678,
+          0.8738
+        ],
+        "tt_-40c_1.62v": [
+          0.8455,
+          0.8515,
+          0.8575
+        ],
+        "tt_-40c_1.80v": [
+          0.8466,
+          0.8526,
+          0.8586
+        ],
+        "tt_-40c_1.98v": [
+          0.8543,
+          0.8603,
+          0.8663
+        ],
+        "tt_125c_1.62v": [
+          0.8032,
+          0.8092,
+          0.8152
+        ],
+        "tt_125c_1.80v": [
+          0.8198,
+          0.8258,
+          0.8318
+        ],
+        "tt_125c_1.98v": [
+          0.8388,
+          0.8448,
+          0.8508
+        ],
+        "tt_27c_1.62v": [
+          0.8199,
+          0.8259,
+          0.8319
+        ],
+        "tt_27c_1.80v": [
+          0.8286,
+          0.8346,
+          0.8406
+        ],
+        "tt_27c_1.98v": [
+          0.8419,
+          0.8479,
+          0.8539
+        ]
+      }
+    },
+    "quadrature": {
+      "ref": "clk",
+      "quad": "clk90",
+      "target_deg": 90,
+      "window_deg": 54,
+      "duty_min": 0.45,
+      "duty_max": 0.55,
+      "target_freq_hz": 100000000.0,
+      "freq_tolerance": 0.1
+    }
+  },
+  "methodology_note": "Stage 3 of the issue #422 campaign, 100 MHz output (the DR-010 stretch point, issue #858). Per-corner VCTRL brackets (3 values, 6 mV apart) come from sim/vco-2x-iq-scan/analysis/make_vctrl_tables.py applied to the stage-1 scan record at --target-hz 100e6; the estimate only picks where to look, and the graded row per PVT point is the measured bracket value whose CLK frequency is nearest 100 MHz and within +/-10% (a point with none is a recorded FAIL, not dropped). Window 90 +/- 54 deg is the consumer input recorded on #332 for this stretch point, before pad, skew and jitter terms (1 ns of those removes 36 deg per side; 1 deg = 27.8 ps at 100 MHz); duty bound 45-55% is spec row 14 (DRAFT), applied to both CLK and CLK90. 10 fF stand-in load on CLK and CLK90 (an assumption; real loads are #859). One operator-authorized 45-point run on the batch fleet (ruling on #858, 2026-12-26); a miss is recorded as a miss and no window or bound is relaxed.",
+  "analysis": "transient per swept VCTRL value (`tran 50p 800n uic`) with RESETB released at 60 ns"
+}

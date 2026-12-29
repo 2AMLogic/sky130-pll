@@ -340,9 +340,13 @@ class MeasureBatchResumeTests(unittest.TestCase):
         man = dict(manifest("clk-output"), process_corners=["tt", "ss"],
                    temps_c=[27], supply_tolerance=0.0)
         self.harness = _Harness(Path(tmp.name), manifest=man)
-        times, values = square_wave(freq_hz=250e6, duration_s=200e-9, step_s=50e-12)
+        spec = measure_mod.MeasureSpec.from_manifest(man)
+        times, values = square_wave(
+            freq_hz=250e6, duration_s=spec.tran_stop_s,
+            step_s=measure_mod.parse_spice_time(spec.tran_step),
+        )
         dump = "".join(f"{t:.9e} {v:.9e}\n" for t, v in zip(times, values))
-        self.fleet = BufferedClkFakeKlt(measure_mod.MeasureSpec.from_manifest(man), dump)
+        self.fleet = BufferedClkFakeKlt(spec, dump)
 
     def run_campaign(self, *args):
         batch = functools.partial(K.CpBatchBackend, klt="klt", runner=self.fleet,

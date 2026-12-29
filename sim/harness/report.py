@@ -48,6 +48,7 @@ from .report_cp import (
 from .report_measure import (
     _accuracy_line,
     _format_transition,
+    _quadrature_measurement_cells,
     _render_loaded_iq_points,
     _render_mc_trials_table,
     _render_measured_points_table,

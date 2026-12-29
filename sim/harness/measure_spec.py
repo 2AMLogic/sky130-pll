@@ -33,18 +33,13 @@ from dataclasses import dataclass, field, replace
 # every `tran` in the block.
 COMPLETION_MARKER = "sim/harness: analysis complete"
 
-_SUFFIXES = {
-    "f": 1e-15,
-    "p": 1e-12,
-    "n": 1e-9,
-    "u": 1e-6,
-    "m": 1e-3,
-    "k": 1e3,
-    "meg": 1e6,
-    "g": 1e9,
-    "t": 1e12,
+_SUFFIX_EXPONENT = {
+    "": 0, "f": -15, "p": -12, "n": -9, "u": -6, "m": -3,
+    "k": 3, "meg": 6, "g": 9, "t": 12,
 }
-_TIME_RE = re.compile(r"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z]*)\s*$")
+_TIME_RE = re.compile(
+    r"^\s*([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))(?:[eE]([+-]?[0-9]+))?\s*([a-zA-Z]*)\s*$"
+)
 
 
 class MeasureError(ValueError):
@@ -69,15 +64,26 @@ def parse_spice_literal(text: str | float | int, *, kind: str = "time") -> float
     m = _TIME_RE.match(text)
     if not m:
         raise MeasureError(f"not a SPICE {kind} literal: {text!r}")
-    value, suffix = float(m.group(1)), m.group(2).lower()
-    if not suffix:
-        return value
-    if suffix.startswith("meg"):
-        return value * _SUFFIXES["meg"]
-    scale = _SUFFIXES.get(suffix[0])
-    if scale is None:
+    coefficient, exponent, suffix = m.groups()
+    suffix = suffix.lower()
+    suffix_exponent = _SUFFIX_EXPONENT.get("meg" if suffix.startswith("meg") else suffix[:1])
+    if suffix_exponent is None:
         raise MeasureError(f"unknown SPICE {kind} suffix in {text!r}")
-    return value * scale
+
+    # ngspice INPevaluate accumulates all coefficient digits before applying
+    # one decimal exponent. float("800.275") * 1e-9 rounds differently from
+    # 800275 * 1e-12, enough to select a different linearize endpoint.
+    whole, _, fraction = coefficient.lstrip("+-").partition(".")
+    mantissa = 0.0
+    for digit in whole + fraction:
+        # Preserve INPevaluate's binary64 operation order for long literals.
+        mantissa = (10.0 * mantissa + ord(digit)) - ord("0")
+    power = int(exponent or 0) + suffix_exponent - len(fraction)
+    try:
+        factor = 10.0 ** power
+    except OverflowError:
+        factor = float("inf")
+    return (-mantissa if coefficient.startswith("-") else mantissa) * factor
 
 
 def parse_spice_time(text: str | float | int) -> float:

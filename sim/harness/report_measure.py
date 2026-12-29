@@ -401,14 +401,31 @@ def _render_sweep_tables(a, results, spec) -> None:
     )
 
 
+def _quadrature_measurement_cells(qr, *, show_range: bool = False) -> str:
+    offset = "-"
+    if qr.offset_mean_deg is not None:
+        offset = f"{qr.offset_mean_deg:.1f}"
+        if show_range:
+            offset += f" [{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}]"
+    duty_ref = f"{qr.duty_ref:.1%}" if qr.duty_ref is not None else "-"
+    duty_quad = f"{qr.duty_quad:.1%}" if qr.duty_quad is not None else "-"
+    return f"{format_hz(qr.freq_hz)} | {offset} | {duty_ref} | {duty_quad}"
+
+
 def _render_quadrature_tables(a, results, spec) -> None:
     """CLK/CLK90 offset + duty tables for a `measure.quadrature` manifest (issue #422).
 
     First every swept value (nothing dropped), then one graded row per PVT
-    point: the swept value whose `f_out` is nearest the manifest's
-    `target_freq_hz`. A point with no swept value inside the frequency
-    tolerance is reported UNGRADED-NO-TARGET-FREQUENCY and counts as a miss in
-    the tally -- it is never omitted.
+    point: the swept value whose measured `f_out` is nearest the manifest's
+    `target_freq_hz`, chosen before that row's quadrature is read -- so a
+    CLK90 that stopped or doubled at the nearest value is that point's FAIL,
+    not a reason to grade a passing neighbour instead (PR #882 review). A
+    swept value whose `clk` itself did not oscillate has no frequency to
+    compare and is listed as such. A point with no swept value inside the
+    frequency tolerance is reported as a miss in the tally -- it is never
+    omitted. A point with any swept value unmeasured (a missing or unreadable
+    dump, or one with unusable samples) is a miss too: which value is nearest
+    is then unknown, so no measured neighbour is graded in its place.
     """
     q = spec.quadrature
     a("")
@@ -424,21 +441,28 @@ def _render_quadrature_tables(a, results, spec) -> None:
         best = None
         for sp, m in zip(sweep, r.measurements):
             qr = m.quad
-            if qr is None or qr.offset_mean_deg is None:
+            if qr is None or qr.freq_hz is None:
                 a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | - | - | - | - | - | no oscillation |")
                 continue
             band = "-" if qr.freq_in_band is None else ("yes" if qr.freq_in_band else "no")
             a(
                 f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-                f"{format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} "
-                f"[{qr.offset_min_deg:.1f}..{qr.offset_max_deg:.1f}] | "
-                f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | {band} | {qr.grade} |"
+                f"{_quadrature_measurement_cells(qr, show_range=True)} | {band} | {qr.grade} |"
             )
-            if qr.freq_hz is not None and q.target_freq_hz:
+            if q.target_freq_hz:
                 err = abs(qr.freq_hz - q.target_freq_hz)
                 if best is None or err < best[0]:
                     best = (err, sp, qr)
-        graded.append((p, best))
+        missing = sweep[len(r.measurements):]
+        for sp in missing:
+            a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | - | - | - | - | - | not measured |")
+        incomplete = None
+        if missing:
+            values = ", ".join(_fmt_sweep_v(sp.value) for sp in missing)
+            why = r.reason.replace("|", "/").replace("\n", " ")
+            incomplete = f"incomplete bracket, VCTRL {values} V not measured: {why}"
+            best = None
+        graded.append((p, best, incomplete))
     a("")
     a(f"- **Graded point per PVT point** (swept value nearest {format_hz(q.target_freq_hz)}; "
       f"must be within +/-{q.freq_tolerance * 100:g}% to count):")
@@ -446,7 +470,11 @@ def _render_quadrature_tables(a, results, spec) -> None:
     a("  | Corner | Temp (C) | Supply (V) | VCTRL (V) | f_out | Offset (deg) | CLK duty | CLK90 duty | Verdict | Why |")
     a("  |---|---|---|---|---|---|---|---|---|---|")
     n_pass = 0
-    for p, best in graded:
+    for p, best, incomplete in graded:
+        if incomplete:
+            a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | - | - | - | - | - | **FAIL** | "
+              f"{incomplete} |")
+            continue
         if best is None or not best[2].freq_in_band:
             f_txt = format_hz(best[2].freq_hz) if best else "-"
             a(f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | - | {f_txt} | - | - | - | **FAIL** | "
@@ -457,8 +485,7 @@ def _render_quadrature_tables(a, results, spec) -> None:
         n_pass += ok
         a(
             f"  | {p.corner} | {p.temp_c:g} | {p.supply_v:.2f} | {_fmt_sweep_v(sp.value)} | "
-            f"{format_hz(qr.freq_hz)} | {qr.offset_mean_deg:.1f} | "
-            f"{(qr.duty_ref or 0) * 100:.1f}% | {(qr.duty_quad or 0) * 100:.1f}% | "
+            f"{_quadrature_measurement_cells(qr)} | "
             f"{'PASS' if ok else '**FAIL**'} | {'; '.join(qr.reasons) or '-'} |"
         )
     a("")

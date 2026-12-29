@@ -297,7 +297,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from dataclasses import dataclass, replace
-from statistics import fmean
+from statistics import fmean, median
 
 # The spec/stimulus and waveform halves of this layer live in two sibling
 # modules (issue #640). Everything they define publicly is re-exported here by
@@ -334,6 +334,7 @@ from .measure_waveform import (
     lock_time,
     mean_frequency,
     output_levels,
+    parse_linearized_wrdata,
     parse_wrdata,
     parse_wrdata_columns,
     period_jitter,
@@ -526,7 +527,8 @@ def _require_coverage(times, spec: MeasureSpec) -> None:
     Every edge count and end-of-run condition below assumes the samples reach
     `tran_stop`, so a dump cut short could hide a clock that stopped. One
     `tran_step` of slack covers the dump grid, and one part per million of
-    `tran_stop` covers the printed timestamp precision.
+    `tran_stop` covers the printed timestamp precision. Harness-generated
+    files also pass `parse_linearized_wrdata` before this trace reducer.
     """
     if not times:
         raise MeasureError("incomplete evidence: the waveform dump has no samples")
@@ -627,6 +629,12 @@ def measure_trace(
     return replace(m, ripple=tuple(results), note=f"{m.note}. {ripple_note}")
 
 
+#: Longest silence, in median `ref` periods, a running `ref` clock may show
+#: inside the quadrature window. A normal partial cycle at either end is under
+#: one period; the margin covers cycle-to-cycle spread.
+_MAX_REF_GAP_PERIODS = 1.5
+
+
 @dataclass(frozen=True)
 class QuadResult:
     """One point's `measure.quadrature` reduction (see `QuadSpec`)."""
@@ -641,6 +649,10 @@ class QuadResult:
     freq_in_band: bool | None
     grade: str  # "PASS" | "FAIL" | "UNGRADED"
     reasons: tuple
+    #: Complete settled `ref` periods the grade had to pair (PR #882 review):
+    #: `n_cycles` must equal this for a PASS, so a `quad` output that stops,
+    #: or runs at twice the rate, cannot pass on the cycles that did pair.
+    n_complete_cycles: int = 0
 
 
 def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply_v: float,
@@ -648,7 +660,20 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     """Reduce two nodes to the quad-vs-ref rising-edge offset and duties.
 
     Measure from lock, or from `settle_from` without lock. Express the lag to
-    the next `quad` rising edge in degrees of that individual `ref` period.
+    the `quad` rising edge inside that individual `ref` period, in degrees of
+    that period. Each paired lag must fit the declared window.
+    Every complete settled `ref` period must hold exactly one
+    `quad` rising edge -- in lock or not -- or the grade is FAIL: a `quad`
+    output that stops, or one that runs at twice the rate, is not a
+    quadrature output however well the cycles that happen to pair agree.
+
+    `ref` itself must run through the whole window: it defines which cycles
+    get counted, so a clock that stops takes its missing cycles with it. No
+    gap -- window start to first edge, edge to edge, last edge to the end of
+    the dump -- may exceed `_MAX_REF_GAP_PERIODS` median periods, or the grade
+    is FAIL and `freq_hz` is the running (median-period) rate. With fewer than
+    `max(2, min_edges)` `ref` edges there is no frequency at all (`freq_hz` is None),
+    matching the clock measurement.
     """
     q = spec.quadrature
     threshold = spec.threshold_frac * supply_v
@@ -658,41 +683,59 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
     settle = spec.settle_from_s if t_from is None else t_from
     usable_r = [t for t in r_rise if t >= settle]
     usable_q = [t for t in q_rise if t >= settle]
-    f = mean_frequency(usable_r)
+    f = None
+    reasons = []
+    if len(usable_r) >= max(2, spec.min_edges):
+        f = mean_frequency(usable_r)
+        period = median(b - a for a, b in zip(usable_r, usable_r[1:]))
+        marks = [settle, *usable_r, times[-1]]
+        gap, at = max((b - a, a) for a, b in zip(marks, marks[1:]))
+        if gap > _MAX_REF_GAP_PERIODS * period:
+            # A stall would drag the mean down and could move the point's
+            # graded row to a neighbour; report the rate it ran at.
+            f = 1.0 / period
+            reasons.append(
+                f"v({q.ref}) is not continuous over the measurement window: no rising "
+                f"edge for {_fmt_s(gap)} after {_fmt_s(at)} (period {_fmt_s(period)})"
+            )
+    in_band = None
+    if q.target_freq_hz is not None and f is not None:
+        in_band = abs(f - q.target_freq_hz) <= q.freq_tolerance * q.target_freq_hz
     d_ref = duty_cycle(r_rise, r_fall, t_from=settle)
     d_q = duty_cycle(q_rise, q_fall, t_from=settle)
-    reasons = []
+    complete = max(0, len(usable_r) - 1)
     if len(usable_r) < spec.min_edges or len(usable_q) < spec.min_edges:
         return QuadResult(
-            None, None, None, 0, d_ref, d_q, f, None, "FAIL",
-            (f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
+            None, None, None, 0, d_ref, d_q, f, in_band, "FAIL",
+            (*reasons, f"need {spec.min_edges} rising edges on each output after {_fmt_s(settle)}: "
              f"v({q.ref}) has {len(usable_r)}, v({q.quad}) has {len(usable_q)}",),
+            complete,
         )
     offsets = []
     for r, nxt in zip(usable_r, usable_r[1:]):
         i = bisect_left(usable_q, r)
-        if spec.require_lock and bisect_left(usable_q, nxt, lo=i) != i + 1:
-            continue
-        if i == len(usable_q) or usable_q[i] >= nxt + (nxt - r):
-            continue
-        offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
-    if spec.require_lock and len(offsets) != len(usable_r) - 1:
-        reasons.append("expected exactly one CLK90 rising edge per complete CLK cycle")
-    if not offsets:
-        return QuadResult(None, None, None, 0, d_ref, d_q, f, None, "FAIL",
-                          ("no CLK90 edge could be paired with a CLK cycle",))
-    mean = fmean(offsets)
-    in_band = None
-    if q.target_freq_hz is not None and f is not None:
-        in_band = abs(f - q.target_freq_hz) <= q.freq_tolerance * q.target_freq_hz
-        if not in_band:
-            reasons.append(
-                f"f_out {_fmt_hz(f)} outside +/-{q.freq_tolerance * 100:g}% of "
-                f"{_fmt_hz(q.target_freq_hz)}: point not at its operating frequency"
-            )
-    if abs(mean - q.target_deg) > q.window_deg:
+        j = bisect_left(usable_q, nxt, lo=i)
+        if j - i == 1:
+            offsets.append((usable_q[i] - r) / (nxt - r) * 360.0)
+    if len(offsets) != complete:
         reasons.append(
-            f"offset {mean:.1f} deg outside {q.target_deg:g} +/- {q.window_deg:g} deg"
+            "expected exactly one CLK90 rising edge per complete CLK cycle "
+            f"({len(offsets)} of {complete} complete CLK cycles pair)"
+        )
+    if not offsets:
+        return QuadResult(None, None, None, 0, d_ref, d_q, f, in_band, "FAIL",
+                          tuple(reasons) or ("no CLK90 edge could be paired with a CLK cycle",),
+                          complete)
+    mean = fmean(offsets)
+    low, high = min(offsets), max(offsets)
+    if in_band is False:
+        reasons.append(
+            f"f_out {_fmt_hz(f)} outside +/-{q.freq_tolerance * 100:g}% of "
+            f"{_fmt_hz(q.target_freq_hz)}: point not at its operating frequency"
+        )
+    if low < q.target_deg - q.window_deg or high > q.target_deg + q.window_deg:
+        reasons.append(
+            f"offset range [{low:.1f}..{high:.1f}] deg outside {q.target_deg:g} +/- {q.window_deg:g} deg"
         )
     for name, d in ((q.ref, d_ref), (q.quad, d_q)):
         if d is None or not (q.duty_min <= d <= q.duty_max):
@@ -702,8 +745,8 @@ def measure_quadrature(times, ref_values, quad_values, spec: MeasureSpec, supply
             )
     grade = "PASS" if not reasons else "FAIL"
     return QuadResult(
-        mean, min(offsets), max(offsets), len(offsets), d_ref, d_q, f, in_band, grade,
-        tuple(reasons),
+        mean, low, high, len(offsets), d_ref, d_q, f, in_band, grade,
+        tuple(reasons), complete,
     )
 
 

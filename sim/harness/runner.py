@@ -717,25 +717,27 @@ def _reduce_measurements(spec, supply_v: float, work_dir: Path, prefix: str):
     measurements = []
     for name, label in zip(names, labels):
         dump = work_dir / name
-        if not dump.is_file():
+        try:
+            data = dump.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return (
                 tuple(measurements),
                 False,
                 f"ngspice completed but wrote no waveform dump {name!r}",
             )
+        except (OSError, UnicodeDecodeError) as e:
+            return tuple(measurements), False, f"cannot read waveform dump {name!r}: {e}"
         try:
-            extra = None
-            if spec.ripple is not None or spec.quadrature is not None:
-                # Multi-node dump: column order is `spec.dump_nodes`, whose
-                # first entry is always the measured clock node.
-                nodes = spec.dump_nodes
-                times, columns = measure_mod.parse_wrdata_columns(
-                    dump.read_text(), len(nodes)
-                )
-                values = columns[0]
-                extra = dict(zip(nodes[1:], columns[1:]))
-            else:
-                times, values = measure_mod.parse_wrdata(dump.read_text())
+            # All transient dumps are linearized by build_control_block.
+            # Refuse unusable samples before edge extraction so the corrupt
+            # dump's swept value remains unmeasured.
+            nodes = spec.dump_nodes
+            times, columns = measure_mod.parse_linearized_wrdata(
+                data, len(nodes), step_s=measure_mod.parse_spice_time(spec.tran_step),
+                stop_s=spec.tran_stop_s,
+            )
+            values = columns[0]
+            extra = dict(zip(nodes[1:], columns[1:]))
             measurements.append(
                 measure_mod.measure_trace(
                     times, values, spec, supply_v, label=label, extra=extra
