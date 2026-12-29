@@ -9,6 +9,17 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-29
+
+- **PR #882**: sim(vco-2x-iq-100mhz): grade DR-010 CLK/CLK90 at the 100 MHz stretch point: PASS 45/45
+- **PR #902**: design: propose a fixed buf_4 chain to set the LOCK phase windows (DR-020)
+- **PR #898**: sim: route pll-lock/loop-ripple measure points to the simxlong batch profile
+- **PR #900**: sim: confirm internal LOCK calibration source MISS with batch records
+- **Issue #858** (closed): DR-010 follow-up: grade CLK/CLK90 at the 100 MHz stretch point (200 MHz VCO)
+- **Issue #899** (closed): design: choose what fixes absolute time for the LOCK calibration source (internal source misses the release floor)
+- **Issue #629** (closed): sim: a whole pll-lock/loop-ripple PVT point (100 us) exceeds the batch fleet's whole-job ceiling; decide how a measure point is executed off-worker
+- **Issue #844** (closed): design: generate and safely update the LOCK phase-window calibration on chip
+
 ### 2026-12-28
 
 - **PR #895**: docs: reconcile Stage A Spot launches and screening coverage
@@ -557,8 +568,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 ### 2026-10-30
 
 - **PR #390**: sim: add single-corner 2x-VCO duty testbench; fleet run blocked by model-library load
-
-### 2026-10-29
-
-- **Issue #154** (closed): README: embed the fleet burndown chart (one line)
 
