@@ -25,6 +25,7 @@ One file per decision, DR-NNN-<slug>.md. See CLAUDE.md.
 | [DR-017](DR-017-phase-window-miss-response.md) | Measured phase-window band miss and selection of a PVT-tracking window (operator ruling on #823). Proportional scaling predicts a release miss at other tap counts. | ratified |
 | [DR-018](DR-018-usb2-phy-consumer-clock-scope.md) | Scope disposition of a consumer's 12 MHz-reference, 144 MHz-output clock requirement and a co-generated 30 MHz output (rows 2/3/4 stay DRAFT, row 9 unchanged) | proposed |
 | [DR-019](DR-019-row18-drawn-layout-exists.md) | Row 18 wording: drawn layout exists and its extent is recorded (row 18 stays DRAFT, no budget) | proposed |
+| [DR-020](DR-020-lock-window-fixed-buf4-chain.md) | Set the `LOCK` phase windows with a fixed `buf_4` delay chain in place of DR-017's tracking window (bands unchanged; row 16 stays DRAFT) | proposed |
 
 The "Status" column is authoritative only for records added with this index;
 for earlier records, the record's own header is the source of truth.

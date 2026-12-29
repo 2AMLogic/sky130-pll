@@ -31,6 +31,10 @@ covers 70% duty at nominal. Its earlier
 and [reproduction instructions](../../sim/lockdet-timing/cal/README.md)
 cover the internal launch, both sample clocks and both loaded lines.
 
+The proposed response to that miss is a fixed `buf_4` delay chain
+([recommendation](DESIGN.md#absolute-time-reference-recommendation-issue-899),
+DR-020 proposed, #901).
+
 **Evidential scope.** These are behavioral-reference results on ideal edges.
 They are not circuit, PVT or silicon evidence, and they are not row 16
 evidence for `measurements/report.md`. The model runs at the nominal values in

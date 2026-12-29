@@ -221,20 +221,25 @@ def _check_span(t, w):
         raise _Unsettled()
 
 
-def delay(waves, probe, win):
-    """First input crossing in the window to the first following tap crossing."""
+def delay(waves, probe, win, *, same_cycle=False):
+    """Delay from the first input crossing to the first following tap crossing.
+
+    With same_cycle, the next input crossing of the selected polarity starts
+    a new cycle. A tap first seen at or after that crossing is absent in the
+    first cycle.
+    """
     ti, vi = _wave(waves, probe["input"])
     tt, vt = _wave(waves, probe["tap"])
     _check_span(ti, win)
     _check_span(tt, win)
-    a = crossings(ti, vi, probe["threshold_v"], probe["input_edge"],
-                  win["window_start_s"], win["window_stop_s"])
-    if not a:
+    inputs = crossings(ti, vi, probe["threshold_v"], probe["input_edge"],
+                       win["window_start_s"], win["window_stop_s"])
+    if not inputs:
         raise _Absent()
-    b = crossings(tt, vt, probe["threshold_v"], probe["tap_edge"], a[0], win["window_stop_s"])
-    if not b:
+    taps = crossings(tt, vt, probe["threshold_v"], probe["tap_edge"], inputs[0], win["window_stop_s"])
+    if not taps or (same_cycle and len(inputs) > 1 and taps[0] >= inputs[1]):
         raise _Absent()
-    return b[0] - a[0]
+    return taps[0] - inputs[0]
 
 
 def period(waves, probe, win):

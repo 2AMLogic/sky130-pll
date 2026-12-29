@@ -272,6 +272,25 @@ reuses successful groups of the same full matrix when they exist. The commands
 below retain the ability to reproduce the comparison; its records do not
 establish the DR-017 tracking gate.
 
+### Fixed-chain discriminator points (issue #899)
+
+Record `lt-20261229-102207-069213` measures the unchanged `trk` rising deck and
+manifest at `--points cal-probe`, one point per supply, batch backend. It is
+`physical`, a three-point subset, and grades `INCONCLUSIVE`. It supersedes
+nothing: the nominal smoke above has a different matrix ID and reads the same
+nominal widths. Runner klt 0.10.0, ngspice 47, `version_skew: true`. Each
+group manifest passed `klt artifact verify`.
+
+| process / temp / supply | rising `W_acq` (ns) | rising `W_rel` (ns) |
+| --- | ---: | ---: |
+| ff / -40 C / 1.98 V | 1.864 | 4.861 |
+| tt / 27 C / 1.80 V | 2.540 | 6.633 |
+| ss / -40 C / 1.62 V | 3.636 | 9.500 |
+
+This does not establish a band pass over the grid. What it supports is in
+[`DESIGN.md`](../../../design/lock-detector/DESIGN.md#absolute-time-reference-recommendation-issue-899)
+and proposed DR-020.
+
 ## Reference-calibrated prototype `trkcal` (issue #831, DR-017)
 
 `gen_phase_track.py` generates a standard-cell selectable delay line with a
