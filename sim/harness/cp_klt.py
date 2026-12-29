@@ -138,6 +138,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -150,7 +151,8 @@ from . import executor as executor_mod
 from . import measure as measure_mod
 from . import report as report_mod
 from .klt_submit import (
-    preflight_batch, resolve_klt, submit_with_capacity_retry, terminal_capacity_diagnostic,
+    error_envelope, preflight_batch, resolve_klt, submit_with_capacity_retry,
+    terminal_capacity_diagnostic,
 )
 
 #: Executor name accepted by `run_corners.py --executor`.
@@ -328,7 +330,7 @@ def build_request(units, *, pdk_variant: str, outputs_for, timeout_s: int,
 
     `max_workers` is omitted when `None`, which leaves the worker pool to the
     executing host (the fleet's job command then runs one ngspice per
-    physical core). `image_profile` (`sim`/`simlong`) selects the fleet
+    physical core). `image_profile` (`sim`/`simlong`/`simxlong`) selects the fleet
     profile the job launches under; `None` leaves the fleet default (`sim`, a
     3600 s whole-job ceiling). `job_timeout_s` states the whole-job wall bound
     and `job_ceiling_check` what `klt` does with a request that does not fit
@@ -614,7 +616,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         # A `cp` point ignores it and asks for `min(shards, FLEET_PHYSICAL_CORES)`
         # decks at once (`_stage_cp_point`).
         self.max_workers = None if max_workers is None else max(1, int(max_workers))
-        #: Fleet profile the job asks for (`sim`/`simlong`), `None` for default.
+        #: Fleet profile the job asks for (`sim`/`simlong`/`simxlong`), `None` for default.
         self.image_profile = image_profile
         self.transients_per_shard = int(transients_per_shard)
         #: The pool the fleet's runner is assumed to give a `cp` point's
@@ -704,6 +706,17 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _stage_measure(self, units, version) -> None:
         """One deck-list request for the whole `measure` set (issue #365)."""
+        # A `simxlong` point is a 100 us closed-loop transient taking hours, and
+        # this route bounds the whole set, not each point, by the job ceiling: a
+        # killed job recovers nothing. Refuse more than one point before staging
+        # until issue #897 provides per-point jobs or a fit rule. `--attach` is
+        # exempt: it collects an existing job and launches nothing.
+        if self.image_profile == "simxlong" and len(units) > 1 and not self.attach_job_id:
+            raise CpBatchError(
+                f"refusing to submit {len(units)} points as one `simxlong` job: the "
+                f"{executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[self.image_profile]} s ceiling "
+                "bounds the whole job, and a job killed there recovers nothing. Run one "
+                "PVT point per invocation; grids wait on issue #897.")
         bdir = units[0].work_dir / BATCH_DIR
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True, exist_ok=True)
@@ -869,6 +882,48 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         """Drop the duplicate collection after the caller has consumed the point."""
         shutil.rmtree(work_dir / BATCH_DIR / corner_id / "out", ignore_errors=True)
 
+    def _profile_dry_run(self, request: Path) -> subprocess.CompletedProcess:
+        cmd = [self.klt, "sim", str(request), "--backend", "batch", "--dry-run", "--format", "json"]
+        try:
+            return self.runner(cmd, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise CpBatchError(f"klt sim --dry-run for profile {self.image_profile!r} failed: {e}") from e
+
+    def _confirm_image_profile(self, request: Path) -> None:
+        """Confirm this client's deck-list route honors the non-default selector."""
+        proc = self._profile_dry_run(request)
+        if proc.returncode:
+            detail = (proc.stderr or proc.stdout or "").strip()[-1500:]
+            raise CpBatchError(f"klt sim --dry-run failed for profile {self.image_profile!r}: {detail}")
+        try:
+            plan = json.loads(proc.stdout)
+        except (ValueError, TypeError):
+            plan = None
+        if not (isinstance(plan, dict) and plan.get("dry_run") is True and
+                plan.get("status") == "valid" and plan.get("mode") == "decks" and
+                plan.get("backend") == "batch"):
+            raise CpBatchError(f"klt did not return a valid batch deck plan for profile {self.image_profile!r}")
+        ceiling = plan.get("job_ceiling")
+        resolved = ceiling.get("image_profile") if isinstance(ceiling, dict) else None
+        if resolved == self.image_profile:
+            return
+        if self.image_profile != "simlong" or "job_ceiling" in plan:
+            raise CpBatchError(f"klt dry run did not confirm requested profile {self.image_profile!r} "
+                               f"(job_ceiling.image_profile={resolved!r})")
+
+        # klt 0.10.0 honors simlong but omits job_ceiling from deck dry runs.
+        # Distinguish a validating client from one that ignores the selector:
+        # change only the profile, keeping the same decks and relative paths.
+        control = json.loads(request.read_text())
+        control["batch"]["image_profile"] = "invalid-profile-probe"
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".json", dir=request.parent) as probe:
+            json.dump(control, probe)
+            probe.flush()
+            rejected = self._profile_dry_run(Path(probe.name))
+        error = error_envelope(rejected.stderr) or error_envelope(rejected.stdout) or {}
+        if rejected.returncode == 0 or error.get("code") != "batch_image_profile_invalid":
+            raise CpBatchError(f"klt dry run did not confirm support for image profile {self.image_profile!r}")
+
     def _submit(self, bdir: Path, wall_s: int) -> dict:
         cmd = [self.klt, "sim", str(bdir / REQUEST_NAME), "-o", str(bdir / "out"),
                 "--backend", "batch", "--format", "json"]
@@ -884,6 +939,8 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             except (OSError, subprocess.TimeoutExpired) as e:
                 raise CpBatchError(f"klt sim --attach {self.attach_job_id} did not complete: {e}") from e
         else:
+            if self.image_profile not in (None, "sim"):
+                self._confirm_image_profile(bdir / REQUEST_NAME)
             # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
             # failing the step (host rule: every batch `klt sim` passes this).
             cmd += ["--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]

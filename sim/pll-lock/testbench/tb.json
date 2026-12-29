@@ -10,6 +10,7 @@
   "temps_c": [-40, 27, 125],
   "supply_nominal": 1.8,
   "supply_tolerance": 0.1,
+  "batch_image_profile": "simxlong",
   "measure": {
     "node": "CLK",
     "tran_step": "20p",

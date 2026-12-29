@@ -33,7 +33,8 @@ Backends
   carry. The backend **never falls back to local**: a refused or failed
   submit raises. ``--jobs`` is the fleet job's worker-pool width for
   unsharded manifests, and a manifest's ``"batch_image_profile"`` key
-  (``sim``/``simlong``) selects the fleet profile, i.e. the whole-job ceiling
+  (``sim``/``simlong``/``simxlong``) selects the fleet profile, i.e. the
+  whole-job ceiling
   the job is killed at.
 
 There is no ``remote`` backend. Issue #425 retired ``--executor remote`` (the
@@ -429,13 +430,15 @@ def build(
 #: The fleet profiles a deck-list job may ask for by name, each mapped to the
 #: whole-job ceiling in seconds the fleet kills it at (2am
 #: `infra/aws/batch-fleet.env`, which this repo cannot read): `sim` is the
-#: default 3600 s ceiling, `simlong` the opt-in 7200 s one on the same image.
+#: default 3600 s ceiling, `simlong` the opt-in 7200 s one and `simxlong` the
+#: opt-in 14400 s one (issue #629), both on the same image. The batch backend
+#: checks the selected client's profile support before submitting a deck list.
 #: One mapping, so a profile cannot exist without a ceiling (issue #639): the
 #: names a manifest may ask for are its keys (:data:`BATCH_IMAGE_PROFILES`),
 #: and a record's Execution bullet prints a profile's value only when the job
 #: report carries no ceiling of its own, labelled as this repo's configured
 #: figure rather than a reported fact.
-BATCH_IMAGE_PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200}
+BATCH_IMAGE_PROFILE_CEILING_S = {"sim": 3600, "simlong": 7200, "simxlong": 14400}
 
 #: The profile names a manifest's `"batch_image_profile"` may ask for: the
 #: key view of :data:`BATCH_IMAGE_PROFILE_CEILING_S`.

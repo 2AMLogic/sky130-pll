@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,14 @@ def manifest(name: str) -> dict:
     return json.loads((SIM_DIR / name / "testbench" / "tb.json").read_text())
 
 
+def gridable(name: str) -> dict:
+    """The manifest without its fleet profile, for tests of multi-point job
+    mechanics: a `simxlong` set of more than one point is refused."""
+    man = manifest(name)
+    man.pop("batch_image_profile", None)
+    return man
+
+
 class MeasureFakeKlt(FakeKlt):
     """FakeKlt for `measure` decks; like the real client, the report's
     `environment.remote` echoes the profile the request asked for. `ceiling`
@@ -56,16 +65,29 @@ class MeasureFakeKlt(FakeKlt):
     leaves the field out, the shape of a report that does not say.
     `diagnostic` is the fleet's `environment.remote.pool_diagnostic`."""
 
-    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None):
+    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None,
+                 profiles=("sim", "simlong", "simxlong"), reports_profile=True):
         super().__init__(spec, mode)
         self.ceiling = ceiling
         self.pool = pool
         self.diagnostic = diagnostic
+        self.profiles = profiles  # None models an old client that ignores the selector.
+        self.reports_profile = reports_profile
 
     def _dump(self, name):
         return "0 0\n1e-9 1\n"
 
     def __call__(self, cmd, capture_output=True, text=True, timeout=None):
+        if "--dry-run" in cmd:
+            self.calls.append(cmd)
+            profile = json.loads(Path(cmd[2]).read_text())["batch"]["image_profile"]
+            if self.profiles is not None and profile not in self.profiles:
+                error = {"error": {"code": "batch_image_profile_invalid", "command": "sim"}}
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=json.dumps(error))
+            plan = {"mode": "decks", "backend": "batch", "dry_run": True, "status": "valid"}
+            if self.reports_profile:
+                plan["job_ceiling"] = {"image_profile": profile if self.profiles else "sim"}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(plan), stderr="")
         proc = super().__call__(cmd, capture_output, text, timeout)
         if cmd[1] != "--version" and proc.returncode == 0:
             req_path = Path(cmd[2])
@@ -77,7 +99,7 @@ class MeasureFakeKlt(FakeKlt):
                 env["max_workers"] = self.pool
             if remote is not None:
                 if profile is not None:
-                    remote["image_profile"] = profile
+                    remote["image_profile"] = profile if self.profiles is not None else "sim"
                 if self.ceiling is not None:
                     seconds, source = self.ceiling
                     remote["job_ceiling"] = {
@@ -89,10 +111,10 @@ class MeasureFakeKlt(FakeKlt):
         return proc
 
 
-def units(root: Path, ids=("tt_27C_1.80V",)):
+def units(root: Path, ids=("tt_27C_1.80V",), timeout_s=4242):
     return [executor_mod.NgspiceUnit(corner_id=c, netlist_text=netlist(), work_dir=root,
                                      completion_marker=measure_mod.COMPLETION_MARKER,
-                                     timeout_s=4242) for c in ids]
+                                     timeout_s=timeout_s) for c in ids]
 
 
 def backend(root: Path, man: dict, klt, attach: str | None = None):
@@ -102,13 +124,14 @@ def backend(root: Path, man: dict, klt, attach: str | None = None):
     return K.CpBatchBackend(pdk=PDK, spiceinit=spiceinit,
                             measure_spec=measure_mod.MeasureSpec.from_manifest(man), klt="klt",
                             runner=klt, log=lambda *_: None, sleep=lambda _s: None,
-                            environ=environ, attach_job_id=attach)
+                            environ=environ, attach_job_id=attach,
+                            image_profile=executor_mod.batch_image_profile(man))
 
 
 class MeasureBatchTests(unittest.TestCase):
     def test_request_shape_and_dumps_returned_for_each_campaign(self):
         for name in CAMPAIGNS:
-            man = manifest(name)
+            man = gridable(name)
             spec = measure_mod.MeasureSpec.from_manifest(man)
             with self.subTest(campaign=name), tempfile.TemporaryDirectory() as d:
                 root = Path(d)
@@ -133,7 +156,7 @@ class MeasureBatchTests(unittest.TestCase):
     def test_distinct_requests_survive_restore_when_the_fleet_omits_job_ids(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            man = manifest("pll-lock")
+            man = gridable("pll-lock")
             fleet = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man))
             be = backend(root, man, fleet)
             submit = be._submit
@@ -239,7 +262,8 @@ class AttachTests(unittest.TestCase):
                 klt = MeasureFakeKlt(spec)
                 be = backend(root, man, klt, attach=attach)
                 be.stage(units(root))
-                cmd, = klt.sim_calls()
+                plan, cmd = klt.sim_calls()
+                self.assertIn("--dry-run", plan)
                 self.assertNotIn("--attach", cmd)
                 self.assertEqual(cmd[cmd.index("--wait-for-capacity") + 1], "600")
                 self.assertNotIn("attach_job_id", be.provenance()["job"])
@@ -470,12 +494,11 @@ class BufferedClkCampaignTests(unittest.TestCase):
             bound = spec.timeout_s + KLT_JOB_OVERHEAD_S
             with self.subTest(campaign=name):
                 if name == "pll-lock":
-                    # #629: the 100 us window's deck outlasts every ceiling
-                    # this repo can name, so the point waits on a longer profile.
-                    self.assertIsNone(man.get("batch_image_profile"))
-                    self.assertGreater(
-                        bound, max(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S.values())
-                    )
+                    # #629: the 100 us window's hang guard exceeds even the
+                    # four-hour profile; the fleet's kill time is the ceiling,
+                    # and whether a point finishes inside it is unmeasured.
+                    self.assertEqual(profile, "simxlong")
+                    self.assertGreater(bound, ceiling)
                 else:
                     self.assertLessEqual(bound, ceiling)
 
@@ -524,7 +547,8 @@ class CeilingTests(unittest.TestCase):
 
     LONG = "pll-lock-mc-negative-control"
 
-    def stage(self, man, jobs, ceiling=None, pool=None, diagnostic=None):
+    def stage(self, man, jobs, ceiling=None, pool=None, diagnostic=None, timeout_s=4242,
+              ids=("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V")):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             spec = measure_mod.MeasureSpec.from_manifest(man)
@@ -534,12 +558,12 @@ class CeilingTests(unittest.TestCase):
             be.klt, be.runner, be._environ = "klt", klt, {
                 "KLT_BATCH_PROVISION_SCRIPT": str(root / "si"), **ENV}
             (root / "si").write_text("set ngbehavior=hsa\n")
-            be.stage(units(root, ("tt_27C_1.80V", "ss_125C_1.62V", "ff_27C_1.98V")))
+            be.stage(units(root, ids, timeout_s))
             (req, _), = klt.requests
         return req, be
 
     def test_jobs_is_the_fleet_worker_pool_width(self):
-        req, be = self.stage(manifest("pll-lock"), jobs=6, pool=6)
+        req, be = self.stage(gridable("pll-lock"), jobs=6, pool=6)
         self.assertEqual(req["options"]["max_workers"], 6)
         self.assertEqual(be.max_workers, 6)
         job = be.provenance()["job"]
@@ -559,7 +583,7 @@ class CeilingTests(unittest.TestCase):
     def test_reported_pool_width_reaches_the_provenance_and_the_note(self):
         # #674: the fleet ran the job on 2 workers against a request for 8.
         # The record must say what ran, not restate the request as fact.
-        req, be = self.stage(manifest("pll-lock"), jobs=8, pool=2)
+        req, be = self.stage(gridable("pll-lock"), jobs=8, pool=2)
         self.assertEqual(req["options"]["max_workers"], 8)
         job = be.provenance()["job"]
         self.assertEqual((job["max_workers"], job["observed_max_workers"]), (8, 2))
@@ -570,7 +594,7 @@ class CeilingTests(unittest.TestCase):
     def test_absent_reported_pool_width_is_said_not_reported_never_the_request(self):
         # A report with no `environment.max_workers` says nothing about what
         # ran; the note must not fall back to the request as the fact.
-        _, be = self.stage(manifest("pll-lock"), jobs=8)
+        _, be = self.stage(gridable("pll-lock"), jobs=8)
         job = be.provenance()["job"]
         self.assertEqual(job["max_workers"], 8)
         self.assertIsNone(job["observed_max_workers"])
@@ -582,7 +606,7 @@ class CeilingTests(unittest.TestCase):
     def test_malformed_reported_pool_width_counts_as_not_reported(self):
         for bad in ("2", 2.0, 0, -1, True):
             with self.subTest(bad=bad):
-                _, be = self.stage(manifest("pll-lock"), jobs=8, pool=bad)
+                _, be = self.stage(gridable("pll-lock"), jobs=8, pool=bad)
                 job = be.provenance()["job"]
                 self.assertEqual(job["max_workers"], 8)
                 self.assertIsNone(job["observed_max_workers"])
@@ -590,7 +614,7 @@ class CeilingTests(unittest.TestCase):
                               K.execution_note(be.provenance()))
 
     def test_pool_diagnostic_reaches_the_provenance_and_the_note(self):
-        _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2, diagnostic=self.MISMATCH)
+        _, be = self.stage(gridable("pll-lock"), jobs=8, pool=2, diagnostic=self.MISMATCH)
         self.assertEqual(be.provenance()["job"]["pool_diagnostic"], self.MISMATCH)
         note = K.execution_note(be.provenance())
         self.assertIn("8 deck(s) requested at a time but the fleet ran 2 at a time", note)
@@ -598,25 +622,25 @@ class CeilingTests(unittest.TestCase):
                       note)
 
     def test_pool_diagnostic_is_rendered_even_when_the_width_matches(self):
-        _, be = self.stage(manifest("pll-lock"), jobs=2, pool=2, diagnostic=self.MISMATCH)
+        _, be = self.stage(gridable("pll-lock"), jobs=2, pool=2, diagnostic=self.MISMATCH)
         note = K.execution_note(be.provenance())
         self.assertIn("2 deck(s) at a time; fleet pool diagnostic `batch_max_workers_mismatch`",
                       note)
 
     def test_no_pool_diagnostic_renders_nothing_extra(self):
-        _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2)
+        _, be = self.stage(gridable("pll-lock"), jobs=8, pool=2)
         self.assertIsNone(be.provenance()["job"]["pool_diagnostic"])
         self.assertNotIn("pool diagnostic", K.execution_note(be.provenance()))
 
     def test_malformed_pool_diagnostic_is_dropped(self):
         for bad in ("mismatch", ["mismatch"], 3):
             with self.subTest(bad=bad):
-                _, be = self.stage(manifest("pll-lock"), jobs=8, pool=2, diagnostic=bad)
+                _, be = self.stage(gridable("pll-lock"), jobs=8, pool=2, diagnostic=bad)
                 self.assertIsNone(be.provenance()["job"]["pool_diagnostic"])
                 self.assertNotIn("pool diagnostic", K.execution_note(be.provenance()))
 
     def test_default_profile_is_the_fleet_sim_ceiling(self):
-        req, be = self.stage(manifest("pll-lock"), jobs=2)
+        req, be = self.stage(manifest("pll-lock-smoke"), jobs=2)
         self.assertNotIn("image_profile", req["batch"])
         self.assertEqual(be.provenance()["job"]["image_profile"], "sim")
         self.assertIsNone(be.provenance()["job"]["ceiling_s"])
@@ -651,9 +675,73 @@ class CeilingTests(unittest.TestCase):
                 self.assertIsInstance(ceiling, int)
                 self.assertGreater(ceiling, 0)
         self.assertEqual(executor_mod.BATCH_IMAGE_PROFILE_CEILING_S,
-                         {"sim": 3600, "simlong": 7200})
+                         {"sim": 3600, "simlong": 7200, "simxlong": 14400})
         self.assertFalse(hasattr(K, "PROFILE_CEILING_S"))
         self.assertFalse(hasattr(K, "FLEET_JOB_CEILING_S"))
+
+    def test_closed_loop_window_campaigns_opt_into_simxlong(self):
+        # #629: one unsplit 100 us deck under the four-hour profile. The
+        # harness neither refuses a single point nor clamps the manifest's own
+        # budget.
+        for name in ("pll-lock", "loop-ripple"):
+            with self.subTest(campaign=name):
+                man = manifest(name)
+                self.assertEqual(executor_mod.batch_image_profile(man), "simxlong")
+                self.assertEqual(man["measure"]["tran_stop"], "100u")
+                req, be = self.stage(man, jobs=3, timeout_s=man["measure"]["timeout_s"],
+                                     ids=("tt_27C_1.80V",))
+                self.assertEqual(req["batch"]["image_profile"], "simxlong")
+                (deck,) = req["decks"]
+                self.assertEqual(deck["timeout_s"], man["measure"]["timeout_s"])
+                self.assertEqual(req["options"]["timeout_s"], man["measure"]["timeout_s"])
+                self.assertNotIn("max_job_seconds", req["batch"])
+                self.assertIn("fleet image profile `simxlong` (whole-job ceiling 14400 s",
+                              K.execution_note(be.provenance()))
+
+    def test_a_default_grid_is_never_submitted_as_one_simxlong_job(self):
+        # The fleet kills the whole job at the ceiling and recovers nothing.
+        for name in ("pll-lock", "loop-ripple"):
+            man = manifest(name)
+            # The mock PDK lists three corners; the manifests name all five.
+            points = corners_mod.build_matrix(man, tuple(man["process_corners"]))
+            self.assertEqual(len(points), 45)
+            with self.subTest(campaign=name), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man))
+                be = backend(root, man, klt)
+                with self.assertRaisesRegex(K.CpBatchError, "refusing to submit 45 points"):
+                    be.stage(units(root, tuple(p.corner_id for p in points)))
+                self.assertEqual(klt.sim_calls(), [])
+
+    def test_unconfirmed_profile_never_reaches_submit(self):
+        cases = (
+            ("pll-lock", None, False),  # accepts any name, omits the ceiling
+            ("loop-ripple", None, True),  # explicitly selects the default
+            ("pll-lock", ("sim", "simlong"), False),  # rejects simxlong
+            (self.LONG, None, False),  # also ignores the simlong control
+        )
+        for campaign, profiles, reports_profile in cases:
+            man = manifest(campaign)
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            with self.subTest(campaign=campaign, profiles=profiles), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec, profiles=profiles, reports_profile=reports_profile)
+                be = backend(root, man, klt)
+                with self.assertRaisesRegex(K.CpBatchError, man["batch_image_profile"]):
+                    be.stage(units(root))
+                self.assertTrue(klt.sim_calls())
+                self.assertTrue(all("--dry-run" in cmd for cmd in klt.sim_calls()))
+                self.assertEqual(klt.requests, [])
+
+    def test_older_validating_client_can_still_submit_simlong(self):
+        man = manifest(self.LONG)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man),
+                                 profiles=("sim", "simlong"), reports_profile=False)
+            backend(root, man, klt).stage(units(root))
+            (req, _), = klt.requests
+            self.assertEqual(req["batch"]["image_profile"], "simlong")
 
     def test_long_deck_campaign_opts_into_simlong(self):
         self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")
@@ -768,7 +856,7 @@ class DeckSpiceinitPinTests(unittest.TestCase):
     def shipped(self, jobs, ids):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            man = manifest("pll-lock")
+            man = gridable("pll-lock")
             spec = measure_mod.MeasureSpec.from_manifest(man)
             klt = MeasureFakeKlt(spec)
             be = executor_mod.build("batch", pdk=PDK, spiceinit=root / "si", jobs=jobs,
