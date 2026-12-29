@@ -150,7 +150,7 @@
         "role": "testbench",
         "path": "sim/loop-ripple/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:aca0a8ef3763d22aebeb3c53fca2bff842e00a31750cc6404b28717b6ed21715"
+        "content_hash": "sha256:2da1f3d14e54eac5c1cec05b2c91c60f1e28360aedd50bc62df5f8a2d3dad888"
       },
       {
         "check": "present",
@@ -248,7 +248,7 @@
         "role": "testbench",
         "path": "sim/pll-lock/testbench/tb.json",
         "passed": true,
-        "content_hash": "sha256:8ea3c56c2d665721a57f3f3f0cef8a15301a5c2dcda1ac3a390ec1adba48393b"
+        "content_hash": "sha256:bab74c56498c3654a27e42c731496fafbe1b990ee1afc2eb51282c1b61573d3b"
       },
       {
         "check": "present",

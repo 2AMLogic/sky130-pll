@@ -1036,9 +1036,8 @@ shards at eight workers, and the separate 2026-12-26 job
   ceiling and both knobs, before any deck is written or anything is billed,
   never a local run: at the pool of 2 the 0.9.0 runner gave, the same point
   is bound at 12548 s. It does not lean on `klt` for this:
-  `klt` assesses and enforces its ceiling on the corner path only, and a
-  deck-list request is launched whatever `batch.job_ceiling_check` says (a
-  probe stating a 6420 s bound under `enforce` was submitted and ran, job
+  an older client assessed the ceiling only on the corner path and launched
+  a deck-list probe with a 6420 s bound under `enforce` (job
   `klt-sim-bed1d405999d`). The request still states the bound under
   `enforce` -- and the bound is also the job's kill time (`job.json`'s
   `timeout_seconds`, clamped to the ceiling). That is how the 2026-12-26
@@ -1094,8 +1093,11 @@ shards at eight workers, and the separate 2026-12-26 job
   whole-job ceiling instead of the default `sim`'s 3600 s, or `"simxlong"` for
   the opt-in 14400 s one (issue #629; `sim/pll-lock` and `sim/loop-ripple`)
   (`executor.batch_image_profile`; anything else is refused before a submit).
-  `klt` keeps its own list of accepted names, and one without `simxlong`
-  refuses the request before launch (see "Whole-job ceiling"). The record's
+  Before submitting on either extended profile, the harness dry-runs the
+  staged deck list with the selected `klt` and checks
+  `job_ceiling.image_profile`. For the existing `simlong` route, clients such
+  as `klt 0.10.0` omit the ceiling assessment. They must accept `simlong` and
+  reject an otherwise identical dry run with an unknown profile name. The record's
   Execution bullet carries the profile the fleet reported, the pool width the
   fleet reported the job ran (`environment.max_workers`), the longest deck's
   duration and any `environment.remote.pool_diagnostic` the report carried.
@@ -1209,9 +1211,9 @@ shards at eight workers, and the separate 2026-12-26 job
 - **Whole-job ceiling**: the fleet kills a job at `BATCH_MAX_JOB_SECONDS`
   (3600 s on the default `sim` profile, 7200 s on `simlong`, 14400 s on
   `simxlong`; 2am `infra/aws/batch-fleet.env`) and returns every unit `batch_job_timeout`,
-  recovering nothing. `klt sim`'s ceiling check only warns by default, and
-  for a deck-list request it does not even do that (above), so an over-long
-  deck is launched and then lost. On the fleet a `cp` transient (3.2 us at
+  recovering nothing. The default ceiling check in `klt sim` allows an
+  over-long deck to launch. Older clients can also omit the warning for a
+  deck list. On the fleet a `cp` transient (3.2 us at
   5 ps) takes about 142 s at the pool the route asks for on an
   `m6i.4xlarge` (90 s on a `c7i.4xlarge`); a whole `cp`
   point is 135 of them, about 5.3 h in one engine -- over the ceiling
@@ -1248,11 +1250,11 @@ shards at eight workers, and the separate 2026-12-26 job
   route**: nothing in the harness refuses it, and the fleet would kill it with
   nothing recovered. Getting a grid into one record needs more than one job
   per record, which this route does not do for `measure`. Three further limits:
-  - **`klt` support is still owed.** A `klt` whose `klt sim` profile list is
-    `sim, simlong` refuses the request before launch
-    (`request.batch.image_profile must be one of ...`), so nothing is billed
-    and no record is minted. Neither manifest can run on the fleet until the dispatching host's
-    `klt` accepts `simxlong` (2AMLogic/klayout-tools#10889).
+  - **The dispatch client must support `simxlong`.** A client that validates
+    only `sim` and `simlong` rejects the new name. A client that ignores the
+    selector can return `status: valid` and silently use the default profile.
+    The harness stops before submission in both cases. Client support is
+    tracked in 2AMLogic/klayout-tools#10889.
   - **The ceiling may be too short.** The 1.9 h figure extrapolates a warm
     start. By the 2026-11-30 measurement above, a 100 us cold-start point may
     well exceed four hours (the note on #629 suggests 6 h or more). No point

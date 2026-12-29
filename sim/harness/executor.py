@@ -431,9 +431,8 @@ def build(
 #: whole-job ceiling in seconds the fleet kills it at (2am
 #: `infra/aws/batch-fleet.env`, which this repo cannot read): `sim` is the
 #: default 3600 s ceiling, `simlong` the opt-in 7200 s one and `simxlong` the
-#: opt-in 14400 s one (issue #629), both on the same image. The installed `klt`
-#: has its own list of names it accepts and refuses any other before a submit
-#: (`simxlong`: 2AMLogic/klayout-tools#10889).
+#: opt-in 14400 s one (issue #629), both on the same image. The batch backend
+#: checks the selected client's profile support before submitting a deck list.
 #: One mapping, so a profile cannot exist without a ceiling (issue #639): the
 #: names a manifest may ask for are its keys (:data:`BATCH_IMAGE_PROFILES`),
 #: and a record's Execution bullet prints a profile's value only when the job

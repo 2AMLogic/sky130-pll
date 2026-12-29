@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import functools
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -56,16 +57,29 @@ class MeasureFakeKlt(FakeKlt):
     leaves the field out, the shape of a report that does not say.
     `diagnostic` is the fleet's `environment.remote.pool_diagnostic`."""
 
-    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None):
+    def __init__(self, spec, mode=None, ceiling=None, pool=None, diagnostic=None,
+                 profiles=("sim", "simlong", "simxlong"), reports_profile=True):
         super().__init__(spec, mode)
         self.ceiling = ceiling
         self.pool = pool
         self.diagnostic = diagnostic
+        self.profiles = profiles  # None models an old client that ignores the selector.
+        self.reports_profile = reports_profile
 
     def _dump(self, name):
         return "0 0\n1e-9 1\n"
 
     def __call__(self, cmd, capture_output=True, text=True, timeout=None):
+        if "--dry-run" in cmd:
+            self.calls.append(cmd)
+            profile = json.loads(Path(cmd[2]).read_text())["batch"]["image_profile"]
+            if self.profiles is not None and profile not in self.profiles:
+                error = {"error": {"code": "batch_image_profile_invalid", "command": "sim"}}
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=json.dumps(error))
+            plan = {"mode": "decks", "backend": "batch", "dry_run": True, "status": "valid"}
+            if self.reports_profile:
+                plan["job_ceiling"] = {"image_profile": profile if self.profiles else "sim"}
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(plan), stderr="")
         proc = super().__call__(cmd, capture_output, text, timeout)
         if cmd[1] != "--version" and proc.returncode == 0:
             req_path = Path(cmd[2])
@@ -77,7 +91,7 @@ class MeasureFakeKlt(FakeKlt):
                 env["max_workers"] = self.pool
             if remote is not None:
                 if profile is not None:
-                    remote["image_profile"] = profile
+                    remote["image_profile"] = profile if self.profiles is not None else "sim"
                 if self.ceiling is not None:
                     seconds, source = self.ceiling
                     remote["job_ceiling"] = {
@@ -102,7 +116,8 @@ def backend(root: Path, man: dict, klt, attach: str | None = None):
     return K.CpBatchBackend(pdk=PDK, spiceinit=spiceinit,
                             measure_spec=measure_mod.MeasureSpec.from_manifest(man), klt="klt",
                             runner=klt, log=lambda *_: None, sleep=lambda _s: None,
-                            environ=environ, attach_job_id=attach)
+                            environ=environ, attach_job_id=attach,
+                            image_profile=executor_mod.batch_image_profile(man))
 
 
 class MeasureBatchTests(unittest.TestCase):
@@ -239,7 +254,8 @@ class AttachTests(unittest.TestCase):
                 klt = MeasureFakeKlt(spec)
                 be = backend(root, man, klt, attach=attach)
                 be.stage(units(root))
-                cmd, = klt.sim_calls()
+                plan, cmd = klt.sim_calls()
+                self.assertIn("--dry-run", plan)
                 self.assertNotIn("--attach", cmd)
                 self.assertEqual(cmd[cmd.index("--wait-for-capacity") + 1], "600")
                 self.assertNotIn("attach_job_id", be.provenance()["job"])
@@ -672,6 +688,36 @@ class CeilingTests(unittest.TestCase):
                 self.assertNotIn("max_job_seconds", req["batch"])
                 self.assertIn("fleet image profile `simxlong` (whole-job ceiling 14400 s",
                               K.execution_note(be.provenance()))
+
+    def test_unconfirmed_profile_never_reaches_submit(self):
+        cases = (
+            ("pll-lock", None, False),  # accepts any name, omits the ceiling
+            ("loop-ripple", None, True),  # explicitly selects the default
+            ("pll-lock", ("sim", "simlong"), False),  # rejects simxlong
+            (self.LONG, None, False),  # also ignores the simlong control
+        )
+        for campaign, profiles, reports_profile in cases:
+            man = manifest(campaign)
+            spec = measure_mod.MeasureSpec.from_manifest(man)
+            with self.subTest(campaign=campaign, profiles=profiles), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                klt = MeasureFakeKlt(spec, profiles=profiles, reports_profile=reports_profile)
+                be = backend(root, man, klt)
+                with self.assertRaisesRegex(K.CpBatchError, man["batch_image_profile"]):
+                    be.stage(units(root))
+                self.assertTrue(klt.sim_calls())
+                self.assertTrue(all("--dry-run" in cmd for cmd in klt.sim_calls()))
+                self.assertEqual(klt.requests, [])
+
+    def test_older_validating_client_can_still_submit_simlong(self):
+        man = manifest(self.LONG)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            klt = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man),
+                                 profiles=("sim", "simlong"), reports_profile=False)
+            backend(root, man, klt).stage(units(root))
+            (req, _), = klt.requests
+            self.assertEqual(req["batch"]["image_profile"], "simlong")
 
     def test_long_deck_campaign_opts_into_simlong(self):
         self.assertEqual(manifest(self.LONG)["batch_image_profile"], "simlong")
