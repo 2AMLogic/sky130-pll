@@ -234,8 +234,7 @@ def points_from_report(item: dict, res: dict) -> list:
                 f"{d.get('code')}: {d.get('message', '')}" for d in c.get("diagnostics") or [])
                 or c.get("status"))
         elif c is not None:
-            wf = K.KltBatchBackend._artifact((c.get("artifacts") or {}).get("waveform"),
-                                             res["gdir"])
+            wf = K.artifact_path((c.get("artifacts") or {}).get("waveform"), res["gdir"])
             try:
                 pt.update(waveforms=read_waves(wf, names), sim_ok=True, reason=None)
             except (OSError, ValueError, KeyError, TypeError) as e:
