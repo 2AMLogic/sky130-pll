@@ -3,19 +3,13 @@
 Schema follows sim/README.md (adapted from 2AMLogic/gf180-pll's sim/README.md,
 itself adapted from 2AMLogic/gf180-bandgap's convention).
 
-Four modules since issue #656, and this file is the core and the public
-compatibility façade over the other three: `report_measure.py` renders the
-transient `measure`-block criteria and tables (per-point, Monte Carlo trial,
-ripple, swept-axis and CLK/CLK90 quadrature), `report_ac.py` the AC
-loop-response criteria, loop-gain and PVT tables, and `report_cp.py` the
-charge-pump sweep criteria and tables. Each of those takes the record's
-`lines.append` and appends only its own bullets and tables; this file keeps
-what every record shares -- the canonical digests (`sha256_bytes`,
-`sha256_file`) and Git provenance (`git_info`, `make_record_id`), the
-`spec_rows` adapter, the header and the footer -- plus the `render` (PVT)
-and `render_mc` (Monte Carlo) orchestrators that call the domain renderers in
-record order, and re-exports every helper that moved, so `report._accuracy_line`
-and the `_render_*` functions are still reached as `harness.report.<name>`.
+This module owns the canonical digests (`sha256_bytes`, `sha256_file`), Git
+provenance (`git_info`, `make_record_id`), the `spec_rows` adapter, and the
+shared record header and footer. The public `render` (PVT) and `render_mc`
+(Monte Carlo) functions assemble records in order. They delegate criteria
+and tables to `report_measure.py` for transient measurements, `report_ac.py`
+for AC loop response, and `report_cp.py` for charge-pump sweeps. Private
+formatting helpers belong to their respective renderer modules.
 """
 
 from __future__ import annotations
@@ -31,23 +25,10 @@ from .montecarlo import McTrial
 from .pdk import ResolvedPdk
 from .measure_spec import COMPLETION_MARKER
 from .records_guard import supersedes_ids
-from .report_ac import (
-    _render_ac_criteria,
-    _render_ac_extremes,
-    _render_ac_tables,
-)
-from .report_cp import (
-    _SI_PREFIXES,
-    _cell,
-    _cp_sweeps,
-    _render_cp_criteria,
-    _render_cp_tables,
-    _si,
-    _window_text,
-)
+from .report_ac import _render_ac_criteria, _render_ac_tables
+from .report_cp import _render_cp_criteria, _render_cp_tables
 from .report_measure import (
     _accuracy_line,
-    _format_transition,
     _quadrature_measurement_cells,
     _render_loaded_iq_points,
     _render_mc_trials_table,

@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
-"""Façade and layering guard for the `sim/harness/report*.py` split (#656).
+"""Ownership and layering checks for the `sim/harness/report*.py` split (#656).
 
 The record renderer is four sibling modules: `report_measure.py` (transient
 `measure`-block criteria and tables), `report_ac.py` (AC loop response) and
 `report_cp.py` (charge-pump sweep) are the domain renderers, and `report.py`
-is the public compatibility façade and orchestrator over them (`render` /
-`render_mc`, the provenance and digest helpers, the shared header/footer).
-Every helper that lived in `report.py` before the split is still importable
-from it, and is the *same object* its sibling defines -- so the
-`report._accuracy_line` call in `test_measure_spec.py` and the
-`report._render_sweep_tables` pointer in `records_guard.py` keep working.
-
-These tests pin that contract and the one-way dependency it rests on: each
-domain renderer imports only its own domain's reducer, never `report` and
-never another renderer, and the transient renderer -- whose inputs are all
-already-reduced results -- pulls in no reduction layer at all.
+owns `render`, `render_mc`, the provenance and digest helpers, and the
+shared header and footer. These tests check which module owns each helper
+and how the modules depend on one another. The AC and charge-pump renderers
+use their respective reducers. The transient renderer formats results that
+have already been reduced.
 
     python3 -m unittest discover -s sim/tests -p 'test_report_split.py'
 """
@@ -76,16 +70,7 @@ CORE = (
 )
 
 
-class FacadeReexportTests(unittest.TestCase):
-    def test_every_helper_a_renderer_defines_is_reexported_as_the_same_object(self):
-        for mod in RENDERERS:
-            defined = _defined_names(mod, include_private=True)
-            self.assertTrue(defined, f"{mod.__name__} defines no names?")
-            for name in sorted(defined):
-                with self.subTest(module=mod.__name__, name=name):
-                    self.assertTrue(hasattr(report, name))
-                    self.assertIs(getattr(report, name), getattr(mod, name))
-
+class OwnershipTests(unittest.TestCase):
     def test_each_helper_the_split_names_lives_in_exactly_one_renderer(self):
         defined = {_short(m): _defined_names(m, include_private=True) for m in RENDERERS}
         for short, helpers in SPLIT.items():

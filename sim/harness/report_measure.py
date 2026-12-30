@@ -1,14 +1,9 @@
 """The transient half of the record renderer: the criteria and tables every
 record whose manifest carries a `measure` block states.
 
-Split out of `report.py` (issue #656), which stays the public compatibility
-façade and the orchestrator over this module and its two siblings,
-`report_ac.py` (AC loop response) and `report_cp.py` (charge-pump sweep), and
-re-exports every helper defined here; `report.py`'s module docstring names
-the record schema all three render into. Every function takes the record's
-`lines.append` as its first argument (`a`) and appends only its own bullets
-and tables, so the orchestrator owns the record's shape and a domain renderer
-owns only its own wording:
+`report.py` assembles the record and passes its `lines.append` to the
+criteria and table renderers. This module owns the transient measurement
+text and formatting.
 
 - `_accuracy_line`: the record line stating a manifest's simulator-accuracy
   knobs (issue #202), shared by the PVT and the Monte Carlo criteria;

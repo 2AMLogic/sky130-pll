@@ -13,9 +13,9 @@ renderers but never calls them (issue #662).
 Fixtures follow `test_acmeasure.py`: an `AcSpec` built by
 `acmeasure.AcSpec.from_manifest` from an in-memory `ac` block, plus
 `AcMeasurement` / `PointResult` values built in memory -- no ngspice, no
-PDK, no xschem. The renderers are reached through `harness.report`, the
-public façade every consumer uses, and lines are captured with
-`lines.append`.
+PDK, no xschem. Tests call the criteria and table renderers through
+`harness.report` and the extremes helper through `harness.report_ac`,
+capturing their output with `lines.append`.
 
     python3 -m unittest discover -s sim/tests -p 'test_report_ac.py' -v
 """
@@ -29,7 +29,7 @@ from pathlib import Path
 SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 
-from harness import acmeasure, report, runner  # noqa: E402
+from harness import acmeasure, report, report_ac, runner  # noqa: E402
 from harness.corners import PvtPoint  # noqa: E402
 
 NOTE = "the DUT is the loop filter alone"
@@ -438,7 +438,7 @@ class RenderAcExtremesTests(unittest.TestCase):
     def test_direct_call_matches_what_the_tables_emit(self):
         heading = "- **Worst case across the PVT matrix, per loop-gain point**:"
         through_tables = render(report._render_ac_tables, self.three_corners(), spec())
-        direct = render(report._render_ac_extremes, self.three_corners(), spec())
+        direct = render(report_ac._render_ac_extremes, self.three_corners(), spec())
         self.assertEqual(
             through_tables[through_tables.index(heading):],
             direct[direct.index(heading):],
@@ -462,7 +462,7 @@ class RenderAcExtremesTests(unittest.TestCase):
                 "  | `g1` | - | - | 0 |",
                 "",
             ],
-            render(report._render_ac_extremes, results, spec()),
+            render(report_ac._render_ac_extremes, results, spec()),
         )
 
     def test_a_point_with_no_measurements_is_skipped(self):
@@ -472,7 +472,7 @@ class RenderAcExtremesTests(unittest.TestCase):
         ]
         self.assertEqual(
             ["  | `g0` | 40.0 deg (ss/125C) | 500 kHz (ss/125C) | 0 |", "  | `g1` | - | - | 0 |"],
-            [ln for ln in render(report._render_ac_extremes, results, spec())
+            [ln for ln in render(report_ac._render_ac_extremes, results, spec())
              if ln.startswith("  | `g")],
         )
 

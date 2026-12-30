@@ -2,14 +2,9 @@
 charge/plateau, phase and resolution-diagnostic tables a `cp`-block record
 states.
 
-Split out of `report.py` (issue #656), which stays the public compatibility
-façade and the orchestrator over this module and its two siblings,
-`report_measure.py` (transient) and `report_ac.py` (AC loop response), and
-re-exports every helper defined here. Every renderer takes the record's
-`lines.append` as its first argument (`a`) and appends only its own bullets
-and tables; `_si` / `_cell` are the engineering-prefix and pipe-safe cell
-formatters these tables share, `_cp_sweeps` the per-result sweep lookup and
-`_window_text` the compliance-window cell.
+`report.py` passes the record's `lines.append` to `_render_cp_criteria` and
+`_render_cp_tables`. These renderers use local helpers for engineering
+prefixes, pipe-safe table cells, sweep lookup and compliance windows.
 
 Imports only `cpmeasure` (`COMPLETION_MARKER`, `CpSweepResult`).
 """
