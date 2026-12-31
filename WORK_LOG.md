@@ -9,6 +9,13 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Entries
 
+### 2026-12-30
+
+- **PR #905**: Narrow the report facade’s private renderer imports
+- **PR #904**: Remove the private KltBatchBackend artifact resolver alias
+- **Issue #873** (closed): Retire unused private report renderer re-exports and their blanket compatibility test
+- **Issue #867** (closed): Remove the private KltBatchBackend artifact resolver alias
+
 ### 2026-12-29
 
 - **PR #882**: sim(vco-2x-iq-100mhz): grade DR-010 CLK/CLK90 at the 100 MHz stretch point: PASS 45/45
@@ -564,8 +571,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 - **PR #395**: refactor(sim): remove unused batch_spec helper from cp_klt
 - **Issue #394** (closed): Remove unused cp_klt.batch_spec helper
 - **PR #392**: Bump Repo Skills 0.24.7 -> 0.25.1
-
-### 2026-10-30
-
-- **PR #390**: sim: add single-corner 2x-VCO duty testbench; fleet run blocked by model-library load
 
