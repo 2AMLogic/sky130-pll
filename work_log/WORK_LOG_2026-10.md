@@ -2,6 +2,10 @@
 
 Sections moved byte-for-byte from [WORK_LOG.md](../WORK_LOG.md) by `loom-daemon work-docs archive`.
 
+### 2026-10-30
+
+- **PR #390**: sim: add single-corner 2x-VCO duty testbench; fleet run blocked by model-library load
+
 ### 2026-10-29
 
 - **Issue #154** (closed): README: embed the fleet burndown chart (one line)
