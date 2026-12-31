@@ -732,11 +732,12 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
         fr = sorted(w[0] for w in worst)
         median = fr[len(fr) // 2]
         L.append(
-            f"  Over {len(worst)} stage-corners the whole-cycle reduction and the coarse "
-            f"second-half-of-stage `.meas AVG` differ by a median of {median * 100:.2f} % and "
-            f"at worst {frac * 100:.1f} % ({b}, stage `{sid}`, {key_label(k)}). The "
-            "`.meas` figure is not cycle-aligned and is NOT what this record reports; "
-            "the spread is the bias whole-cycle alignment removes."
+            f"  Over {len(worst)} stage-corners the reducer and the second-half-of-stage "
+            f"`.meas AVG` differ by a median of {median * 100:.2f} % and at worst "
+            f"{frac * 100:.1f} % ({b}, stage `{sid}`, {key_label(k)}). "
+            "The reducer averages whole cycles for oscillating stages and the settled "
+            "window for idle or non-oscillating stages. The comparison shows sensitivity "
+            "to the averaging window and cannot establish which estimate is more accurate."
         )
     else:
         L.append("  No overlapping stage-corners to compare.")
@@ -751,8 +752,9 @@ METHOD_LINES = [
     "Stimulus: ONE transient per PVT point per block, staged in time (`sim/power/build.py` "
     "emits the schematic, request and stage table from one definition). Each testbench "
     "has a single supply source `V1` on the DUT's VDD net; `i(V1)` is the block's own "
-    "supply current (stimulus sources, the `.ic` card and the absent output loads draw "
-    "nothing from it). Supply values 1.62/1.80/1.98 V are applied to `V1` by the "
+    "supply current. Stimulus sources and the `.ic` card draw no current from `V1`. "
+    "For `clk_buf`, `V1` also supplies the current to charge the 1 pF output load. "
+    "Supply values 1.62/1.80/1.98 V are applied to `V1` by the "
     "`klt sim` supply axis; stimulus amplitudes track the point's own VDD.",
     "Reduction: `sim/power/reduce.py` averages `i(V1)` over an integer number of cycles of "
     "the stage's alignment node (VCO output; divider output = one whole divider period; PFD "

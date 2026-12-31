@@ -651,6 +651,16 @@ class MintProvenanceTests(unittest.TestCase):
                                    stages_docs, None, None)
         return text, gi
 
+    def test_idle_cross_check_and_buffer_load_in_record(self):
+        data, docs = self._campaign()
+        data["vco"][self.KEY]["xchk"]["idle"] = 2.25e-6
+        text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+        self.assertIn("at worst 12.5 % (vco, stage `idle`", text)
+        self.assertIn("settled window for idle", text)
+        self.assertIn("cannot establish which estimate is more accurate", text)
+        self.assertIn("`V1` also supplies the current to charge the 1 pF output load", text)
+        self.assertNotIn("absent output loads", text)
+
     def test_render_delegates_git_provenance_with_run_output_prefixes(self):
         _text, gi = self._render({"sha": "0" * 40, "dirty": False})
         gi.assert_called_once_with(
