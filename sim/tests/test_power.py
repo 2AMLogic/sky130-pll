@@ -702,6 +702,12 @@ class MintProvenanceTests(unittest.TestCase):
         self.assertIn("vco: 1, divider-n4: 1, divider-n64: 1, pfd-cp: 1, clk-buf: 1", text)
         self.assertNotIn("same grid for each block", text)
 
+    def test_nominal_frequency_table_preserves_millivolt_setpoints(self):
+        data, docs = self._campaign()
+        docs["vco"]["stages"][2]["vctrl"] = 0.775
+        text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+        self.assertIn("| 0.775 V | 150.00 MHz |", text)
+
     def test_rollup_includes_clk_buf_and_names_what_is_excluded(self):
         """`clk_buf` is in the sum (issue #855); the lock detector is named as
         excluded and the sum is called open-loop and schematic-level."""
@@ -711,6 +717,8 @@ class MintProvenanceTests(unittest.TestCase):
         self.assertNotIn("Excluded: the top-level output buffer", text)
         self.assertIn("SUM OF OPEN-LOOP BLOCKS", text)
         self.assertIn("at schematic level", text)
+        self.assertIn("These simulations do not test closed-loop lock.", text)
+        self.assertNotIn("still does not lock", text)
         self.assertNotIn("none exist in the design", text)
 
     def test_rendered_record_parses_with_the_shared_records_guard(self):

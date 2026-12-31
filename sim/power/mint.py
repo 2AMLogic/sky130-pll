@@ -391,7 +391,7 @@ def vco_freq_table(data: dict, stages_doc: dict) -> list:
             continue
         r = e["stages"].get(s["id"])
         if r is not None and r.ok:
-            lines.append(f"  | {s['vctrl']:.2f} V | {fmt_f(r.f_hz)} | {fmt_i(r.i_a)} | {fmt_p(r.p_w)} |")
+            lines.append(f"  | {s['vctrl']:.3f} V | {fmt_f(r.f_hz)} | {fmt_i(r.i_a)} | {fmt_p(r.p_w)} |")
     return lines
 
 
@@ -790,8 +790,8 @@ METHOD_LINES = [
     "NOT a loop measurement: the totals are sums of four separately simulated open-loop "
     "blocks, at schematic level. They contain no interaction between blocks (no real VCO loading on the divider, "
     "no real divider output edge into the PFD, CP held by an ideal source instead of the "
-    "loop filter) and say nothing about the assembled loop, which still does not lock "
-    "(issue #98). The VCO's own CLK buffer is inside `vco_ring5` and is counted. The "
+    "loop filter). These simulations do not test closed-loop lock. "
+    "The VCO's own CLK buffer is inside `vco_ring5` and is counted. The "
     "top-level output buffer `clk_buf` is measured with an ideal 100 ps-edge input, not the "
     "VCO's own edges (so its short-circuit current is not that of the assembled design), and "
     "its current includes charging the 1 pF load; the VCO stage does not see its input "
