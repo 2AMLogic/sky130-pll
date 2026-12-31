@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-28T17:50:20Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2026-12-31T04:13:29Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -60,7 +60,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 | 11 | Integrated RMS jitter / phase noise | **not spec'd** — derived-only, deliberately visible | No evidence | -- | -- |
 | 12 | Power | a budget at a stated frequency (gf180-pll used < 5 mW at 100 MHz on 3.3 V) | sim/pfd-cp (20261225-231501-edafc9b) | PASS | `sim/pfd-cp/records/20261225-231501-edafc9b.md` |
 |  |  |  | sim/pll-pex (20261212-115357-aff3100) | PASS | `sim/pll-pex/records/20261212-115357-aff3100.md` |
-|  |  |  | sim/power (20261221-065515-23e807a) | FAIL | `sim/power/records/20261221-065515-23e807a.md` |
+|  |  |  | sim/power (20261231-041324-ff0b525) | FAIL | `sim/power/records/20261231-041324-ff0b525.md` |
 | 13 | Supply sensitivity | supply-ripple limit + a DC-excursion Vctrl budget — **DRAFT by explicit decision (DR-006, #151)**,… | sim/vco-supply-pushing (20260927-072223-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-072223-25bc597.md` |
 |  |  |  | sim/vco-supply-pushing (20260927-080253-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-080253-25bc597.md` |
 |  |  |  | sim/vco-supply-pushing (20260927-093811-25bc597) | PASS | `sim/vco-supply-pushing/records/20260927-093811-25bc597.md` |
@@ -163,9 +163,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 183
+- Evidence records scanned: 184
 - Current (non-superseded): 107
-- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 76
+- Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 77
 - Spec-row citation stated by the record itself: 102
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**

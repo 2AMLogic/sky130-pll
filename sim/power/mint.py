@@ -391,7 +391,7 @@ def vco_freq_table(data: dict, stages_doc: dict) -> list:
             continue
         r = e["stages"].get(s["id"])
         if r is not None and r.ok:
-            lines.append(f"  | {s['vctrl']:.2f} V | {fmt_f(r.f_hz)} | {fmt_i(r.i_a)} | {fmt_p(r.p_w)} |")
+            lines.append(f"  | {s['vctrl']:.3f} V | {fmt_f(r.f_hz)} | {fmt_i(r.i_a)} | {fmt_p(r.p_w)} |")
     return lines
 
 
@@ -732,11 +732,12 @@ def render(record_id: str, reports: dict, all_data: dict, stages_docs: dict,
         fr = sorted(w[0] for w in worst)
         median = fr[len(fr) // 2]
         L.append(
-            f"  Over {len(worst)} stage-corners the whole-cycle reduction and the coarse "
-            f"second-half-of-stage `.meas AVG` differ by a median of {median * 100:.2f} % and "
-            f"at worst {frac * 100:.1f} % ({b}, stage `{sid}`, {key_label(k)}). The "
-            "`.meas` figure is not cycle-aligned and is NOT what this record reports; "
-            "the spread is the bias whole-cycle alignment removes."
+            f"  Over {len(worst)} stage-corners the reducer and the second-half-of-stage "
+            f"`.meas AVG` differ by a median of {median * 100:.2f} % and at worst "
+            f"{frac * 100:.1f} % ({b}, stage `{sid}`, {key_label(k)}). "
+            "The reducer averages whole cycles for oscillating stages and the settled "
+            "window for idle or non-oscillating stages. The comparison shows sensitivity "
+            "to the averaging window and cannot establish which estimate is more accurate."
         )
     else:
         L.append("  No overlapping stage-corners to compare.")
@@ -751,8 +752,9 @@ METHOD_LINES = [
     "Stimulus: ONE transient per PVT point per block, staged in time (`sim/power/build.py` "
     "emits the schematic, request and stage table from one definition). Each testbench "
     "has a single supply source `V1` on the DUT's VDD net; `i(V1)` is the block's own "
-    "supply current (stimulus sources, the `.ic` card and the absent output loads draw "
-    "nothing from it). Supply values 1.62/1.80/1.98 V are applied to `V1` by the "
+    "supply current. Stimulus sources and the `.ic` card draw no current from `V1`. "
+    "For `clk_buf`, `V1` also supplies the current to charge the 1 pF output load. "
+    "Supply values 1.62/1.80/1.98 V are applied to `V1` by the "
     "`klt sim` supply axis; stimulus amplitudes track the point's own VDD.",
     "Reduction: `sim/power/reduce.py` averages `i(V1)` over an integer number of cycles of "
     "the stage's alignment node (VCO output; divider output = one whole divider period; PFD "
@@ -788,8 +790,8 @@ METHOD_LINES = [
     "NOT a loop measurement: the totals are sums of four separately simulated open-loop "
     "blocks, at schematic level. They contain no interaction between blocks (no real VCO loading on the divider, "
     "no real divider output edge into the PFD, CP held by an ideal source instead of the "
-    "loop filter) and say nothing about the assembled loop, which still does not lock "
-    "(issue #98). The VCO's own CLK buffer is inside `vco_ring5` and is counted. The "
+    "loop filter). These simulations do not test closed-loop lock. "
+    "The VCO's own CLK buffer is inside `vco_ring5` and is counted. The "
     "top-level output buffer `clk_buf` is measured with an ideal 100 ps-edge input, not the "
     "VCO's own edges (so its short-circuit current is not that of the assembled design), and "
     "its current includes charging the 1 pF load; the VCO stage does not see its input "

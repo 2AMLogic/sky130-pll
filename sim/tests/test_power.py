@@ -651,6 +651,16 @@ class MintProvenanceTests(unittest.TestCase):
                                    stages_docs, None, None)
         return text, gi
 
+    def test_idle_cross_check_and_buffer_load_in_record(self):
+        data, docs = self._campaign()
+        data["vco"][self.KEY]["xchk"]["idle"] = 2.25e-6
+        text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+        self.assertIn("at worst 12.5 % (vco, stage `idle`", text)
+        self.assertIn("settled window for idle", text)
+        self.assertIn("cannot establish which estimate is more accurate", text)
+        self.assertIn("`V1` also supplies the current to charge the 1 pF output load", text)
+        self.assertNotIn("absent output loads", text)
+
     def test_render_delegates_git_provenance_with_run_output_prefixes(self):
         _text, gi = self._render({"sha": "0" * 40, "dirty": False})
         gi.assert_called_once_with(
@@ -692,6 +702,12 @@ class MintProvenanceTests(unittest.TestCase):
         self.assertIn("vco: 1, divider-n4: 1, divider-n64: 1, pfd-cp: 1, clk-buf: 1", text)
         self.assertNotIn("same grid for each block", text)
 
+    def test_nominal_frequency_table_preserves_millivolt_setpoints(self):
+        data, docs = self._campaign()
+        docs["vco"]["stages"][2]["vctrl"] = 0.775
+        text, _ = self._render({"sha": "a" * 40, "dirty": False}, (data, docs))
+        self.assertIn("| 0.775 V | 150.00 MHz |", text)
+
     def test_rollup_includes_clk_buf_and_names_what_is_excluded(self):
         """`clk_buf` is in the sum (issue #855); the lock detector is named as
         excluded and the sum is called open-loop and schematic-level."""
@@ -701,6 +717,8 @@ class MintProvenanceTests(unittest.TestCase):
         self.assertNotIn("Excluded: the top-level output buffer", text)
         self.assertIn("SUM OF OPEN-LOOP BLOCKS", text)
         self.assertIn("at schematic level", text)
+        self.assertIn("These simulations do not test closed-loop lock.", text)
+        self.assertNotIn("still does not lock", text)
         self.assertNotIn("none exist in the design", text)
 
     def test_rendered_record_parses_with_the_shared_records_guard(self):
