@@ -384,10 +384,12 @@ report as pinned:
   DR-006: both deterministic `sim/pll-lock` records; only the
   `sim/pll-lock-mc` Monte Carlo record passes), row 12 (power: the 45-point
   `sim/power` per-block record
-  [20261221-065515-23e807a](../sim/power/records/20261221-065515-23e807a.md),
-  which reports 180 block-corners executed and 166 fully reduced. The VCO has
-  22 unresolved ladder stages across 14 corners. At 3 of the 45 corners its
-  measured stages do not bracket 100 MHz, leaving 6 of 90 roll-ups unavailable.
+  [20261231-041324-ff0b525](../sim/power/records/20261231-041324-ff0b525.md).
+  All 225 block-corners are fully reduced (the 135 divider and PFD/CP ones are
+  carried from the 2026-12-21 run, not re-simulated) and all 90 roll-ups at
+  100 MHz are available. The FAIL is the record's repeatability control: at
+  fs, −40 °C, 1.98 V the VCO supply current at `VCTRL` = 1.6 V differs from
+  the superseded record by 6.671%, above the 1% limit.
   The row's `sim/pll-pex` record is PASS) and row 14 (output duty
   cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
   record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
@@ -406,14 +408,12 @@ report as pinned:
   list the buffered VCO tuning sweep `sim/vco-buffered` alongside the unbuffered
   `sim/vco` records. [PEX startup evidence](../sim/pll-pex/records/20261212-115357-aff3100.md)
 - The `sim/power` record (row 12) adds the open-loop supply current and power of
-  `vco_ring5`, `divider_intN` (N=4 and N=64) and `pfd_cp` (1 MHz and 25 MHz
-  reference), each at all 45 corners, rolled up as a sum of separately simulated
-  blocks at a 100 MHz output. It is not a loop measurement, it ratifies nothing
-  and it proposes no budget; row 12 stays DRAFT. The FAIL records incomplete measurement coverage.
-  At 5 of 9 fs corners for N=4 and 7 of 9 for N=64, summed idle current
-  exceeds summed active current, giving negative derived dynamic power. For
-  N=64 the two positive fs values are 35.10 µW at −40 °C and 10.74 µW at
-  27 °C, both at 1.62 V.
+  `vco_ring5`, `divider_intN` (N=4 and N=64), `pfd_cp` (1 MHz and 25 MHz
+  reference) and the output buffer `clk_buf` (100 MHz into 1 pF), each at all
+  45 corners, rolled up as a sum of separately simulated blocks at a 100 MHz
+  output. It excludes the lock detector, is not a loop measurement, ratifies
+  nothing and proposes no budget; row 12 stays DRAFT. The FAIL records the
+  unmet 1% control, not missing coverage.
 - **DRAFT rows.** Every row except 0, 1, 9, 19 and 20 is still DRAFT, so a
   PASS listed against a DRAFT row is evidence bearing on that row, not a
   verdict against a binding bound.

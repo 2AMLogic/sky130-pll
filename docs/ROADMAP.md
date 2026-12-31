@@ -51,8 +51,11 @@ integrated LOCK detector exists (#260).
   [full PVT grid](../sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md)
   and 0/1 passed in a [separate nominal run](../sim/pll-lock-25mhz/records/20261207-161157-a7dd093.md).
 - Row 12: the post-layout startup record passes (`sim/pll-pex`, 45 corners,
-  PR #818); the per-block power record of 2026-12-21 is FAIL on coverage (166
-  of 180 block-corners fully reduced, PR #827). Row 12 has no numeric budget.
+  PR #818); the per-block power record of 2026-12-31 has full coverage (225
+  block-corners, 135 of them carried from 2026-12-21; all 90 roll-ups at
+  100 MHz) but is FAIL on its repeatability control: one VCO stage at
+  fs, −40 °C, 1.98 V moved 6.671% in supply current against a 1% limit (#855).
+  Row 12 has no numeric budget.
 - Rows 10 and 16 have no evidence. Row 18 has drawn-area evidence
   (`layout/area`) and no budget. `sim/pfd-cp`, `sim/loop-ripple` and
   `sim/pll-lock-mc-negative-control` hold zero records.
@@ -107,8 +110,10 @@ start is filing what the record already asks for.
   worker pool it is asked for (operator ruling on #625, 2026-12-01).
 - **Standalone LOCK circuit (#260), then loop integration (#261, #231).**
   Unblocked by Now item 1's record passing.
-- **Complete the power record.** A superseding `sim/power` record with every
-  stage measured, so row 12 has a full input for a budget. No issue is filed.
+- **Settle the power record's control (#855).** Every stage is measured, so
+  row 12 has a full input for a budget. The 1% control against the 2026-12-21
+  record still fails at one corner; how the two runs are compared is a
+  maintainer decision.
 
 ## Later
 
