@@ -4,10 +4,15 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 ## Archives
 
+- [2026-11](work_log/WORK_LOG_2026-11.md)
 - [2026-10](work_log/WORK_LOG_2026-10.md)
 - [2026-09](work_log/WORK_LOG_2026-09.md)
 
 ## Entries
+
+### 2026-12-31
+
+- **PR #907**: evidence(power): record the completed 45-point power campaign
 
 ### 2026-12-30
 
@@ -565,10 +570,4 @@ Merged PRs and closed issues from the Guide’s 30-day discovery window.
 
 - **PR #398**: sim: record 2x-VCO oscillation and duty at 50/100/200/400 MHz (tt/27C/1.8V, batch fleet)
 - **Issue #387** (closed): Single-corner 2x VCO duty and CLK-CLK90 offset measurement for DR-010 (tt/27C/1.8V, batch, cap $20)
-
-### 2026-11-01
-
-- **PR #395**: refactor(sim): remove unused batch_spec helper from cp_klt
-- **Issue #394** (closed): Remove unused cp_klt.batch_spec helper
-- **PR #392**: Bump Repo Skills 0.24.7 -> 0.25.1
 
