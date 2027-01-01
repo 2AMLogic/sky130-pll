@@ -1,7 +1,7 @@
 # Work Plan
 
 <!-- guide:plan-body:start -->
-_Generated: 2026-12-31T04:00:57Z (snapshot; compare against live labels)_
+_Generated: 2027-01-01T07:23:47Z (snapshot; compare against live labels)_
 ## Operator Attention: Merge-Risk-Hold Pileup
 
 Judge-approved PRs under a hold (`loom:blocked` or `loom:operator`) — a human merge decision, or the prerequisite shown, is missing.
@@ -24,13 +24,14 @@ _None._
 - **#218**: sim: re-run sim/pll-lock's full grid (and mint sim/loop-ripple's first record) at the tolerance settings #210 declared *(held)*
 - **#379**: T1 item 2 (layout): cite the PLL layout stream for both partitions with an artifact-anchored envelope *(held)*
 - **#459**: layout: re-point reports/LATEST at the buffered-top record once klt can verify artifact-store evidence *(held)*
-- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer
+- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(held)*
+- **#908**: Cut a tagged release with layout renders and signoff files (Bronze requirement) *(held)*
 
 ## Ready
 
 Human-approved issues (`loom:issue`) ready for implementation — excluding held (`loom:blocked`/`loom:operator`/`loom:frozen`), `loom:building`, and issues with an open linked PR (native admission `OPEN_PR`; listed under Issues with Open PRs).
 
-- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer
+_None._
 
 ## Issues with Open PRs (Not Dispatchable)
 
@@ -61,6 +62,7 @@ _None._
 Issues carrying `loom:curated`.
 
 - **#21**: Run closed-loop post-layout PLL verification (T1 item 7) *(curated)* *(held)*
+- **#87**: Champion: Merge-Risk Hold Digest *(curated)*
 - **#98**: Closed-loop cold-start lock convergence still broadly fails across PVT after #95's loop-filter re-size *(curated)* *(held)*
 - **#159**: sim: no VCO supply-pushing or transient rail-ripple campaign exists, so spec row 13 cannot be derived *(curated)* *(held)*
 - **#166**: sim: measure transient VDD/VCTRL ripple-in-lock of the assembled loop (DR-006 row 13 Budget 1, part 2) *(curated)* *(held)*
@@ -68,7 +70,7 @@ Issues carrying `loom:curated`.
 - **#239**: Guard: recognize bounded explicit /tmp mktemp templates while preserving containment *(curated)* *(held)*
 - **#250**: sim: deliver standalone PFD pump full-PVT campaign evidence *(curated)* *(held)*
 - **#297**: Re-qualify cited sim reference records under open_pdks f6eeac7 (part of #295) *(curated)* *(held)*
-- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(curated)*
+- **#855**: Complete the row 12 power record: bracket 100 MHz at three hot corners and add the output buffer *(curated)* *(held)*
 
 ## Proposed (Architect / Hermit)
 
@@ -85,13 +87,13 @@ _None._
 |------|-------|
 | Operator merge-risk holds | 0 |
 | Very important | 1 |
-| Important | 7 |
-| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 1 |
+| Important | 8 |
+| Ready (`loom:issue`, net of holds/building/open-linked-PRs) | 0 |
 | In Progress (`loom:building`) | 0 |
-| Held, no other bucket | 11 |
+| Held, no other bucket | 10 |
 | PRs awaiting review | 0 |
 | Approved PRs awaiting merge | 0 |
-| Curated | 9 |
+| Curated | 10 |
 | Architect / Hermit proposals | 2 |
 | Active epics | 0 |
 <!-- guide:plan-body:end -->
