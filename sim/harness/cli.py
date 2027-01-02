@@ -1062,7 +1062,10 @@ def build_parser() -> argparse.ArgumentParser:
             "--attach` polls and collects the job and launches nothing, and the returned "
             "dumps are reduced, judged and recorded exactly as a submitted job's would "
             "be; the record names the job and says it was attached. klt refuses a job "
-            "whose deck ids differ from this run's, so pass the same corner selection. "
+            "whose deck ids or file contents differ from this run's "
+            "(`attach_request_mismatch`), and decks carry the checkout's absolute path "
+            "in xschem comments, so pass the same corner selection and run from a "
+            "checkout of the same commit at the same absolute path as the submitting one. "
             "A `cp` manifest (one job per point) is refused; attach to a point's job "
             "with `klt sim` directly"
         ),

@@ -1252,7 +1252,7 @@ shards at eight workers, and the separate 2026-12-26 job
   `--subset-reason`). A full 45-point grid cannot be launched through this
   route: getting a grid into one record needs more than one job per record,
   which the route does not yet do for `measure` (issue #897). `--attach` is
-  not refused, since it launches nothing. Four further limits:
+  not refused, since it launches nothing. Further limits:
   - **The dispatch client must support `simxlong`.** A client that validates
     only `sim` and `simlong` rejects the new name. A client that ignores the
     selector can return `status: valid` and silently use the default profile.
@@ -1297,11 +1297,28 @@ shards at eight workers, and the separate 2026-12-26 job
     after a capacity retry, which stages a fresh id. Then
     `klt sim <request.json> --backend batch --job-status <id>` is one status
     read (`state`, `started_at`, the instance), and `--find-completed` lists
-    the jobs that ran that request. Collect a job whose driver died with the
-    same `run_corners.py` invocation plus `--attach <id>`: it launches
-    nothing, and klt refuses a job whose deck ids differ, so pass the same
-    corner selection. Never submit a second job for the point because the
-    first client died.
+    the jobs that ran that request. Never submit a second job for the point
+    because the first client died; collect the first one, as follows.
+  - **`--attach` must run from a checkout at the submitting checkout's
+    absolute path.** Collect a job whose driver died with the same
+    `run_corners.py` invocation plus `--attach <id>`; it launches nothing.
+    klt compares the deck ids and the SHA-256 of every deck, input and include
+    file with the submitted ones, and refuses any difference with
+    `attach_request_mismatch` before it collects anything. xschem writes the
+    checkout's absolute path into the deck's `** sch_path:` / `** sym_path:`
+    comments and the harness ships them, so the same commit at another path
+    fails that comparison. (`--resume` ignores those comments; `--attach`
+    does not.) Use the same corner selection, schematics, manifest and harness
+    inputs as well. If the submitting worktree is gone, recreate one at its
+    path and commit; another host will do if the path is the same.
+    For `klt-sim-4dff3f358a46` that is
+    `/home/ubuntu/GitHub/sky130-pll/.loom/worktrees/issue-897` at `06190275`:
+    an offline staging of the point gives the submitted deck's SHA-256
+    (`e5afa8bd13cc7186...`) with that path in the comments, and a different
+    one with any other. Keep that worktree until the job is collected. The
+    harness `--attach` has collected a `measure` job before
+    (`sim/pll-iq-25mhz/README.md`, "How `sf` was collected") but has not yet
+    been exercised on a `simxlong` job.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 
