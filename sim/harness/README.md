@@ -1288,29 +1288,31 @@ shards at eight workers, and the separate 2026-12-26 job
   - **The manifests' `timeout_s` (172800 s) does not extend it.** It is the
     per-deck hang guard; the fleet kills the job at the profile's ceiling
     whatever the request states.
-  - **A job can outlive its driver.** Four hours plus queueing exceeds any
-    one tool call or agent session, and `_submit` captures klt's output, so
-    the job id on its stderr is not visible until the client returns. `klt`
-    writes the job's identity to `batch-cp/out/batch-receipt.json` under the
-    run's stage directory (`job_id`, `launch_state`, `launched_at`) each time
-    it stages a job; read it there while the client blocks, and re-read it
-    after a capacity retry, which stages a fresh id. Then
-    `klt sim <request.json> --backend batch --job-status <id>` is one status
-    read (`state`, `started_at`, the instance), and `--find-completed` lists
-    the jobs that ran that request. Never submit a second job for the point
-    because the first client died; collect the first one, as follows.
-  - **`--attach` must run from a checkout at the submitting checkout's
-    absolute path.** Collect a job whose driver died with the same
-    `run_corners.py` invocation plus `--attach <id>`; it launches nothing.
-    klt compares the deck ids and the SHA-256 of every deck, input and include
-    file with the submitted ones, and refuses any difference with
-    `attach_request_mismatch` before it collects anything. xschem writes the
-    checkout's absolute path into the deck's `** sch_path:` / `** sym_path:`
-    comments and the harness ships them, so the same commit at another path
-    fails that comparison. (`--resume` ignores those comments; `--attach`
-    does not.) Use the same corner selection, schematics, manifest and harness
-    inputs as well. If the submitting worktree is gone, recreate one at its
-    path and commit; another host will do if the path is the same.
+  - **Save the latest job ID.** A job can outlive its driver. While
+    `_submit` waits for klt and captures its output, read the receipt in
+    the run's stage directory (`job_id`, `launch_state`, `launched_at`).
+    Save `job_id` outside that directory and update it after every capacity
+    retry. Even a single point uses a `decks[]` request, which this client
+    cannot look up by content. Run these commands from the stage directory
+    to see `state` and, when available, `started_at` and `instance`. The
+    default text output omits `started_at`.
+
+    ```sh
+    job_id=$(jq -er '.job_id' batch-cp/out/batch-receipt.json) &&
+      klt sim batch-cp/request.json --backend batch --job-status "$job_id" --format json
+    ```
+
+  - **Collect from the submitting checkout's absolute path.** If the
+    driver dies, save a copy of the original `batch-cp/` directory before
+    restaging so you can verify the files later. Repeat the same
+    `run_corners.py` invocation with `--attach <id>` to collect the existing
+    job without launching another.
+    Use the same commit, corner selection, schematics, manifest and harness
+    inputs. xschem embeds the absolute path in `** sch_path:` and
+    `** sym_path:` comments, so moving the checkout changes the deck's
+    SHA-256. The path normalization used by `--resume` does not apply to
+    `--attach`. If the worktree is gone, recreate it at the original path
+    and commit.
     For `klt-sim-4dff3f358a46` that is
     `/home/ubuntu/GitHub/sky130-pll/.loom/worktrees/issue-897` at `06190275`:
     an offline staging of the point gives the submitted deck's SHA-256
@@ -1319,6 +1321,15 @@ shards at eight workers, and the separate 2026-12-26 job
     harness `--attach` has collected a `measure` job before
     (`sim/pll-iq-25mhz/README.md`, "How `sf` was collected") but has not yet
     been exercised on a `simxlong` job.
+  - **Check the attach report even on success.** klt refuses the attach
+    with `attach_request_mismatch` if it detects different deck IDs or
+    different staged decks, inputs or include files. The comparison excludes
+    PDK files resolved on the worker. When the upload alone cannot establish
+    a match, klt can check the collected report and verified completion records.
+    If evidence is still missing, a passing unit can carry the warning
+    `attach_files_not_compared`. Check `units[].diagnostics` in the attach
+    run's `batch-cp/report.json` for that warning. If present, verify the
+    local files against the original submission before using the result.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 

@@ -1055,19 +1055,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--attach",
         metavar="JOB_ID",
         help=(
-            "with --executor batch on a `measure`, `ac` or bare-analysis manifest: "
-            "collect the fleet job JOB_ID that an earlier driver submitted (its client "
-            "died, or the fleet recorded it lost while its instance kept running) "
-            "instead of submitting a new one. The run stages the same decks, `klt sim "
-            "--attach` polls and collects the job and launches nothing, and the returned "
-            "dumps are reduced, judged and recorded exactly as a submitted job's would "
-            "be; the record names the job and says it was attached. klt refuses a job "
-            "whose deck ids or file contents differ from this run's "
-            "(`attach_request_mismatch`), and decks carry the checkout's absolute path "
-            "in xschem comments, so pass the same corner selection and run from a "
-            "checkout of the same commit at the same absolute path as the submitting one. "
-            "A `cp` manifest (one job per point) is refused; attach to a point's job "
-            "with `klt sim` directly"
+            "with --executor batch on a `measure`, `ac` or bare-analysis manifest, "
+            "collect JOB_ID without launching a new job. The harness processes the "
+            "dumps as usual and records the attach. Use the same corner selection, "
+            "inputs and commit at the same absolute path (xschem embeds it in the "
+            "deck). klt returns `attach_request_mismatch` if it detects a change "
+            "in deck IDs or staged files. The comparison excludes PDK files "
+            "resolved on the worker. Even on success, check `batch-cp/report.json` "
+            "for `attach_files_not_compared`. If present, verify the files against "
+            "the original submission before using the result. The harness refuses "
+            "--attach for `cp` manifests. Use `klt sim` directly for each point's job"
         ),
     )
     p.add_argument(
