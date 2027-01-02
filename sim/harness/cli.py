@@ -202,7 +202,8 @@ def _iter_unit_results(units, *, jobs: int, run_one, announce):
 
 
 def _execution_note(
-    *, segments, jobs: int, unit_noun: str, record_id: str, executor_note: str | None = None
+    *, segments, jobs: int, unit_noun: str, record_id: str, executor_note: str | None = None,
+    one_at_a_time: bool = False,
 ) -> str | None:
     """The record's `**Execution**` bullet, or None for a plain serial run.
 
@@ -212,6 +213,8 @@ def _execution_note(
     which repo commit each segment ran at, and (issue #146) which executor
     actually ran the units. Omitted entirely for the single-segment,
     `--jobs 1`, plain-local case so existing records' shape is unchanged.
+    `one_at_a_time` is a backend that submits each point as its own job in
+    turn, whatever `--jobs` says: the concurrency sentence would be false.
     """
     if len(segments) <= 1 and jobs == 1 and executor_note is None:
         return None
@@ -237,7 +240,7 @@ def _execution_note(
             "the requested point/trial list all match the first segment's, so no "
             "row below comes from a different campaign than any other. "
         )
-    if max([seg.get("jobs", 1) for seg in segments] or [jobs]) > 1:
+    if not one_at_a_time and max([seg.get("jobs", 1) for seg in segments] or [jobs]) > 1:
         note += (
             f"Concurrent execution runs several {unit_noun} at once, each in its "
             "own ngspice process against its own patched netlist copy (no shared "
@@ -644,6 +647,16 @@ def _run_experiment(
                     return 1
             execute_kwargs = {"execute": backend.execute}
 
+        if attach_job_id and backend.stages_per_unit:
+            # Each point is a job of its own: collect the one point that job
+            # belongs to, and submit none of the others.
+            try:
+                target = backend.attach_target([u.corner_id for u in pending], corners_dir)
+            except cp_klt_mod.CpBatchError as e:
+                print(f"run_corners.py: batch attach refused: {e}", file=sys.stderr)
+                return 1
+            pending = [u for u in pending if u.corner_id == target]
+
         def run_one(unit):
             if backend.stages_per_unit:
                 backend.stage_unit(prepare_unit(manifest, netlist_text, unit, corners_dir))
@@ -697,6 +710,14 @@ def _run_experiment(
             return 1
 
         missing = [u.corner_id for u in units if u.corner_id not in collected]
+        if missing and attach_job_id and backend.stages_per_unit:
+            print(
+                f"run_corners.py: collected job {attach_job_id}; {len(missing)}/{len(units)} "
+                f"{unit_noun} remain and --attach submits nothing. No record written yet: continue "
+                f"with --resume {record_id} without --attach",
+                file=sys.stderr,
+            )
+            return 1
         if missing:
             print(
                 "run_corners.py: internal error -- no result for "
@@ -748,6 +769,7 @@ def _run_experiment(
                         jobs=jobs,
                         unit_noun=unit_noun,
                         record_id=record_id,
+                        one_at_a_time=backend.stages_per_unit,
                         executor_note=_executor_note(provenance, checkpoint=ckpt),
                     ),
                 )
@@ -991,8 +1013,8 @@ def build_parser() -> argparse.ArgumentParser:
             "host, today's behaviour, stdlib-only) or `batch` (`cp`, transient "
             "`measure`, `ac` and bare-analysis plumbing manifests: `klt sim` "
             "decks[] request(s) on the Spot batch fleet -- a `cp` point as one "
-            "job of shard decks per point, other manifests as one request per "
-            "run -- never a local fallback; chosen automatically for a `cp` or "
+            "job of shard decks per point, a `simxlong` manifest as one job per "
+            "point, other manifests as one request per run -- never a local fallback; chosen automatically for a `cp` or "
             "`ac` manifest when KLT_SIM_BACKEND=batch). A manifest may opt in "
             "permanently with an `\"executor\"` key, which this flag overrides. "
             "`remote` was retired (issue #425); see sim/harness/README.md"
@@ -1047,8 +1069,9 @@ def build_parser() -> argparse.ArgumentParser:
             "sim/<slug>/corners/<RECORD_ID>/checkpoint.json are reloaded, the rest "
             "are run, and the record is written once the grid is complete. Refused "
             "if the manifest, DUT netlist, PDK build or requested point list have "
-            "changed since the checkpoint was written. For sharded cp batch runs, "
-            "preserve and reconcile any staged, uncheckpointed job before resuming"
+            "changed since the checkpoint was written. For batch runs that submit one "
+            "job per point (cp, simxlong), preserve and reconcile any staged, "
+            "uncheckpointed job before resuming (for simxlong: --attach)"
         ),
     )
     p.add_argument(
@@ -1063,7 +1086,10 @@ def build_parser() -> argparse.ArgumentParser:
             "in deck IDs or staged files. The comparison excludes PDK files "
             "resolved on the worker. Even on success, check `batch-cp/report.json` "
             "for `attach_files_not_compared`. If present, verify the files against "
-            "the original submission before using the result. The harness refuses "
+            "the original submission before using the result. A simxlong run submits "
+            "one job per point and keeps each under `batch-cp/<corner-id>/`: with "
+            "--resume, the point whose staged receipt names JOB_ID is collected and "
+            "checkpointed, and no other point is submitted. The harness refuses "
             "--attach for `cp` manifests. Use `klt sim` directly for each point's job"
         ),
     )

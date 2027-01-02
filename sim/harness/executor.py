@@ -153,7 +153,8 @@ class ExecutionBackend(abc.ABC):
     #: What actually ran the units (`"local"`/`"batch"`).
     name: str = "local"
 
-    #: True when each unit is submitted as its own fleet job (`cp` sharding):
+    #: True when each unit is submitted as its own fleet job (`cp` sharding,
+    #: `simxlong` points):
     #: the CLI stages, judges, reduces and checkpoints each unit before
     #: submitting the next one instead of staging the whole grid up front.
     stages_per_unit: bool = False

@@ -177,7 +177,7 @@ class FakeKlt:
         for d in req["decks"]:
             udir = outdir / d["id"]
             udir.mkdir(parents=True, exist_ok=True)
-            exit_code, timed_out, status = 0, False, ("pass" if is_cp else "ok")
+            exit_code, timed_out, status = 0, False, "pass"
             out = self._stdout(d)
             if self.mode == "shard_error" and d["id"].endswith("-s02"):
                 exit_code, status, out = 1, "error", "Error: there aren't any circuits.\n"

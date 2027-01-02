@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """PDK-free tests for the `klt sim` decks[] batch route of the transient `measure`
-campaigns (`sim/pll-lock`, `sim/loop-ripple`; issue #365) and of DR-008's
+campaigns (`sim/pll-lock`, `sim/loop-ripple`; issue #365), including their
+45-point `simxlong` grids of one job per point (issue #897), and of DR-008's
 buffered-CLK campaigns (`sim/clk-output`, `sim/vco-buffered`, the loaded
 `pll-lock` runs; issue #761).
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import functools
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,7 @@ SIM_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
+import test_execution  # noqa: E402
 from harness import checkpoint as checkpoint_mod  # noqa: E402
 from harness import cli  # noqa: E402
 from harness import cp_klt as K  # noqa: E402
@@ -50,7 +53,7 @@ def manifest(name: str) -> dict:
 
 def gridable(name: str) -> dict:
     """The manifest without its fleet profile, for tests of multi-point job
-    mechanics: a `simxlong` set of more than one point is refused."""
+    mechanics: under `simxlong` each point is a job of its own."""
     man = manifest(name)
     man.pop("batch_image_profile", None)
     return man
@@ -99,6 +102,8 @@ class MeasureFakeKlt(FakeKlt):
             if self.pool is not None:
                 env["max_workers"] = self.pool
             if remote is not None:
+                if "--attach" in cmd:  # the report is the named job's
+                    remote["job_id"] = cmd[cmd.index("--attach") + 1]
                 if profile is not None:
                     remote["image_profile"] = profile if self.profiles is not None else "sim"
                 if self.ceiling is not None:
@@ -209,10 +214,11 @@ class AttachTests(unittest.TestCase):
 
     def test_recovery_uses_the_staged_receipt_and_json_job_status(self):
         guide = (SIM_DIR / "harness" / "README.md").read_text()
-        receipt = f"{K.BATCH_DIR}/out/batch-receipt.json"
+        receipt = "$point/out/batch-receipt.json"
         example = next((block for block in guide.split("```") if receipt in block), "")
         self.assertIn(".job_id", example)
-        self.assertIn(f'klt sim {K.BATCH_DIR}/{K.REQUEST_NAME} --backend batch '
+        self.assertIn(f"point={K.BATCH_DIR}/{PointJobTests.TT}", example)
+        self.assertIn(f'klt sim "$point/{K.REQUEST_NAME}" --backend batch '
                       '--job-status "$job_id" --format json', example)
         self.assertNotIn("--find-completed", example)  # unsupported for decks[] even with one point
 
@@ -230,11 +236,13 @@ class AttachTests(unittest.TestCase):
             return proc
 
         path = f"{K.BATCH_DIR}/report.json"
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            backend(root, man, with_warning, attach=self.JOB).stage(units(root))
-            saved = json.loads((root / path).read_text())
-            self.assertIn(warning, saved["units"][0]["diagnostics"])
+        for attached, saved_at in ((gridable("pll-lock"), path),
+                                   (man, f"{K.BATCH_DIR}/tt_27C_1.80V/report.json")):
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                backend(root, attached, with_warning, attach=self.JOB).stage(units(root))
+                saved = json.loads((root / saved_at).read_text())
+                self.assertIn(warning, saved["units"][0]["diagnostics"])
         # Inspect the option before argparse wraps paths to the terminal width.
         attach = next(a for a in cli.build_parser()._actions if "--attach" in a.option_strings)
         guide = (SIM_DIR / "harness" / "README.md").read_text()
@@ -243,7 +251,7 @@ class AttachTests(unittest.TestCase):
             self.assertIn(token, guide)
 
     def test_attach_collects_the_named_job_once_and_submits_nothing(self):
-        man = manifest("pll-lock")
+        man = gridable("pll-lock")
         spec = measure_mod.MeasureSpec.from_manifest(man)
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -266,10 +274,10 @@ class AttachTests(unittest.TestCase):
                     self.assertTrue((root / out).is_file(), out)
             # The record says which job it collected and that it submitted nothing.
             job = be.provenance()["job"]
-            self.assertEqual((job["job_id"], job["attach_job_id"]), ("job-1", self.JOB))
+            self.assertEqual((job["job_id"], job["attach_job_id"]), (self.JOB, self.JOB))
             note = K.execution_note(be.provenance())
             self.assertIn(f"Collected with `--attach {self.JOB}`: this run submitted nothing", note)
-            self.assertIn("job_id: `job-1`", note)
+            self.assertIn(f"job_id: `{self.JOB}`", note)
 
     def test_a_failed_attach_raises_once_without_retry_or_local_fallback(self):
         man = manifest("pll-lock")
@@ -458,6 +466,319 @@ class MeasureBatchResumeTests(unittest.TestCase):
         self.assertIn("no batch job details for 2 restored result(s)", record)
         self.assertNotIn("job_id:", record)
         self.assertNotIn("set num_threads", record)
+
+
+class PointFleet(MeasureFakeKlt):
+    """A fleet that remembers its jobs, for the one-job-per-point route. Like
+    the real client it writes `batch-receipt.json` before the launch, and
+    `--attach` compares the local decks with the submitted ones. `plan` maps a
+    corner id to what happens to its next submits, in order: `timeout`,
+    `capacity`, `poll_timeout` or `driver_dies`; otherwise a job succeeds."""
+
+    def __init__(self, spec, plan=None, **kwargs):
+        super().__init__(spec, **kwargs)
+        self.plan = {corner: list(events) for corner, events in (plan or {}).items()}
+        self.jobs = {}  # job id -> (corner id, submitted request, submitted deck)
+        self.attached = []
+
+    def _dump(self, name):
+        return name  # tells the reducer's caller whose dump it read
+
+    def launched(self):
+        return [corner for corner, _req, _deck in self.jobs.values()]
+
+    def _report(self, cmd, job, **kwargs):
+        proc = super().__call__(cmd, **kwargs)
+        report = json.loads(proc.stdout)
+        report["environment"]["remote"]["job_id"] = job
+        proc.stdout = json.dumps(report)
+        return proc
+
+    def _no_result(self, cmd, job, code, state):
+        corner = self.jobs[job][0]
+        report = {"mode": "decks", "status": "error", "environment": {"remote": {
+            "job_id": job, "state": state}}, "units": [{
+                "id": corner, "status": "error", "exit_code": None, "timed_out": False,
+                "outputs": [], "missing_outputs": [],
+                "diagnostics": [{"code": code, "message": f"batch job {job}: {state}"}]}]}
+        return subprocess.CompletedProcess(cmd, 4, stdout=json.dumps(report), stderr="")
+
+    def __call__(self, cmd, **kwargs):
+        if cmd[1] == "--version" or "--dry-run" in cmd:
+            return super().__call__(cmd, **kwargs)
+        request = Path(cmd[2])
+        req = json.loads(request.read_text())
+        (entry,) = req["decks"]
+        corner, deck = entry["id"], (request.parent / entry["deck"]).read_text()
+        if "--attach" in cmd:
+            job = cmd[cmd.index("--attach") + 1]
+            self.attached.append(job)
+            if self.jobs.get(job) != (corner, req, deck):
+                error = {"error": {"code": "attach_request_mismatch", "message": f"not {job}'s decks"}}
+                return subprocess.CompletedProcess(cmd, 1, stdout=json.dumps(error), stderr="")
+            return self._report(cmd, job, **kwargs)
+        events = self.plan.get(corner)
+        event = events.pop(0) if events else None
+        job = f"job-{len(self.jobs) + 1}"
+        receipt = request.parent / "out" / "batch-receipt.json"
+        receipt.parent.mkdir(exist_ok=True)
+        receipt.write_text(json.dumps({"job_id": job, "launch_state": "launched"}))
+        if event == "capacity":
+            receipt.write_text(json.dumps({"job_id": "job-refused", "launch_state": "submitted"}))
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="batch_no_capacity: no capacity in any")
+        self.jobs[job] = (corner, req, deck)
+        if event == "driver_dies":
+            raise KeyboardInterrupt
+        if event == "timeout":
+            return self._no_result(cmd, job, "batch_job_timeout", "timeout")
+        if event == "poll_timeout":
+            return self._no_result(cmd, job, "batch_poll_timeout", "running")
+        return self._report(cmd, job, **kwargs)
+
+
+class PointJobTests(unittest.TestCase):
+    """`simxlong` campaigns through the normal CLI: one fleet job per PVT point
+    and one resumable record (issue #897). The manifests are the committed ones.
+    Only the 5,000,001-sample dump parser is replaced, by a short trace; the
+    judge and the measurement reducer are the harness's own."""
+
+    PAIR = ("--corners", "tt,ss", "--temps", "27", "--supply-tol", "0", "--subset-reason", "test")
+    TT, SS = "tt_27c_1.80v", "ss_27c_1.80v"
+
+    def campaign(self, name="pll-lock", plan=None, **fleet):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        man = manifest(name)
+        self.spec = measure_mod.MeasureSpec.from_manifest(man)
+        self.harness = _Harness(Path(tmp.name), manifest=man)
+        self.fleet = PointFleet(self.spec, plan, **fleet)
+        self.netlist = TB.replace("V1 VDD", "V1 VSUP") if name == "loop-ripple" else TB
+        self.reduced = []
+        self.stage_dir = self.harness.checkpoint_path.parent / K.BATCH_DIR
+
+    def run_cli(self, *args):
+        batch = functools.partial(K.CpBatchBackend, klt="klt", runner=self.fleet, capacity_retries=0,
+                                  environ={"KLT_BATCH_PROVISION_SCRIPT": __file__})
+        times, clk = square_wave(freq_hz=250e6, duration_s=200e-9, step_s=0.5e-9)
+
+        def parse(text, n_columns, **_kwargs):
+            self.reduced.append(text)
+            return times, [clk] + [[1.8] * len(times)] * (n_columns - 1)
+
+        pdk = functools.partial(test_execution.make_resolved_pdk,
+                                process_corners=("tt", "ff", "ss", "sf", "fs"))
+        with mock.patch.object(K, "CpBatchBackend", batch), \
+             mock.patch.object(test_execution, "make_resolved_pdk", pdk), \
+             mock.patch.object(measure_mod, "parse_linearized_wrdata", parse):
+            return self.harness.run(["--executor", "batch", "--no-stage", *args],
+                                    runner_mod.run_point, netlist=self.netlist)
+
+    def saved_jobs(self):
+        header, results = checkpoint_mod.load(self.harness.checkpoint_path)
+        self.assertEqual(header["jobs"].keys(), results.keys())
+        return {corner: job["job_id"] for corner, job in header["jobs"].items()}
+
+    def noted_jobs(self):
+        """{corner id: job id} as the record's Execution bullet states it."""
+        note = next(line for line in self.harness.record_path.read_text().splitlines()
+                    if line.startswith("- **Execution**"))
+        pairs = re.findall(r"Job `([^`]+)` supplied `([^`]+)` \(1 deck", note)
+        self.assertEqual(len(pairs), len({corner for _job, corner in pairs}))
+        return {corner: job for job, corner in pairs}
+
+    def test_the_default_grid_runs_as_one_unsplit_deck_per_job(self):
+        for name in ("pll-lock", "loop-ripple"):
+            with self.subTest(campaign=name):
+                self.campaign(name)
+                points = [p.corner_id for p in corners_mod.build_matrix(
+                    manifest(name), ("tt", "ff", "ss", "sf", "fs"))]
+                self.assertEqual(len(points), 45)
+                _rc, out = self.run_cli("--jobs", "8")
+                self.assertTrue(self.harness.record_path.is_file(), out)
+                self.assertEqual(self.fleet.launched(), points)
+                for corner, req, deck in self.fleet.jobs.values():
+                    self.assertEqual(req["batch"]["image_profile"], "simxlong")
+                    self.assertEqual(req["options"]["max_workers"], 1)
+                    self.assertEqual(len(re.findall(r"(?m)^\s*tran ", deck)), 1)
+                    self.assertRegex(deck, r"(?m)^\s*tran 20p 100u ")
+                # Every submit was preceded by a dry run that confirmed the profile.
+                self.assertEqual(["--dry-run" in c for c in self.fleet.sim_calls()], [True, False] * 45)
+                # Each point's own dump reached the reducer, once.
+                self.assertEqual(self.reduced, [f"{p}-point000.raw" for p in points])
+                self.assertEqual(self.noted_jobs(), {c: j for j, (c, _r, _d) in self.fleet.jobs.items()})
+                self.assertNotIn("Concurrent execution", self.harness.record_path.read_text())
+                for job, (corner, req, _deck) in self.fleet.jobs.items():
+                    bdir = self.stage_dir / corner
+                    self.assertEqual(json.loads((bdir / K.REQUEST_NAME).read_text()), req)
+                    self.assertEqual(K._staged_job_id(bdir), job)
+                    self.assertFalse((bdir / "out").exists())
+
+    def test_a_fleet_timeout_stops_the_run_and_a_resume_reruns_only_what_is_missing(self):
+        self.campaign(plan={self.SS: ["timeout"]})
+        rc, out = self.run_cli(*self.PAIR)
+        self.assertEqual(rc, 1)
+        self.assertIn("batch submit failed", out)
+        self.assertIn("batch_job_timeout", out)
+        self.assertFalse(self.harness.record_path.exists())
+        self.assertEqual(self.saved_jobs(), {self.TT: "job-1"})  # the timed-out point has no result
+        self.assertEqual(self.reduced, [f"{self.TT}-point000.raw"])
+        kept = {p: p.read_bytes() for p in self.stage_dir.rglob("*") if p.is_file()}
+
+        rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID)
+        self.assertTrue(self.harness.record_path.is_file(), out)
+        self.assertEqual(self.fleet.launched(), [self.TT, self.SS, self.SS])
+        self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-3"})
+        for path, content in kept.items():  # no evidence of an earlier job changed
+            if "out" not in path.parts:
+                self.assertEqual(path.read_bytes(), content)
+        ended = self.stage_dir / f"{self.SS}.attempt-1"
+        self.assertEqual(K._staged_job_id(ended), "job-2")
+        self.assertEqual(K._staged_job_id(self.stage_dir / self.SS), "job-3")
+
+    def test_an_outstanding_job_blocks_a_resume_until_it_is_attached(self):
+        for event in ("driver_dies", "poll_timeout"):
+            with self.subTest(event=event):
+                self.campaign(plan={self.TT: [event]})
+                if event == "driver_dies":
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.run_cli(*self.PAIR)
+                else:
+                    self.assertEqual(self.run_cli(*self.PAIR)[0], 1)
+                resume = (*self.PAIR, "--resume", RECORD_ID)
+                rc, out = self.run_cli(*resume)
+                self.assertEqual(rc, 1)
+                self.assertIn("--attach job-1", out)
+                # Two pending points, and no staged attempt names this job.
+                rc, out = self.run_cli(*resume, "--attach", "job-9")
+                self.assertEqual(rc, 1)
+                self.assertIn("batch attach refused", out)
+                self.assertEqual(self.fleet.attached, [])
+
+                rc, out = self.run_cli(*resume, "--attach", "job-1")
+                self.assertEqual(rc, 1)
+                self.assertIn("collected job job-1; 1/2 points remain", out)
+                self.assertFalse(self.harness.record_path.exists())
+                self.assertEqual(self.saved_jobs(), {self.TT: "job-1"})
+                self.assertEqual(self.fleet.launched(), [self.TT])  # attach launched nothing
+
+                rc, out = self.run_cli(*resume, "--attach", "job-1")
+                self.assertIn(f"already supplied the checkpointed point {self.TT}", out)
+                self.assertEqual(self.fleet.launched(), [self.TT])
+
+                rc, out = self.run_cli(*resume)
+                self.assertTrue(self.harness.record_path.is_file(), out)
+                self.assertEqual(self.fleet.launched(), [self.TT, self.SS])
+                self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-2"})
+                self.assertIn("Collected with `--attach job-1`", self.harness.record_path.read_text())
+
+    def test_attaching_the_last_pending_point_writes_the_record(self):
+        self.campaign(plan={self.SS: ["driver_dies"]})
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_cli(*self.PAIR)
+        _rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID, "--attach", "job-9")
+        self.assertIn("names job job-2, not that one", out)
+        _rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID, "--attach", "job-2")
+        self.assertTrue(self.harness.record_path.is_file(), out)
+        self.assertEqual(self.fleet.launched(), [self.TT, self.SS])
+        self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-2"})
+
+    def test_a_collected_point_lost_before_its_checkpoint_is_not_paid_for_twice(self):
+        self.campaign()
+        with mock.patch.object(checkpoint_mod.Checkpoint, "record", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.run_cli(*self.PAIR)
+        _rc, out = self.run_cli(*self.PAIR, "--jobs", "4", "--resume", RECORD_ID)
+        self.assertTrue(self.harness.record_path.is_file(), out)
+        self.assertIn(f"recovering {self.TT}", out)
+        self.assertEqual(self.fleet.launched(), [self.TT, self.SS])
+        self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-2"})
+
+    def test_a_refused_launch_does_not_block_a_resume(self):
+        self.campaign(plan={self.SS: ["capacity"]})
+        rc, out = self.run_cli(*self.PAIR)
+        self.assertEqual(rc, 1)
+        self.assertIn("fleet at capacity", out)
+        _rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID)
+        self.assertTrue(self.harness.record_path.is_file(), out)
+        self.assertEqual(self.fleet.launched(), [self.TT, self.SS])
+
+    def test_only_an_attempt_known_to_be_over_is_set_aside(self):
+        def report(state, *codes):
+            return {"environment": {"remote": {"job_id": "j", "state": state}},
+                    "units": [{"id": self.TT, "diagnostics": [{"code": c} for c in codes]}]}
+
+        refusal = {"code": "batch_no_capacity", "withdrawn": False}
+        cases = (
+            (None, None, False),
+            ({"job_id": "j", "launch_state": "launched"}, None, False),
+            ({"job_id": "j", "launch_state": "launched", "launch_outcome_unknown": "x"}, None, False),
+            ({"job_id": "j", "launch_state": "submitted", "launch_refusal": refusal}, None, True),
+            ({"job_id": "j", "state": "timeout"}, None, True),
+            ({"job_id": "j", "state": "done"}, report("done", "batch_outputs_missing"), False),
+            ({"job_id": "j"}, report("running", "batch_poll_timeout"), False),
+            ({"job_id": "j"}, report("interrupted", "batch_job_interrupted"), False),
+            (None, report(None, "batch_job_timeout"), True),
+            (None, report("failed"), True),
+        )
+        for receipt, saved, over in cases:
+            with self.subTest(receipt=receipt, report=saved), tempfile.TemporaryDirectory() as d:
+                bdir = Path(d)
+                (bdir / "out").mkdir()
+                if receipt:
+                    (bdir / "out" / "batch-receipt.json").write_text(json.dumps(receipt))
+                if saved:
+                    (bdir / "report.json").write_text(json.dumps(saved))
+                self.assertEqual(K._attempt_over(bdir), over)
+
+    def test_a_grid_never_submits_through_a_client_without_the_profile(self):
+        for profiles in (None, ("sim", "simlong")):
+            with self.subTest(profiles=profiles):
+                self.campaign(profiles=profiles)
+                rc, out = self.run_cli()
+                self.assertEqual(rc, 1)
+                self.assertIn("simxlong", out)
+                self.assertEqual(self.fleet.jobs, {})
+                self.assertTrue(all("--dry-run" in c for c in self.fleet.sim_calls()))
+
+    def test_a_fresh_attach_needs_the_one_point_the_job_ran(self):
+        self.campaign()
+        self.run_cli(*self.PAIR)
+        # The same job seen from new records, whose stage directories are empty.
+        fleet, (job, other) = self.fleet, self.fleet.jobs
+        one = ("--temps", "27", "--supply-tol", "0", "--subset-reason", "test", "--attach", job)
+        for corners, attached in (("tt,ss", []), ("ss", [job]), ("tt", [job])):
+            with self.subTest(corners=corners):
+                self.campaign()
+                self.fleet.jobs = dict(fleet.jobs)
+                _rc, out = self.run_cli("--corners", corners, *one)
+                self.assertEqual(self.fleet.attached, attached)
+                self.assertEqual(list(self.fleet.jobs), [job, other])  # nothing launched
+                self.assertEqual(self.harness.record_path.exists(), corners == "tt", out)
+                if corners == "ss":
+                    self.assertIn("attach_request_mismatch", out)
+                    self.assertFalse((self.stage_dir / self.SS).exists())
+
+    def test_attach_ships_the_submitted_bytes_after_the_checkout_moved(self):
+        man = manifest("pll-lock")
+        fleet = PointFleet(measure_mod.MeasureSpec.from_manifest(man), {self.TT: ["driver_dies"]})
+
+        def unit(root, checkout, supply="1.8"):
+            text = f"** sch_path: {checkout}/sim/tb.sch\nV1 VDD GND {supply}\n" + netlist()
+            return executor_mod.NgspiceUnit(corner_id=self.TT, netlist_text=text, work_dir=root,
+                                            completion_marker=measure_mod.COMPLETION_MARKER, timeout_s=9)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(KeyboardInterrupt):
+                backend(root, man, fleet).stage_unit(unit(root, "/old"))
+            be = backend(root, man, fleet, attach="job-1")
+            be._repo_root = Path("/new")
+            with self.assertRaisesRegex(K.CpBatchError, "differs from this run's"):
+                be.stage_unit(unit(root, "/new", supply="1.9"))
+            self.assertEqual(fleet.attached, [])
+            be.stage_unit(unit(root, "/new"))
+            self.assertEqual(be.job_for(self.TT)["job_id"], "job-1")
+            self.assertEqual(fleet.launched(), [self.TT])
 
 
 #: DR-008's buffered-CLK campaigns, each with the number of waveform dumps one
@@ -737,21 +1058,6 @@ class CeilingTests(unittest.TestCase):
                 self.assertNotIn("max_job_seconds", req["batch"])
                 self.assertIn("fleet image profile `simxlong` (whole-job ceiling 14400 s",
                               K.execution_note(be.provenance()))
-
-    def test_a_default_grid_is_never_submitted_as_one_simxlong_job(self):
-        # The fleet kills the whole job at the ceiling and recovers nothing.
-        for name in ("pll-lock", "loop-ripple"):
-            man = manifest(name)
-            # The mock PDK lists three corners; the manifests name all five.
-            points = corners_mod.build_matrix(man, tuple(man["process_corners"]))
-            self.assertEqual(len(points), 45)
-            with self.subTest(campaign=name), tempfile.TemporaryDirectory() as d:
-                root = Path(d)
-                klt = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man))
-                be = backend(root, man, klt)
-                with self.assertRaisesRegex(K.CpBatchError, "refusing to submit 45 points"):
-                    be.stage(units(root, tuple(p.corner_id for p in points)))
-                self.assertEqual(klt.sim_calls(), [])
 
     def test_unconfirmed_profile_never_reaches_submit(self):
         cases = (

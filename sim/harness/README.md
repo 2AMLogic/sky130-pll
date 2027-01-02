@@ -1088,7 +1088,9 @@ shards at eight workers, and the separate 2026-12-26 job
 - **Pool width and fleet profile**: `--jobs N` is the fleet job's worker-pool
   width (`options.max_workers`): N decks run at once on the job instance, as N
   units would locally, so keep N at or below the instance's physical cores
-  (8 on the 16-vCPU rows). A manifest's `"batch_image_profile"` key selects the
+  (8 on the 16-vCPU rows). Under `simxlong` each point is a job of its own and
+  the points are submitted one after another, so `--jobs` changes nothing
+  there. A manifest's `"batch_image_profile"` key selects the
   fleet profile the job launches under -- `"simlong"` for the opt-in 7200 s
   whole-job ceiling instead of the default `sim`'s 3600 s, or `"simxlong"` for
   the opt-in 14400 s one (issue #629; `sim/pll-lock` and `sim/loop-ripple`)
@@ -1227,8 +1229,8 @@ shards at eight workers, and the separate 2026-12-26 job
   the same way: on the fleet 1 us of the oscillating closed loop costs about
   83 s (`sim/pll-lock-smoke/`), so a `pll-lock` or `loop-ripple` point (100 us)
   is about 1.9 h in one engine and cannot be the one deck this route submits
-  per PVT point under `sim` or `simlong`. A `measure` deck-list job is one
-  job: it cannot be sharded, so its wall time is
+  per PVT point under `sim` or `simlong`. Outside `simxlong` (next bullet) a
+  `measure` set is one job: it cannot be sharded, so its wall time is
   `ceil(n_decks / w) x (longest deck)`, and that product -- not the
   per-deck `timeout_s` -- has to fit the profile's ceiling. `w` is the pool
   the fleet actually runs (`environment.max_workers`), not the `--jobs`
@@ -1243,16 +1245,52 @@ shards at eight workers, and the separate 2026-12-26 job
 - **The four-hour route (`simxlong`, issue #629)**: `sim/pll-lock` and
   `sim/loop-ripple` set `"batch_image_profile": "simxlong"` (14400 s whole-job
   ceiling). Each PVT point stays one unsplit 100 us deck (operator ruling on
-  #629: splitting the time axis and stitching is not authorized). The route
-  submits the whole selected `measure` set as **one job**, so the four hours
-  bound the whole invocation, not each point. The harness **refuses a
-  `simxlong` set of more than one point** before anything is submitted,
-  whatever `--jobs` says. **Launch one PVT point per invocation**
-  (`--corners tt --temps 27 --supply-tol 0` for the nominal point, with a
-  `--subset-reason`). A full 45-point grid cannot be launched through this
-  route: getting a grid into one record needs more than one job per record,
-  which the route does not yet do for `measure` (issue #897). `--attach` is
-  not refused, since it launches nothing. Further limits:
+  #629: splitting the time axis and stitching is not authorized). The ceiling
+  bounds the whole job and a job killed there recovers nothing, so **each
+  point is a job of its own** (issue #897): one request, one deck, in
+  `batch-cp/<corner-id>/` of the run's stage directory. Any selection works,
+  the default 45 points included:
+
+  ```sh
+  python3 sim/run_corners.py pll-lock --executor batch
+  python3 sim/run_corners.py pll-lock --executor batch --resume <record-id>
+  ```
+
+  The CLI stages, judges, reduces and checkpoints a point (its result and its
+  job's provenance) before it submits the next. There is one record at the end,
+  whose Execution bullet names the job that supplied each point. The points run
+  one after another whatever `--jobs` says, so a grid is days of driver time:
+  45 points at the one measured deck time below would be about 82 h.
+
+  - **A job that returns no result stops the run.** A timeout at the ceiling
+    (`batch_job_timeout`), like any other failure of the route, exits nonzero,
+    gives that point no result and writes no record. The points already
+    checkpointed stay. `--resume` with the same selection skips them and
+    starts at the point that failed. (A deck that ran and misses its
+    criterion is a result: it is recorded as FAIL and the run continues.)
+  - **A resume never launches over a job that may be running.** What it does
+    with a pending point that already has a `batch-cp/<corner-id>/`:
+
+    | The staged attempt | On `--resume` |
+    |---|---|
+    | complete collection that was not checkpointed yet | verified and ingested, nothing submitted |
+    | the fleet ended the job without a result, or refused to launch it | kept as `<corner-id>.attempt-N`, then submitted again |
+    | anything else (driver died, `batch_poll_timeout`, incomplete files) | refused, naming the job id to `--attach` |
+
+    If the directory holds no job id, check the fleet for the job first. Then
+    move the directory away and resume.
+  - **Recover an outstanding job with `--resume <record-id> --attach <job-id>`.**
+    Repeat the run's own corner selection. The harness finds the point whose
+    staged receipt names that job, checks that this run would stage the same
+    request and deck, and has klt collect the job. It checkpoints that one
+    point and submits nothing. If points remain it says so and exits nonzero
+    without a record: resume again without `--attach`. A job id that no
+    pending point's receipt names is refused before klt is asked, unless
+    only one point is pending. In that case klt's own comparison with the
+    submitted files decides, which is how a single-point run attaches from a
+    new record id.
+
+  Further limits:
   - **The dispatch client must support `simxlong`.** A client that validates
     only `sim` and `simlong` rejects the new name. A client that ignores the
     selector can return `status: valid` and silently use the default profile.
@@ -1284,10 +1322,10 @@ shards at eight workers, and the separate 2026-12-26 job
     -- in `sim/pll-lock/records/20270102-134925-0619027.md` (runner klt
     0.10.15, ngspice 47). Submit to record took 2 h 06 min, 13 min of it
     the capacity refusal and retry.
-  - **The ceiling, measured against the one point.** The earlier 1.9 h
+  - **The ceiling, measured against the one point.** This is one point of
+    evidence, not a fit for the grid. The earlier 1.9 h
     figure extrapolated a warm 1 us smoke at 83 s/us; the cold start at
-    `tt`/27 degC came in under it, at 65.8 s/us. One point of 45 does not
-    size the grid: the slow corners (`ss`, 125 degC) are unmeasured under
+    `tt`/27 degC came in under it, at 65.8 s/us. The slow corners (`ss`, 125 degC) are unmeasured under
     this profile, and the 2026-11-30 `tt`/125 degC cold-start decks did not
     finish 50 us in 7200 s six at a time. A timeout is a recorded miss of
     the route, not a reason to split the axis; a longer ceiling needs an
@@ -1299,32 +1337,32 @@ shards at eight workers, and the separate 2026-12-26 job
     `_submit` waits for klt and captures its output, read the receipt in
     the run's stage directory (`job_id`, `launch_state`, `launched_at`).
     Save `job_id` outside that directory and update it after every capacity
-    retry. Even a single point uses a `decks[]` request, which this client
+    retry. Every point uses a `decks[]` request, which this client
     cannot look up by content. Run these commands from the stage directory
     to see `state` and, when available, `started_at` and `instance`. The
     default text output omits `started_at`.
 
     ```sh
-    job_id=$(jq -er '.job_id' batch-cp/out/batch-receipt.json) &&
-      klt sim batch-cp/request.json --backend batch --job-status "$job_id" --format json
+    point=batch-cp/tt_27c_1.80v  # just batch-cp for a manifest without simxlong
+    job_id=$(jq -er '.job_id' "$point/out/batch-receipt.json") &&
+      klt sim "$point/request.json" --backend batch --job-status "$job_id" --format json
     ```
 
-  - **Collect from the submitting checkout's absolute path.** If the
-    driver dies, save a copy of the original `batch-cp/` directory before
-    restaging so you can verify the files later. Repeat the same
-    `run_corners.py` invocation with `--attach <id>` to collect the existing
-    job without launching another.
+  - **Without the stage directory, attach from the submitting checkout's
+    absolute path.** With `--resume` the harness attaches using the staged
+    files themselves, so the checkout may have moved. An attach from a new
+    record id, or for a manifest without `simxlong` (which restages
+    `batch-cp/`, so save a copy first), rebuilds the deck instead.
     Use the same commit, corner selection, schematics, manifest and harness
     inputs. xschem embeds the absolute path in `** sch_path:` and
     `** sym_path:` comments, so moving the checkout changes the deck's
-    SHA-256. The path normalization used by `--resume` does not apply to
-    `--attach`. If the worktree is gone, recreate it at the original path
-    and commit.
+    SHA-256 and klt refuses it. If the worktree is gone, recreate it at the
+    original path and commit.
     For `klt-sim-4dff3f358a46` that is
     `/home/ubuntu/GitHub/sky130-pll/.loom/worktrees/issue-897` at `06190275`:
     an offline staging of the point gives the submitted deck's SHA-256
     (`e5afa8bd13cc7186...`) with that path in the comments, and a different
-    one with any other. Keep that worktree until the job is collected. The
+    one with any other. The
     harness `--attach` has collected a `measure` job before
     (`sim/pll-iq-25mhz/README.md`, "How `sf` was collected") but has not yet
     been exercised on a `simxlong` job.
@@ -1335,7 +1373,8 @@ shards at eight workers, and the separate 2026-12-26 job
     a match, klt can check the collected report and verified completion records.
     If evidence is still missing, a passing unit can carry the warning
     `attach_files_not_compared`. Check `units[].diagnostics` in the attach
-    run's `batch-cp/report.json` for that warning. If present, verify the
+    run's `batch-cp/report.json` (`batch-cp/<corner-id>/report.json` under
+    `simxlong`) for that warning. If present, verify the
     local files against the original submission before using the result.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.

@@ -119,6 +119,23 @@ Two deliberate differences from the local netlist, both mechanical:
     request at `--jobs 8` risks the slowdown measured above. The
     record's execution note names the pin when one was shipped.
 
+One job per point (`simxlong`, issue #897)
+-----------------------------------------
+
+An unsharded point under the four-hour profile (:data:`PER_POINT_PROFILES`) is
+hours of one unsplit transient, and the ceiling bounds a whole job, so each
+point is a job of its own: one request, one deck, in
+`<BATCH_DIR>/<corner_id>/`. The CLI stages, judges, reduces and checkpoints a
+point before it submits the next one, as it does for `cp`. A later submission
+therefore cannot touch the request or report an earlier point's job is
+recorded from, and a failure costs the point in flight only.
+
+A pending point's directory that is still there on `--resume` is an attempt
+whose job may be running. It is ingested if its collection is complete, set
+aside as `<corner_id>.attempt-N` if its job is known to be over (or never
+launched), and otherwise refused: nothing is submitted until the job is
+collected with `--attach` or reconciled by hand.
+
 Failure policy
 --------------
 
@@ -165,6 +182,14 @@ WAIT_FOR_CAPACITY_S = 600
 #: request under `<BATCH_DIR>/<corner_id>/`; a `measure` set shares one.
 BATCH_DIR = "batch-cp"
 REQUEST_NAME = "request.json"
+
+#: Fleet profiles whose unsharded points each run as a job of their own. The
+#: ceiling bounds the whole job and a job killed there recovers nothing, so
+#: hours-long decks never share one (issue #897).
+PER_POINT_PROFILES = ("simxlong",)
+#: Fleet job states after which no result is coming. `done` is not one: a
+#: finished job whose collection failed can still be collected.
+_ENDED_STATES = ("failed", "timeout", "cancelled")
 
 #: Transient analyses per shard deck of a `cp` point on the batch route
 #: (#625). Three makes the 135-transient `pfd-cp` point 45 shards whose
@@ -280,6 +305,14 @@ class CpBatchError(RuntimeError):
 
 class DecksUnsupported(CpBatchError):
     """The installed `klt` does not accept a `decks[]` request."""
+
+
+class NothingLaunched(CpBatchError):
+    """The submit was refused before the fleet launched anything for it."""
+
+
+class OutcomeUnknown(CpBatchError):
+    """`klt` did not exit by itself, so its job may be running."""
 
 
 def batch_requested(environ: dict | None = None) -> bool:
@@ -636,10 +669,11 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     @property
     def stages_per_unit(self) -> bool:
-        """True for sharded `cp` campaigns: each PVT point is its own fleet
-        job, so the CLI stages, judges, reduces and checkpoints each point
-        before submitting the next one."""
-        return self.is_cp
+        """True when each PVT point is its own fleet job (a sharded `cp`
+        campaign, or a profile in `PER_POINT_PROFILES`), so the CLI stages,
+        judges, reduces and checkpoints each point before submitting the
+        next one."""
+        return self.is_cp or self.image_profile in PER_POINT_PROFILES
 
     # -- preflight ------------------------------------------------------- #
 
@@ -657,25 +691,37 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
     # -- lifecycle ------------------------------------------------------- #
 
     def stage_unit(self, unit: executor_mod.NgspiceUnit) -> None:
-        """Submit one `cp` point as its own fleet job so the caller can judge,
+        """Submit one point as its own fleet job so the caller can judge,
         reduce and checkpoint it before submitting the next point."""
-        if not self.is_cp:
+        if not self.stages_per_unit:
             self.stage([unit])
             return
         if not self._preflight_done:
             self.preflight()
             self._preflight_done = True
             self._version = self.klt_version()
-        self._stage_cp_point(unit, self._version)
+        if self.is_cp:
+            self._stage_cp_point(unit, self._version)
+        else:
+            self._stage_measure_point(unit, self._version)
 
     def stage(self, units) -> None:
         """Submit the unit set to the fleet, or raise.
 
         Never falls back to a local run: provisioning and capacity problems are
         reported, not routed around. A `cp` point is one request of shard
-        decks (one job) per point; a `measure` set is one request."""
+        decks (one job) per point; a `measure` set is one request, or one
+        per point under a `PER_POINT_PROFILES` profile."""
         units = list(units)
         if not units:
+            return
+        if self.stages_per_unit and not self.is_cp:
+            if self.attach_job_id:
+                target = self.attach_target([u.corner_id for u in units], units[0].work_dir)
+                units = [u for u in units if u.corner_id == target]
+            for unit in units:
+                self.stage_unit(unit)
+                self.finish_unit(unit.work_dir, unit.corner_id)
             return
         from . import runner as runner_mod  # lazy: runner imports executor
 
@@ -706,17 +752,6 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def _stage_measure(self, units, version) -> None:
         """One deck-list request for the whole `measure` set (issue #365)."""
-        # A `simxlong` point is a 100 us closed-loop transient taking hours, and
-        # this route bounds the whole set, not each point, by the job ceiling: a
-        # killed job recovers nothing. Refuse more than one point before staging
-        # until issue #897 provides per-point jobs or a fit rule. `--attach` is
-        # exempt: it collects an existing job and launches nothing.
-        if self.image_profile == "simxlong" and len(units) > 1 and not self.attach_job_id:
-            raise CpBatchError(
-                f"refusing to submit {len(units)} points as one `simxlong` job: the "
-                f"{executor_mod.BATCH_IMAGE_PROFILE_CEILING_S[self.image_profile]} s ceiling "
-                "bounds the whole job, and a job killed there recovers nothing. Run one "
-                "PVT point per invocation; grids wait on issue #897.")
         bdir = units[0].work_dir / BATCH_DIR
         shutil.rmtree(bdir, ignore_errors=True)
         bdir.mkdir(parents=True, exist_ok=True)
@@ -756,6 +791,123 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             record["request_sha256"] = report_mod.sha256_file(bdir / REQUEST_NAME)
         for unit in units:
             self._jobs_by_unit[unit.corner_id] = record
+
+    def attach_target(self, corner_ids, work_dir: Path) -> str:
+        """The one pending point `--attach`'s job belongs to when each point is
+        its own job. A job is attributed by the receipt or report its own
+        staged attempt left. With a single pending point `klt`'s comparison
+        with the submitted files decides. Anything else is refused, before
+        `klt` is asked and with nothing launched."""
+        job = self.attach_job_id
+        corner_ids = list(corner_ids)
+        for corner_id, record in self._jobs_by_unit.items():
+            if job in (record.get("job_id"), record.get("attach_job_id")):
+                raise CpBatchError(
+                    f"--attach {job}: that job already supplied the checkpointed point {corner_id}")
+        if not corner_ids:
+            raise CpBatchError(
+                f"--attach {job}: every selected point is already complete; resume without --attach")
+        root = work_dir / BATCH_DIR
+        named = {
+            corner_id: [_staged_job_id(d) for d in (root / corner_id, *_attempts(root, corner_id))]
+            for corner_id in corner_ids
+        }
+        owners = [c for c, jobs in named.items() if job in jobs]
+        if len(owners) > 1 or (not owners and len(corner_ids) > 1):
+            raise CpBatchError(
+                f"--attach {job}: {len(owners) or 'none'} of the {len(corner_ids)} pending points' "
+                f"staged attempts under {root} name(s) that job, and each point is a job of its own. "
+                "Use --resume with the record id of the run that submitted it, or select its one "
+                "PVT point")
+        target = owners[0] if owners else corner_ids[0]
+        current = named[target][0]
+        if current and current != job:
+            raise CpBatchError(
+                f"--attach {job}: the staged attempt at {target} ({root / target}) names job "
+                f"{current}, not that one")
+        return target
+
+    def _stage_measure_point(self, unit, version) -> None:
+        """One unsharded point as its own request and job (issue #897)."""
+        from . import runner as runner_mod  # lazy: runner imports executor
+
+        corner_id = unit.corner_id
+        # One deck runs at a time, so the request does not depend on `--jobs`
+        # and a resume with another value still matches the staged attempt.
+        req = build_request(
+            [unit], pdk_variant=self._pdk.variant,
+            outputs_for=lambda u: _unsharded_outputs(self.spec, u.corner_id),
+            timeout_s=unit.timeout_s, max_workers=1, image_profile=self.image_profile,
+        )
+        inputs = {
+            ".spiceinit": self._spiceinit.read_text(),
+            f"{corner_id}.spice": reroot_pdk(unit.netlist_text, str(self._pdk.pdk_root)),
+            REQUEST_NAME: json.dumps(req, indent=1, sort_keys=True) + "\n",
+        }
+        bdir = unit.work_dir / BATCH_DIR / corner_id
+        if bdir.exists() and not self.attach_job_id and _attempt_over(bdir):
+            self._set_aside(bdir)
+        staged = bdir.exists()
+        report = None
+        if not staged:
+            bdir.mkdir(parents=True)
+            for name, content in inputs.items():
+                (bdir / name).write_text(content)
+        elif self.attach_job_id:
+            # Attach with the bytes that were submitted: a checkout at another
+            # path only changes xschem's path comments, which klt would refuse.
+            _check_staged_inputs(bdir, inputs, self._repo_root)
+        else:
+            try:
+                report = _recover_cp_report(bdir, inputs, req, self._repo_root)
+            except CpBatchError as e:
+                job = _staged_job_id(bdir)
+                raise CpBatchError(
+                    f"{e} Nothing was submitted for {corner_id}. " + (
+                        f"Collect its job with --resume <record-id> --attach {job}." if job else
+                        "No job id was saved there. Once the fleet shows no job for it, move the "
+                        "directory away and resume.")) from e
+            self._log(f"run_corners.py: recovering {corner_id} from {bdir / 'report.json'}")
+        try:
+            if report is None:
+                doing = (f"collecting {corner_id} from job {self.attach_job_id}" if self.attach_job_id
+                         else f"submitting {corner_id} to the batch fleet as its own job")
+                self._log(f"run_corners.py: {doing} (klt {version or 'version unknown'})")
+                report = self._submit(bdir, unit.timeout_s + 3600)
+            self._check_point_report(report, corner_id)
+            # Only purge the derived files (#150) once there is a report to ingest.
+            runner_mod.purge_unit_artifacts(unit.work_dir, corner_id)
+            self._ingest(report, [unit], bdir)
+        except CpBatchError as e:
+            if self.attach_job_id and not staged and _staged_job_id(bdir) != self.attach_job_id:
+                shutil.rmtree(bdir)  # nothing ties the job to this point
+            elif _attempt_over(bdir) or (not self.attach_job_id and _never_launched(bdir, e)):
+                self._set_aside(bdir)
+            raise
+        record = _job_record(report, version, deck_count=1, max_workers=1)
+        if self.attach_job_id:
+            record["attach_job_id"] = self.attach_job_id
+        if not record["job_id"]:
+            record["request_sha256"] = report_mod.sha256_file(bdir / REQUEST_NAME)
+        self._jobs_by_unit[corner_id] = record
+
+    def _check_point_report(self, report: dict, corner_id: str) -> None:
+        """The report must be this point's alone and, on an attach, the named job's."""
+        ids = [u.get("id") for u in report["units"]]
+        if ids != [corner_id]:
+            raise CpBatchError(f"{corner_id}: the job's report covers {ids}, not this one point")
+        reported = _report_job_id(report)
+        if self.attach_job_id and reported != self.attach_job_id:
+            raise CpBatchError(
+                f"{corner_id}: --attach {self.attach_job_id} returned a report of job {reported}")
+
+    def _set_aside(self, bdir: Path) -> None:
+        """Keep a finished attempt's files, and free the point for a new one."""
+        n = 1
+        while (kept := bdir.with_name(f"{bdir.name}.attempt-{n}")).exists():
+            n += 1
+        bdir.rename(kept)
+        self._log(f"run_corners.py: kept the ended attempt at {bdir.name} in {kept}")
 
     def _stage_cp_point(self, unit, version) -> None:
         """One point as one request of shard decks: cut its control block into
@@ -880,7 +1032,9 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def finish_unit(self, work_dir: Path, corner_id: str) -> None:
         """Drop the duplicate collection after the caller has consumed the point."""
-        shutil.rmtree(work_dir / BATCH_DIR / corner_id / "out", ignore_errors=True)
+        root = work_dir / BATCH_DIR
+        for bdir in (root / corner_id, *_attempts(root, corner_id)):
+            shutil.rmtree(bdir / "out", ignore_errors=True)
 
     def _profile_dry_run(self, request: Path) -> subprocess.CompletedProcess:
         cmd = [self.klt, "sim", str(request), "--backend", "batch", "--dry-run", "--format", "json"]
@@ -937,10 +1091,13 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
             try:
                 proc = self.runner(cmd, capture_output=True, text=True, timeout=wall_s + 1800)
             except (OSError, subprocess.TimeoutExpired) as e:
-                raise CpBatchError(f"klt sim --attach {self.attach_job_id} did not complete: {e}") from e
+                raise OutcomeUnknown(f"klt sim --attach {self.attach_job_id} did not complete: {e}") from e
         else:
             if self.image_profile not in (None, "sim"):
-                self._confirm_image_profile(bdir / REQUEST_NAME)
+                try:
+                    self._confirm_image_profile(bdir / REQUEST_NAME)
+                except CpBatchError as e:
+                    raise NothingLaunched(str(e)) from e
             # Fleet is vCPU-budgeted: wait inside klt for capacity instead of
             # failing the step (host rule: every batch `klt sim` passes this).
             cmd += ["--wait-for-capacity", str(WAIT_FOR_CAPACITY_S)]
@@ -950,7 +1107,7 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
                     retries=self.capacity_retries, wait_s=self.capacity_wait_s,
                     sleep=self._sleep, log=self._log, label="run_corners.py")
             except (OSError, subprocess.TimeoutExpired) as e:
-                raise CpBatchError(f"klt sim did not complete: {e}") from e
+                raise OutcomeUnknown(f"klt sim did not complete: {e}") from e
         text = (proc.stdout or "") + (proc.stderr or "")
         if proc.stderr:
             (bdir / "stderr.log").write_text(proc.stderr)
@@ -964,13 +1121,14 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
         refusal = terminal_capacity_diagnostic(
             proc, _USABLE_EXIT, has_results=has_report and bool(report.get("units")))
         if refusal:
-            raise CpBatchError(f"{refusal}; gave up after {attempt} retries")
+            raise NothingLaunched(f"{refusal}; gave up after {attempt} retries")
         if not has_report:
             if _looks_like_decks_unsupported(text):
                 raise DecksUnsupported(
                     "the installed klt does not accept a decks[] request: "
                     f"{text.strip()[-1500:]}")
-            raise CpBatchError(
+            # A signal death says nothing about the job it may have launched.
+            raise (OutcomeUnknown if proc.returncode < 0 else CpBatchError)(
                 f"klt sim exit {proc.returncode} with no JSON report: {text.strip()[-1500:]}")
         error = report.get("error")
         if isinstance(error, dict) and not isinstance(report.get("units"), list):
@@ -1104,6 +1262,76 @@ class CpBatchBackend(executor_mod.ExecutionBackend):
 
     def provenance(self) -> dict:
         return {"executor": BATCH_EXECUTOR, "job": self.job}
+
+
+def _read_json(path: Path) -> dict:
+    """A JSON object file, `{}` when it is absent or not one."""
+    try:
+        doc = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def _report_remote(report: dict) -> dict:
+    env = report.get("environment")
+    remote = env.get("remote") if isinstance(env, dict) else None
+    return remote if isinstance(remote, dict) else {}
+
+
+def _report_job_id(report: dict) -> str | None:
+    return _report_remote(report).get("job_id")
+
+
+def _attempts(root: Path, corner_id: str) -> list:
+    """The point's attempts that were set aside (`CpBatchBackend._set_aside`)."""
+    return sorted(root.glob(f"{corner_id}.attempt-*"))
+
+
+def _receipt(bdir: Path) -> dict:
+    """What klt recorded about the job it staged, before its paid launch."""
+    return _read_json(bdir / "out" / "batch-receipt.json")
+
+
+def _staged_job_id(bdir: Path) -> str | None:
+    """The job a staged attempt names: klt's receipt, else the saved report."""
+    return _receipt(bdir).get("job_id") or _report_job_id(_read_json(bdir / "report.json"))
+
+
+def _attempt_over(bdir: Path) -> bool:
+    """True when the attempt's own files show that no result is coming: the
+    fleet ended the job without one, or refused to launch it. A job klt only
+    stopped watching (`batch_poll_timeout`) is not over."""
+    receipt, report = _receipt(bdir), _read_json(bdir / "report.json")
+    units = report.get("units")
+    codes = {d.get("code") for u in (units if isinstance(units, list) else [])
+             for d in u.get("diagnostics") or []}
+    return (receipt.get("state") in _ENDED_STATES or bool(receipt.get("launch_refusal"))
+            or _report_remote(report).get("state") in _ENDED_STATES
+            or bool(codes & {"batch_job_timeout", "batch_job_failed", "batch_job_cancelled"}))
+
+
+def _never_launched(bdir: Path, error: CpBatchError) -> bool:
+    """True when a failed submit launched nothing. klt writes its receipt
+    before a paid launch, so one that exited by itself without leaving a
+    receipt or a report had not got that far."""
+    return isinstance(error, NothingLaunched) or not (
+        isinstance(error, OutcomeUnknown) or _staged_job_id(bdir)
+        or (bdir / "out" / "batch-receipt.json").exists() or _read_json(bdir / "report.json").get("units"))
+
+
+def _check_staged_inputs(bdir: Path, inputs: dict, repo_root: Path | None) -> None:
+    """Refuse unless the staged attempt's inputs are the ones this run would
+    submit, checkout paths in a deck's comments aside."""
+    for name, current in inputs.items():
+        try:
+            staged = (bdir / name).read_bytes().decode()
+        except (OSError, ValueError) as e:
+            raise CpBatchError(f"{bdir}: cannot read the staged {name}: {e}") from e
+        same = (checkpoint_mod.same_netlist_across_checkouts(staged, current, repo_root)
+                if name.endswith(".spice") else staged == current)
+        if not same:
+            raise CpBatchError(f"{bdir}: the staged {name} differs from this run's; nothing was attached")
 
 
 def _verify_cp_shard(bdir: Path, deck: dict, entry: dict, current: str, repo_root: Path | None) -> None:
