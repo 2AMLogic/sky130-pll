@@ -1266,25 +1266,32 @@ shards at eight workers, and the separate 2026-12-26 job
     (`fleet_config`), `check: warn`: the request's serial bound (172,920 s:
     the deck's `timeout_s` plus klt's 120 s startup) exceeds the ceiling,
     which is a warning, not a refusal.
-  - **The nominal point (2027-01-02, issue #897).** Submitted as this section
-    prescribes, from `06190275` with the client above: the `tt`/27 degC/1.80 V
-    point as one deck at `--jobs 1` (request sha256 `94a425ec9d04298e`). The
-    fleet refused the first launch for capacity (`batch_no_capacity`,
-    `shared_vcpu_budget`: 1136 vCPU accounted against `BATCH_MAX_VCPU=1024`,
-    after klt's own 600 s capacity wait), which the route's capacity retry
-    absorbs: the resubmission launched as job `klt-sim-4dff3f358a46`
-    (`m6i.4xlarge` spot, 16 vCPU / 8 physical cores, one deck) at
-    2027-01-02T14:04:43Z. Each resubmission stages a fresh job id, so the
-    id that matters is the one in the receipt below. Its wall time, and
-    whether a cold-start 100 us point fits the 14400 s ceiling, are recorded
-    on the issue once the job returns; until then the route's fit is
-    unmeasured, and the warm-start extrapolation below stays an
-    extrapolation.
-  - **The ceiling may be too short.** The 1.9 h figure extrapolates a warm
-    start. By the 2026-11-30 measurement above, a 100 us cold-start point may
-    well exceed four hours (the note on #629 suggests 6 h or more). A timeout
-    is a recorded miss of the route, not a reason to split the axis; a longer
-    ceiling needs an operator ruling.
+  - **Measured: the nominal point fits (2027-01-02, issue #897).** Run as
+    this section prescribes, from `06190275` with the client above: the
+    `tt`/27 degC/1.80 V point as one deck at `--jobs 1` (request sha256
+    `94a425ec9d04298e`). The fleet refused the first launch for capacity
+    (`batch_no_capacity`, `shared_vcpu_budget`: 1136 vCPU accounted against
+    `BATCH_MAX_VCPU=1024`, after klt's own 600 s capacity wait), which the
+    route's capacity retry absorbs: the resubmission launched as job
+    `klt-sim-4dff3f358a46` (`m6i.4xlarge` spot, 16 vCPU / 8 physical cores,
+    one deck) at 2027-01-02T14:04:43Z. Each resubmission stages a fresh job
+    id, so the id that matters is the one in the receipt. The deck returned
+    complete in **6578.4 s** (1 h 50 min), klt reporting the ceiling as
+    14400 s (`max_job_seconds` from `fleet_config`): 7822 s to spare, 46 %
+    of the ceiling used, 65.8 s/us averaged over the 100 us window. The
+    unchanged judge and reducer read it to a lock at 29.33 us, 250.1 MHz,
+    50.5 % duty and 0.402 % RMS period jitter over 17,675 cycles -- PASS
+    -- in `sim/pll-lock/records/20270102-134925-0619027.md` (runner klt
+    0.10.15, ngspice 47). Submit to record took 2 h 06 min, 13 min of it
+    the capacity refusal and retry.
+  - **The ceiling, measured against the one point.** The earlier 1.9 h
+    figure extrapolated a warm 1 us smoke at 83 s/us; the cold start at
+    `tt`/27 degC came in under it, at 65.8 s/us. One point of 45 does not
+    size the grid: the slow corners (`ss`, 125 degC) are unmeasured under
+    this profile, and the 2026-11-30 `tt`/125 degC cold-start decks did not
+    finish 50 us in 7200 s six at a time. A timeout is a recorded miss of
+    the route, not a reason to split the axis; a longer ceiling needs an
+    operator ruling.
   - **The manifests' `timeout_s` (172800 s) does not extend it.** It is the
     per-deck hang guard; the fleet kills the job at the profile's ceiling
     whatever the request states.
