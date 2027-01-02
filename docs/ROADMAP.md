@@ -93,9 +93,10 @@ start is filing what the record already asks for.
    its blocker.
 2. **Support full grids on the four-hour route (#897).** The nominal
    `pll-lock` point ran as one unsplit 100 µs deck in 6578.4 s under the
-   14400 s ceiling (#629). The harness still limits fresh `simxlong`
-   submissions to one point per invocation. The slow corners remain
-   unmeasured under this profile.
+   14400 s ceiling (#629). The harness now runs a `simxlong` selection as
+   one job per point into one resumable record, tested offline only. The
+   grids themselves are #218. The slow corners remain unmeasured under this
+   profile.
 3. **Re-check the holds on #295 and #98.** #295 (open_pdks re-pin) cites
    #298, now closed. Its remaining dependency is #297's `pll-lock` and
    `pll-lock-mc` re-qualification, itself behind #897. Update #98's cold-start

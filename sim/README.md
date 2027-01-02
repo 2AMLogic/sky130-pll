@@ -242,8 +242,9 @@ python3 sim/run_corners.py pll-lock --jobs 8 --resume 20260911-071500-730c24b
   it is available before the run finishes.
 
   A resume is **refused** — loudly, with no record written — if the testbench
-  manifest, the netlisted DUT, the resolved PDK build, the run mode or the
-  requested point list differ from what the checkpoint was written against.
+  manifest, the netlisted DUT, the resolved PDK build, the run mode, the
+  executor or the requested point list (exact values, not the rounded ids)
+  differ from what the checkpoint was written against.
   Splicing two different campaigns into one record is exactly what the
   append-only rule below exists to prevent, so the harness will not do it
   even when asked.
@@ -333,9 +334,10 @@ python3 sim/run_corners.py pll-lock-25mhz --executor batch \
 python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 
-# The full-window pll-lock point selects simxlong (one point per invocation;
-# the dispatching klt must accept that name -- it does from 0.10.19.dev385 on,
-# and the harness refuses an older client before submitting).
+# The full-window pll-lock campaign selects simxlong: one fleet job per point,
+# one after another, into one record. Drop the overrides for the 45-point grid.
+# The dispatching klt must accept that name -- it does from 0.10.19.dev385 on,
+# and the harness refuses an older client before submitting.
 python3 sim/run_corners.py pll-lock --executor batch \
   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 ```
@@ -394,9 +396,13 @@ python3 sim/run_corners.py pll-lock --executor batch \
   also needs a `klt` that accepts the name: that landed in klayout-tools
   PR 12630 (closing klayout-tools#10889) and is in `klt
   0.10.19.dev385+gcd702798191d`; the harness refuses an older client before
-  submitting. The harness submits **one point per invocation** and refuses
-  a larger set, so the full grid waits on #897 (`sim/harness/README.md` →
-  "The four-hour route"). The ceiling test in
+  submitting. The harness submits **each point as its own job**, in turn,
+  and checkpoints it before the next, so the 14400 s ceiling bounds one point
+  and not the grid. After an interruption or a fleet timeout, `--resume
+  <record-id>` reruns only the points without a result. If a job was still
+  outstanding, collect it first with `--resume <record-id> --attach <job-id>`,
+  which launches nothing. The record names the job behind each point
+  (`sim/harness/README.md` → "The four-hour route"). The ceiling test in
   `sim/tests/test_measure_batch.py` checks that `pll-lock` selects
   `simxlong` and that its declared single-deck bound of 172,920 s still
   exceeds that ceiling. The two 3 us runs use the default `sim`

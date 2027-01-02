@@ -68,4 +68,15 @@ def build_matrix(
         for temp in temps:
             for supply in supplies:
                 points.append(PvtPoint(corner=corner, temp_c=float(temp), supply_v=float(supply)))
+
+    # The id names a point's files, its checkpoint entry and its fleet job, so
+    # two points that round to one id would be recorded as a single result.
+    by_id: dict = {}
+    for point in points:
+        other = by_id.setdefault(point.corner_id, point)
+        if other is not point:
+            raise CornerError(
+                f"two selected points share the id {point.corner_id}: {other} and {point}. "
+                "Select points that differ at the id's precision (supply to 0.01 V)"
+            )
     return points

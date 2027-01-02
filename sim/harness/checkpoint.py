@@ -87,6 +87,7 @@ _SERIALIZABLE = (
     McTrial,
     measure_mod.Measurement,
     measure_mod.QuadResult,
+    measure_mod.RippleResult,
     ac_mod.AcMeasurement,
     ac_mod.LoopGainPoint,
     # Charge-pump result tree (`PointResult.measurements` holds one
@@ -171,6 +172,15 @@ def _decode(obj):
     raise CheckpointError(f"checkpoint contains an undecodable value of type {type(obj).__name__}")
 
 
+def unit_of(result):
+    """The PVT point or Monte Carlo trial a result was measured at."""
+    if isinstance(result, PointResult):
+        return result.point
+    if isinstance(result, McTrialResult):
+        return result.trial
+    raise CheckpointError(f"unrecognized result type {type(result).__name__}")
+
+
 def unit_id_of(result) -> str:
     """The unit id a result belongs to, read off the result itself.
 
@@ -178,11 +188,7 @@ def unit_id_of(result) -> str:
     under -- the one check that catches a checkpoint whose rows were shuffled
     or hand-edited into naming the wrong point.
     """
-    if isinstance(result, PointResult):
-        return result.point.corner_id
-    if isinstance(result, McTrialResult):
-        return result.trial.corner_id
-    raise CheckpointError(f"unrecognized result type {type(result).__name__}")
+    return unit_of(result).corner_id
 
 
 def canonical_netlist_text(netlist_text: str, repo_root=None) -> str:
@@ -274,6 +280,9 @@ def fingerprint(*, mode: str, manifest: dict, netlist_text: str, pdk, units, rep
         "pdk_variant": getattr(pdk, "variant", None),
         "pdk_commit": getattr(pdk, "resolved_commit", None),
         "units": [u.corner_id for u in units],
+        # An id rounds its point (supply to two decimals), so the exact values
+        # are kept as well: a grid at another tolerance can have the same ids.
+        "unit_values": [_encode(u) for u in units],
     }
 
 
@@ -284,6 +293,7 @@ _FINGERPRINT_LABELS = {
     "pdk_variant": "PDK variant",
     "pdk_commit": "resolved PDK build",
     "units": "requested point/trial list",
+    "unit_values": "exact values of the requested points/trials",
 }
 
 
@@ -324,9 +334,29 @@ class Checkpoint:
 
     # -- lifecycle -------------------------------------------------------
 
-    def begin_segment(self, *, jobs: int, repo_commit: str | None) -> None:
-        self.segments.append({"started_utc": _now(), "jobs": int(jobs), "repo_commit": repo_commit})
+    def begin_segment(self, *, jobs: int, repo_commit: str | None, executor: str | None = None) -> None:
+        segment = {"started_utc": _now(), "jobs": int(jobs), "repo_commit": repo_commit}
+        if executor is not None:
+            segment["executor"] = executor
+        self.segments.append(segment)
         self.save()
+
+    def require_executor(self, name: str, *, batch_staged: bool) -> None:
+        """Refuse to continue a campaign on another executor than it began on.
+
+        The other executor neither restores the earlier points' job provenance
+        nor sees a fleet job that is still outstanding. A checkpoint from before
+        segments named theirs is a batch campaign if it holds a job or a
+        request was staged beside it (`batch_staged`); otherwise it cannot say.
+        """
+        began = next((s["executor"] for s in self.segments if s.get("executor")), None)
+        if began is None and (self.jobs or batch_staged):
+            began = "batch"
+        if began is not None and began != name:
+            raise CheckpointError(
+                f"refusing to resume record {self.record_id} with the {name!r} executor: it began "
+                f"with {began!r}. Resume it with --executor {began}"
+            )
 
     def record(self, unit_id: str, result, *, job: dict | None = None) -> None:
         """Persist one completed unit (and its optional job provenance).
@@ -480,7 +510,9 @@ def resume(
         )
 
     old = header["fingerprint"]
-    drift = [k for k in fp if old.get(k) != fp[k]]
+    # A checkpoint written before `unit_values` existed is not drifted for
+    # lacking it; its completed results are compared with the request below.
+    drift = [k for k in fp if old.get(k) != fp[k] and not (k == "unit_values" and k not in old)]
     if drift:
         detail = "; ".join(
             f"{_FINGERPRINT_LABELS.get(k, k)}: checkpoint has {old.get(k)!r}, this run has {fp[k]!r}"
@@ -500,6 +532,14 @@ def resume(
             f"checkpoint {path} holds results for units this run does not request "
             f"({', '.join(sorted(stray))}) -- refusing to resume"
         )
+    if "unit_values" in fp:
+        requested = dict(zip(fp["units"], fp["unit_values"]))
+        moved = [u for u, r in results.items() if _encode(unit_of(r)) != requested[u]]
+        if moved:
+            raise CheckpointError(
+                f"checkpoint {path} holds results measured at other exact values than this run "
+                f"requests under the same ids ({', '.join(sorted(moved))}) -- refusing to resume"
+            )
 
     return Checkpoint(
         path,
