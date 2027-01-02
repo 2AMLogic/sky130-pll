@@ -311,6 +311,20 @@ class TestTableParsing(unittest.TestCase):
         self.assertEqual(carries, ["with.md"])
         self.assertEqual(without, ["without.md"])
 
+    def test_nominal_jitter_in_detail_leaves_the_grid_outstanding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "nominal.md").write_text(
+                "  | Corner | Temp (C) | Supply (V) | Verdict | Detail |\n"
+                "  |---|---|---|---|---|\n"
+                "  | tt | 27 | 1.80 | PASS | period jitter 0.402% RMS over 17675 cycles |\n"
+            )
+            carries, without = item6.records_with_a_jitter_column(tmp)
+        data = facts(pvt_records_with_jitter=carries, pvt_records_without_jitter=without)
+        row = next(row for row in item6._verdicts(data) if row["id"] == "4b")
+        self.assertFalse(row["met"])
+        self.assertIn("nominal.md", row["source"])
+        self.assertIn("Detail", row["closes"])
+
     def test_an_empty_records_directory_is_a_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

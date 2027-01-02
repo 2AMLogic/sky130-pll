@@ -1,6 +1,6 @@
 # PLL characterization report
 
-Generated: 2026-12-31T04:13:29Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
+Generated: 2027-01-02T16:21:35Z by `measurements/aggregate.py` -- this file is a **derived rollup**, not append-only evidence itself; re-run the aggregator to refresh it (see `measurements/README.md`).
 
 Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence record into one table, keyed by `spec/target-spec.md` row number. **A populated row is not a passing row.** Rows 0, 1, 9, 19 and 20 of `spec/target-spec.md` are ratified (`DR-001`/`DR-002`/`DR-003`/`DR-006`); every other numeric row an evidence record appears against is still DRAFT. For a DRAFT row, a record listed against it is *evidence bearing on that row* -- the measured input a future decision record would argue the row from -- never a verdict on it, and never a substitute for the ratification act itself. For a **ratified** row the record's verdict does grade against a binding bound, and a FAIL there is a recorded miss against the spec (never a reason to relax it -- see `CLAUDE.md`). Read each record before quoting it either way: its own `Verdict` column here is the record's overall pass/fail, which for several campaigns means "the harness ran and recorded what happened", including recorded non-lock.
 
@@ -50,11 +50,13 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 | 7 | Phase margin | ≥ 45° everywhere in the contracted space | sim/loop-ac (20261201-113507-7477182) | PASS | `sim/loop-ac/records/20261201-113507-7477182.md` |
 | 8 | Lock time | < 100 µs to a stated lock criterion | sim/pll-lock (20260904-165409-f3ae976) | FAIL | `sim/pll-lock/records/20260904-165409-f3ae976.md` -- rows via `sim/pll-lock/testbench/tb.json` |
 |  |  |  | sim/pll-lock (20260905-193322-0f1934d) | FAIL | `sim/pll-lock/records/20260905-193322-0f1934d.md` -- rows via `sim/pll-lock/testbench/tb.json` |
+|  |  |  | sim/pll-lock (20270102-134925-0619027) | PASS | `sim/pll-lock/records/20270102-134925-0619027.md` |
 |  |  |  | sim/pll-lock-1mhz (20261207-161331-a7dd093) | FAIL | `sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md` |
 |  |  |  | sim/pll-lock-25mhz (20261207-113954-d042fa7) | FAIL | `sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md` |
 |  |  |  | sim/pll-lock-25mhz (20261207-161157-a7dd093) | FAIL | `sim/pll-lock-25mhz/records/20261207-161157-a7dd093.md` |
 | 9 | Period jitter | ≤ 1.0 % of the output period, RMS, at `CLK` in lock, under a **DC-quiet supply** within row 1's ran… | sim/pll-lock (20260904-165409-f3ae976) | FAIL | `sim/pll-lock/records/20260904-165409-f3ae976.md` -- rows via `sim/pll-lock/testbench/tb.json` |
 |  |  |  | sim/pll-lock (20260905-193322-0f1934d) | FAIL | `sim/pll-lock/records/20260905-193322-0f1934d.md` -- rows via `sim/pll-lock/testbench/tb.json` |
+|  |  |  | sim/pll-lock (20270102-134925-0619027) | PASS | `sim/pll-lock/records/20270102-134925-0619027.md` |
 |  |  |  | sim/pll-lock-mc (20260925-224917-3a2dd6e) | PASS | `sim/pll-lock-mc/records/20260925-224917-3a2dd6e.md` |
 | 10 | Reference spur | ≤ −55 dBc (candidate) — **DRAFT by explicit decision (DR-006, #151)**, not by omission | sim/pfd-cp (20261225-231501-edafc9b) | PASS | `sim/pfd-cp/records/20261225-231501-edafc9b.md` |
 | 11 | Integrated RMS jitter / phase noise | **not spec'd** — derived-only, deliberately visible | No evidence | -- | -- |
@@ -69,6 +71,7 @@ Rolls up every `sim/*/records/*.md` and `layout/*/reports/*/record.md` evidence 
 | 14 | Output duty cycle | 45 – 55 % at CLK, whole band, all corners | sim/clk-output (20261207-155848-e6f8af5) | PASS | `sim/clk-output/records/20261207-155848-e6f8af5.md` |
 |  |  |  | sim/pll-lock (20260904-165409-f3ae976) | FAIL | `sim/pll-lock/records/20260904-165409-f3ae976.md` -- rows via `sim/pll-lock/testbench/tb.json` |
 |  |  |  | sim/pll-lock (20260905-193322-0f1934d) | FAIL | `sim/pll-lock/records/20260905-193322-0f1934d.md` -- rows via `sim/pll-lock/testbench/tb.json` |
+|  |  |  | sim/pll-lock (20270102-134925-0619027) | PASS | `sim/pll-lock/records/20270102-134925-0619027.md` |
 |  |  |  | sim/pll-lock-1mhz (20261207-161331-a7dd093) | FAIL | `sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md` |
 |  |  |  | sim/pll-lock-25mhz (20261207-113954-d042fa7) | FAIL | `sim/pll-lock-25mhz/records/20261207-113954-d042fa7.md` |
 |  |  |  | sim/pll-lock-25mhz (20261207-161157-a7dd093) | FAIL | `sim/pll-lock-25mhz/records/20261207-161157-a7dd093.md` |
@@ -163,9 +166,9 @@ Rolled up from `sim/*/records/*.md` Fmax records (`### Fmax boundary per cell` t
 
 ## Scan summary
 
-- Evidence records scanned: 184
-- Current (non-superseded): 107
+- Evidence records scanned: 185
+- Current (non-superseded): 108
 - Superseded (excluded from the tables above; still retained, append-only, under `sim/`/`layout/`): 77
-- Spec-row citation stated by the record itself: 102
+- Spec-row citation stated by the record itself: 103
 - Spec-row citation resolved from the experiment's own declaration (`sim/<slug>/testbench/tb.json` / `layout/<block>/spec-rows.json`) because the record predates the convention and is append-only: 5
 - **Current records with no spec-row declaration at all: 0**

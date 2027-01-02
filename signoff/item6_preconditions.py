@@ -21,9 +21,9 @@ to what the grader still passes as `met` (an undeclared control, a malformed
 Until this script existed, which of those were outstanding lived **only** in
 that README's prose, and it went stale: case 4b said "`sim/pll-lock`'s manifest
 declares no `measure.jitter` block; that is issue #180" hours after issue #180
-landed the block (PR #189). The prose conclusion still held -- the deterministic
-axis still has no jitter figure -- but for a different reason than the one
-written down, and nothing in the repo noticed.
+landed the block (PR #189). At the time, no deterministic record reported
+jitter. The conclusion held for a different reason, and nothing in the repo
+noticed.
 
 So this script re-derives every precondition from the committed artifact and
 field that actually settles it, and writes `signoff/item6-preconditions.md`.
@@ -53,9 +53,9 @@ What it reads, and what each artifact settles:
     about which control exists, because the report's own fields are what
     `klt signoff` and guard 3 read.
   * `sim/pll-lock/testbench/tb.json` + `sim/pll-lock/records/*.md` -- whether
-    the deterministic PVT grid the statistical axis must be combined *with* has
-    a period-jitter column declared, and whether any committed record on that
-    grid actually carries one (requirement 4b).
+    the PVT manifest declares a period-jitter measurement and whether any
+    committed record has a jitter column (requirement 4b). The header check
+    cannot verify grid coverage or read measurements embedded in `Detail`.
   * `signoff/block-manifest.json` -- whether item 6 is cited today, reported so
     the generated document and the manifest cannot disagree.
 
@@ -417,8 +417,7 @@ def _verdicts(facts: dict) -> list[dict]:
             "id": "4b",
             "requirement": (
                 "results combined with (not instead of) process corners "
-                "-- the deterministic PVT grid has a period-jitter figure to "
-                "combine them with"
+                "-- period jitter measured across the full deterministic PVT grid"
             ),
             "met": bool(facts["pvt_records_with_jitter"]),
             "source": (
@@ -446,10 +445,11 @@ def _verdicts(facts: dict) -> list[dict]:
             "closes": (
                 "already met"
                 if facts["pvt_records_with_jitter"]
-                else "a full-grid `sim/pll-lock` re-run against the current "
-                "manifest, which is the first record that will carry the declared "
-                "column. The declaration alone does not close this: a column that "
-                "has never been run is not a measurement"
+                else "run the full `sim/pll-lock` grid under the current manifest. "
+                "The PVT renderer puts jitter in `Detail` regardless of grid size. "
+                "This check reads only table headers, so the renderer needs a "
+                "dedicated jitter column or the checker must read the results "
+                "in `Detail`. Verify full coverage before crediting the grid"
             ),
         },
         {

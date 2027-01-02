@@ -379,21 +379,23 @@ the report is the artifact item 8 names. It does **not** assert that any spec
 row is met, and it turns no FAIL and no missing evidence into a pass. From the
 report as pinned:
 
-- **FAIL rows.** Row 3 (reference input: the 1 MHz and 25 MHz closed-loop
-  records), row 8 (lock time: every record), row 9 (period jitter, ratified by
-  DR-006: both deterministic `sim/pll-lock` records; only the
-  `sim/pll-lock-mc` Monte Carlo record passes), row 12 (power: the 45-point
-  `sim/power` per-block record
-  [20261231-041324-ff0b525](../sim/power/records/20261231-041324-ff0b525.md).
+- **Closed-loop results.** The [nominal 10 MHz reference run](../sim/pll-lock/records/20270102-134925-0619027.md)
+  adds a PASS to rows 8, 9 and 14 at `tt`, 27 °C and 1.80 V. The PLL locked
+  in 29.33 µs with 0.402% RMS period jitter and 50.5% duty. This meets
+  row 9's ratified 1.0% bound at one point. Rows 8 and 14 remain DRAFT.
+  The run supersedes nothing. The report still lists two earlier
+  `sim/pll-lock` records as FAIL on those three rows. These are overall
+  verdicts. Neither record measured jitter. The 1 MHz and 25 MHz records
+  show FAIL on rows 3, 8 and 14. Row 9 also has a PASS from `sim/pll-lock-mc`,
+  and row 14 has a PASS from the [45-point loaded-pin run](../sim/clk-output/records/20261207-155848-e6f8af5.md).
+- **Power (row 12).** The [45-point per-block record](../sim/power/records/20261231-041324-ff0b525.md)
+  reports FAIL.
   All 225 block-corners are fully reduced (the 135 divider and PFD/CP ones are
   carried from the 2026-12-21 run, not re-simulated) and all 90 roll-ups at
   100 MHz are available. The FAIL is the record's repeatability control: at
   fs, −40 °C, 1.98 V the VCO supply current at `VCTRL` = 1.6 V differs from
   the superseded record by 6.671%, above the 1% limit.
-  The row's `sim/pll-pex` record is PASS) and row 14 (output duty
-  cycle: every closed-loop record; the 45-point `sim/clk-output` loaded-pin
-  record, `sim/clk-output/records/20261207-155848-e6f8af5.md`, is the row's only
-  PASS).
+  The row's `sim/pll-pex` record is PASS.
 - **No-evidence rows.** Rows 0, 1, 11, 16, 17, 19 and 20.
 - Row 10 (reference spur) cites the [nominal charge-pump sweep](../sim/pfd-cp/records/20261225-231501-edafc9b.md).
   Its PASS covers execution at tt, 27 °C and 1.80 V. The standalone UP/DN
@@ -666,26 +668,20 @@ The 0.7.0 re-render of `tier-report.json` (item 6 uncited) is otherwise a
 checklist-text-and-provenance diff: `t1_met_count` stays **3**; the only
 behavioural difference is item 8's `input_verified`, now `true` (see above).
 
-What makes the decline the honest call rather than a technicality is item 6's
-own checklist text, which asks for four things: a recorded seed, a sample count,
-a **deterministic negative control**, and results **combined with, not instead
-of, process corners**. **Which of them are outstanding is not asserted here.**
-`signoff/item6-preconditions.md` re-derives all four — plus guard 3's sizing
-condition — from the artifact and field that settles each one, and
-`python3 signoff/item6_preconditions.py --check` runs in `npm run check:ci`.
-Read that document for the current state; this section argues the *decision*,
-not the facts.
+Item 6 requires a recorded seed, a sample count, a **deterministic negative
+control** and results **combined with process corners**. The generated
+[preconditions table](item6-preconditions.md) derives all four and the
+sample-size verdict from the cited artifacts. `npm run check:ci` checks
+the table with `python3 signoff/item6_preconditions.py --check`.
 
-That split exists because the facts went stale here once already, quietly. This
-section used to say "`sim/pll-lock`'s manifest declares no `measure.jitter`
-block; that is issue #180" — and kept saying it after #180 landed the block (PR
-#189). The conclusion survived, but for a different reason than the one written
-down: the deterministic grid's column is now *declared* and has still never been
-*run*, so no committed `sim/pll-lock` record carries a period-jitter figure to
-combine the statistical axis with (the full-grid re-run against the current
-manifest defaults is #103). A prose list of five machine-readable facts is a
-list that rots between the commit that changes one and the reader who notices;
-the generated document is the fix.
+For **4b**, `sim/pll-lock` declares `measure.jitter` and the
+[nominal run](../sim/pll-lock/records/20270102-134925-0619027.md) reports
+0.402% RMS over 17,675 cycles in `Detail`. That covers one of 45 PVT points.
+The full grid under the current settings remains outstanding (#218).
+The [PVT renderer](../sim/harness/report_measure.py) puts jitter in `Detail`
+at any grid size. The [checker](item6_preconditions.py) looks for a jitter
+column in the table headers. To credit a future run, verify grid coverage
+and either give jitter its own column or teach the checker to read `Detail`.
 
 Behind the rows that read `unmet` sit three decisions, and all three are this
 section's to make rather than that document's to report:
