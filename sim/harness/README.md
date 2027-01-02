@@ -1245,29 +1245,63 @@ shards at eight workers, and the separate 2026-12-26 job
   ceiling). Each PVT point stays one unsplit 100 us deck (operator ruling on
   #629: splitting the time axis and stitching is not authorized). The route
   submits the whole selected `measure` set as **one job**, so the four hours
-  would bound the whole invocation, not each point. A point's wall time under
-  this profile is unmeasured, so the harness **refuses a `simxlong` set of
-  more than one point** before anything is submitted, whatever `--jobs` says.
-  **Launch one PVT point per invocation** (`--corners tt --temps 27
-  --supply-tol 0` for the nominal point, with a `--subset-reason`). A full
-  45-point grid cannot be launched through this route: getting a grid into one
-  record needs more than one job per record, which the route does not yet do
-  for `measure` (issue #897). `--attach` is not refused, since it launches
-  nothing. Three further limits:
+  bound the whole invocation, not each point. The harness **refuses a
+  `simxlong` set of more than one point** before anything is submitted,
+  whatever `--jobs` says. **Launch one PVT point per invocation**
+  (`--corners tt --temps 27 --supply-tol 0` for the nominal point, with a
+  `--subset-reason`). A full 45-point grid cannot be launched through this
+  route: getting a grid into one record needs more than one job per record,
+  which the route does not yet do for `measure` (issue #897). `--attach` is
+  not refused, since it launches nothing. Four further limits:
   - **The dispatch client must support `simxlong`.** A client that validates
     only `sim` and `simlong` rejects the new name. A client that ignores the
     selector can return `status: valid` and silently use the default profile.
-    The harness stops before submission in both cases. Client support is
-    tracked in 2AMLogic/klayout-tools#10889.
+    The harness stops before submission in both cases: `_confirm_image_profile`
+    dry-runs the staged deck list and requires a valid `decks` plan whose
+    `job_ceiling.image_profile` is the requested name. Client support landed
+    upstream in klayout-tools PR 12630 (which closed klayout-tools#10889) and
+    is in `klt 0.10.19.dev385+gcd702798191d`, the client that submitted the
+    nominal point below. Its dry run of that deck returned `status: valid`,
+    `job_ceiling.image_profile: simxlong`, `max_job_seconds: 14400`
+    (`fleet_config`), `check: warn`: the request's serial bound (172,920 s:
+    the deck's `timeout_s` plus klt's 120 s startup) exceeds the ceiling,
+    which is a warning, not a refusal.
+  - **The nominal point (2027-01-02, issue #897).** Submitted as this section
+    prescribes, from `06190275` with the client above: the `tt`/27 degC/1.80 V
+    point as one deck at `--jobs 1` (request sha256 `94a425ec9d04298e`). The
+    fleet refused the first launch for capacity (`batch_no_capacity`,
+    `shared_vcpu_budget`: 1136 vCPU accounted against `BATCH_MAX_VCPU=1024`,
+    after klt's own 600 s capacity wait), which the route's capacity retry
+    absorbs: the resubmission launched as job `klt-sim-4dff3f358a46`
+    (`m6i.4xlarge` spot, 16 vCPU / 8 physical cores, one deck) at
+    2027-01-02T14:04:43Z. Each resubmission stages a fresh job id, so the
+    id that matters is the one in the receipt below. Its wall time, and
+    whether a cold-start 100 us point fits the 14400 s ceiling, are recorded
+    on the issue once the job returns; until then the route's fit is
+    unmeasured, and the warm-start extrapolation below stays an
+    extrapolation.
   - **The ceiling may be too short.** The 1.9 h figure extrapolates a warm
     start. By the 2026-11-30 measurement above, a 100 us cold-start point may
-    well exceed four hours (the note on #629 suggests 6 h or more). No point
-    has been run under this profile. A timeout is a recorded miss of the
-    route, not a reason to split the axis; a longer ceiling needs an operator
-    ruling.
+    well exceed four hours (the note on #629 suggests 6 h or more). A timeout
+    is a recorded miss of the route, not a reason to split the axis; a longer
+    ceiling needs an operator ruling.
   - **The manifests' `timeout_s` (172800 s) does not extend it.** It is the
     per-deck hang guard; the fleet kills the job at the profile's ceiling
     whatever the request states.
+  - **A job can outlive its driver.** Four hours plus queueing exceeds any
+    one tool call or agent session, and `_submit` captures klt's output, so
+    the job id on its stderr is not visible until the client returns. `klt`
+    writes the job's identity to `batch-cp/out/batch-receipt.json` under the
+    run's stage directory (`job_id`, `launch_state`, `launched_at`) each time
+    it stages a job; read it there while the client blocks, and re-read it
+    after a capacity retry, which stages a fresh id. Then
+    `klt sim <request.json> --backend batch --job-status <id>` is one status
+    read (`state`, `started_at`, the instance), and `--find-completed` lists
+    the jobs that ran that request. Collect a job whose driver died with the
+    same `run_corners.py` invocation plus `--attach <id>`: it launches
+    nothing, and klt refuses a job whose deck ids differ, so pass the same
+    corner selection. Never submit a second job for the point because the
+    first client died.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 

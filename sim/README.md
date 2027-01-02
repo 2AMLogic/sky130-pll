@@ -333,10 +333,11 @@ python3 sim/run_corners.py pll-lock-25mhz --executor batch \
 python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 
-# The full-window pll-lock point selects simxlong (one point per invocation);
-# it waits on klt accepting that name (2AMLogic/klayout-tools#10889).
-# python3 sim/run_corners.py pll-lock --executor batch \
-#   --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
+# The full-window pll-lock point selects simxlong (one point per invocation;
+# the dispatching klt must accept that name -- it does from 0.10.19.dev385 on,
+# and the harness refuses an older client before submitting).
+python3 sim/run_corners.py pll-lock --executor batch \
+  --corners tt --temps 27 --supply-tol 0 --subset-reason "<why this subset>"
 ```
 
 - **Pass `--executor batch` explicitly.** A `measure` manifest is not
@@ -382,14 +383,20 @@ python3 sim/run_corners.py pll-lock-1mhz --executor batch \
   point is one unsplit transient of about 1.9 h in one engine even at the
   measured warm-start cost, and the cold start costs more: the six 50 us
   cold-start decks of job `klt-sim-5849d2befba1` did not finish inside
-  7200 s. The manifest opts into the 14400 s profile, but no point has been
-  run under it, so it may still be too short. It also needs a `klt` that
-  accepts the name (2AMLogic/klayout-tools#10889). The harness submits **one
-  point per invocation** and refuses a larger set, so the full grid waits on
-  #897 (`sim/harness/README.md` → "The four-hour route"). The ceiling test in
-  `sim/tests/test_measure_batch.py` checks that `pll-lock` selects `simxlong`
-  and that its declared single-deck bound of 172,920 s still exceeds that
-  ceiling. The two 3 us runs use the default `sim` profile.
+  7200 s. The manifest opts into the 14400 s profile, and whether that is
+  enough is being measured: the nominal point was submitted under it once on
+  2027-01-02 and launched as job `klt-sim-4dff3f358a46` (`m6i.4xlarge` spot,
+  #897), after one launch the fleet refused for capacity; its wall time is
+  recorded on that issue when the job returns. It also needs a `klt` that
+  accepts the name: that landed in klayout-tools PR 12630 (closing
+  klayout-tools#10889) and is in `klt 0.10.19.dev385+gcd702798191d`; the
+  harness refuses an older client before submitting. The harness submits
+  **one point per invocation** and refuses a larger set, so the full grid
+  waits on #897 (`sim/harness/README.md` → "The four-hour route"). The
+  ceiling test in `sim/tests/test_measure_batch.py` checks that `pll-lock`
+  selects `simxlong` and that its declared single-deck bound of 172,920 s
+  still exceeds that ceiling. The two 3 us runs use the default `sim`
+  profile.
 - **Records.** Each command above mints an append-only record. A nominal-only
   run is a declared subset (its `--subset-reason` is part of the record) and
   is its own matrix: never give it `--supersedes` naming a full-grid record,
