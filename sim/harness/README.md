@@ -1245,29 +1245,98 @@ shards at eight workers, and the separate 2026-12-26 job
   ceiling). Each PVT point stays one unsplit 100 us deck (operator ruling on
   #629: splitting the time axis and stitching is not authorized). The route
   submits the whole selected `measure` set as **one job**, so the four hours
-  would bound the whole invocation, not each point. A point's wall time under
-  this profile is unmeasured, so the harness **refuses a `simxlong` set of
-  more than one point** before anything is submitted, whatever `--jobs` says.
-  **Launch one PVT point per invocation** (`--corners tt --temps 27
-  --supply-tol 0` for the nominal point, with a `--subset-reason`). A full
-  45-point grid cannot be launched through this route: getting a grid into one
-  record needs more than one job per record, which the route does not yet do
-  for `measure` (issue #897). `--attach` is not refused, since it launches
-  nothing. Three further limits:
+  bound the whole invocation, not each point. The harness **refuses a
+  `simxlong` set of more than one point** before anything is submitted,
+  whatever `--jobs` says. **Launch one PVT point per invocation**
+  (`--corners tt --temps 27 --supply-tol 0` for the nominal point, with a
+  `--subset-reason`). A full 45-point grid cannot be launched through this
+  route: getting a grid into one record needs more than one job per record,
+  which the route does not yet do for `measure` (issue #897). `--attach` is
+  not refused, since it launches nothing. Further limits:
   - **The dispatch client must support `simxlong`.** A client that validates
     only `sim` and `simlong` rejects the new name. A client that ignores the
     selector can return `status: valid` and silently use the default profile.
-    The harness stops before submission in both cases. Client support is
-    tracked in 2AMLogic/klayout-tools#10889.
-  - **The ceiling may be too short.** The 1.9 h figure extrapolates a warm
-    start. By the 2026-11-30 measurement above, a 100 us cold-start point may
-    well exceed four hours (the note on #629 suggests 6 h or more). No point
-    has been run under this profile. A timeout is a recorded miss of the
-    route, not a reason to split the axis; a longer ceiling needs an operator
-    ruling.
+    The harness stops before submission in both cases: `_confirm_image_profile`
+    dry-runs the staged deck list and requires a valid `decks` plan whose
+    `job_ceiling.image_profile` is the requested name. Client support landed
+    upstream in klayout-tools PR 12630 (which closed klayout-tools#10889) and
+    is in `klt 0.10.19.dev385+gcd702798191d`, the client that submitted the
+    nominal point below. Its dry run of that deck returned `status: valid`,
+    `job_ceiling.image_profile: simxlong`, `max_job_seconds: 14400`
+    (`fleet_config`), `check: warn`: the request's serial bound (172,920 s:
+    the deck's `timeout_s` plus klt's 120 s startup) exceeds the ceiling,
+    which is a warning, not a refusal.
+  - **Measured: the nominal point fits (2027-01-02, issue #897).** Run as
+    this section prescribes, from `06190275` with the client above: the
+    `tt`/27 degC/1.80 V point as one deck at `--jobs 1` (request sha256
+    `94a425ec9d04298e`). The fleet refused the first launch for capacity
+    (`batch_no_capacity`, `shared_vcpu_budget`: 1136 vCPU accounted against
+    `BATCH_MAX_VCPU=1024`, after klt's own 600 s capacity wait), which the
+    route's capacity retry absorbs: the resubmission launched as job
+    `klt-sim-4dff3f358a46` (`m6i.4xlarge` spot, 16 vCPU / 8 physical cores,
+    one deck) at 2027-01-02T14:04:43Z. Each resubmission stages a fresh job
+    id, so the id that matters is the one in the receipt. The deck returned
+    complete in **6578.4 s** (1 h 50 min), klt reporting the ceiling as
+    14400 s (`max_job_seconds` from `fleet_config`): 7822 s to spare, 46 %
+    of the ceiling used, 65.8 s/us averaged over the 100 us window. The
+    unchanged judge and reducer read it to a lock at 29.33 us, 250.1 MHz,
+    50.5 % duty and 0.402 % RMS period jitter over 17,675 cycles -- PASS
+    -- in `sim/pll-lock/records/20270102-134925-0619027.md` (runner klt
+    0.10.15, ngspice 47). Submit to record took 2 h 06 min, 13 min of it
+    the capacity refusal and retry.
+  - **The ceiling, measured against the one point.** The earlier 1.9 h
+    figure extrapolated a warm 1 us smoke at 83 s/us; the cold start at
+    `tt`/27 degC came in under it, at 65.8 s/us. One point of 45 does not
+    size the grid: the slow corners (`ss`, 125 degC) are unmeasured under
+    this profile, and the 2026-11-30 `tt`/125 degC cold-start decks did not
+    finish 50 us in 7200 s six at a time. A timeout is a recorded miss of
+    the route, not a reason to split the axis; a longer ceiling needs an
+    operator ruling.
   - **The manifests' `timeout_s` (172800 s) does not extend it.** It is the
     per-deck hang guard; the fleet kills the job at the profile's ceiling
     whatever the request states.
+  - **Save the latest job ID.** A job can outlive its driver. While
+    `_submit` waits for klt and captures its output, read the receipt in
+    the run's stage directory (`job_id`, `launch_state`, `launched_at`).
+    Save `job_id` outside that directory and update it after every capacity
+    retry. Even a single point uses a `decks[]` request, which this client
+    cannot look up by content. Run these commands from the stage directory
+    to see `state` and, when available, `started_at` and `instance`. The
+    default text output omits `started_at`.
+
+    ```sh
+    job_id=$(jq -er '.job_id' batch-cp/out/batch-receipt.json) &&
+      klt sim batch-cp/request.json --backend batch --job-status "$job_id" --format json
+    ```
+
+  - **Collect from the submitting checkout's absolute path.** If the
+    driver dies, save a copy of the original `batch-cp/` directory before
+    restaging so you can verify the files later. Repeat the same
+    `run_corners.py` invocation with `--attach <id>` to collect the existing
+    job without launching another.
+    Use the same commit, corner selection, schematics, manifest and harness
+    inputs. xschem embeds the absolute path in `** sch_path:` and
+    `** sym_path:` comments, so moving the checkout changes the deck's
+    SHA-256. The path normalization used by `--resume` does not apply to
+    `--attach`. If the worktree is gone, recreate it at the original path
+    and commit.
+    For `klt-sim-4dff3f358a46` that is
+    `/home/ubuntu/GitHub/sky130-pll/.loom/worktrees/issue-897` at `06190275`:
+    an offline staging of the point gives the submitted deck's SHA-256
+    (`e5afa8bd13cc7186...`) with that path in the comments, and a different
+    one with any other. Keep that worktree until the job is collected. The
+    harness `--attach` has collected a `measure` job before
+    (`sim/pll-iq-25mhz/README.md`, "How `sf` was collected") but has not yet
+    been exercised on a `simxlong` job.
+  - **Check the attach report even on success.** klt refuses the attach
+    with `attach_request_mismatch` if it detects different deck IDs or
+    different staged decks, inputs or include files. The comparison excludes
+    PDK files resolved on the worker. When the upload alone cannot establish
+    a match, klt can check the collected report and verified completion records.
+    If evidence is still missing, a passing unit can carry the warning
+    `attach_files_not_compared`. Check `units[].diagnostics` in the attach
+    run's `batch-cp/report.json` for that warning. If present, verify the
+    local files against the original submission before using the result.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 

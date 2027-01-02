@@ -7,7 +7,8 @@ the portability proof ([`README.md`](../README.md)). The checkable target is
 the T1 evidence checklist: #380 closes when
 [`signoff/tier-report.json`](../signoff/tier-report.json) reports `tier: T1`.
 
-Status as of 2026-12-21, `main` @ `7924256`.
+Snapshot from 2026-12-21, `main` @ `7924256`, with later evidence updates
+including the 2027-01-02 nominal `pll-lock` run.
 
 This file says what comes next and why. It is not a verdict: the T1 verdict is
 [`signoff/tier-report.json`](../signoff/tier-report.json), the per-row rollup
@@ -35,16 +36,20 @@ record is a match, 310/310 nets and 579/579 devices
 finds one `VDD` island and one `GND` island on that stream (#156, PR #819). No
 integrated LOCK detector exists (#260).
 
-**Evidence, by spec row** (from `measurements/report.md`, 94 current records):
+**Evidence, by spec row** (from [the characterization report](../measurements/report.md))
 
 - PASS records exist for rows 2 and 5 (`sim/vco`, `sim/vco-buffered`), 4
   (`sim/divider*`, with Fmax boundaries at N = 4, 5, 25, 63 and 64 over 45
   cells each), 6 and 7 (`sim/loop-ac`), 13's supply-pushing part
   (`sim/vco-supply-pushing`), and 14 and 15 on the buffered CLK pin
   (`sim/clk-output`). All of those rows are DRAFT.
-- Row 9 (ratified): the Monte Carlo record passes (`sim/pll-lock-mc`); the
-  deterministic PVT records in `sim/pll-lock` are FAIL.
-- Rows 3, 8 and 14 are FAIL in every closed-loop record. On 2026-12-07 the
+- The [2027-01-02 nominal 10 MHz reference run](../sim/pll-lock/records/20270102-134925-0619027.md)
+  adds a PASS on rows 8, 9 and 14. At `tt`, 27 °C and 1.80 V the PLL locked
+  in 29.33 µs with 0.402% RMS period jitter and 50.5% duty. The report still
+  lists two earlier `sim/pll-lock` records as FAIL on those rows. The
+  `sim/pll-lock-mc` record passes on ratified row 9. The full grid at the
+  current settings remains outstanding (#218).
+- The 1 MHz and 25 MHz records report FAIL on rows 3, 8 and 14. On 2026-12-07 the
   [1 MHz cold-start run](../sim/pll-lock-1mhz/records/20261207-161331-a7dd093.md)
   tested only the nominal point (tt, 27 °C, 1.80 V), with 0/1 passing.
   At 25 MHz, 0/45 points passed on the
@@ -86,21 +91,21 @@ start is filing what the record already asks for.
    record for the selected PVT-tracking window. No issue tracks that campaign
    (#260, 2026-12-15 recheck). Done when the issue exists and #260 names it as
    its blocker.
-2. **Give the closed-loop chain a named blocker (#629).** The operator ruled on
-   2026-12-01 for a batch profile of about four hours for the unsplit 100 us
-   `pll-lock` / `loop-ripple` point. The change that adds the profile has not
-   been filed, and the park names no dependency a sweep can watch. This is the
-   root of #218, #215, #297 and everything behind them.
+2. **Support full grids on the four-hour route (#897).** The nominal
+   `pll-lock` point ran as one unsplit 100 µs deck in 6578.4 s under the
+   14400 s ceiling (#629). The harness still limits fresh `simxlong`
+   submissions to one point per invocation. The slow corners remain
+   unmeasured under this profile.
 3. **Re-check the holds on #295 and #98.** #295 (open_pdks re-pin) cites
    #298, now closed. Its remaining dependency is #297's `pll-lock` and
-   `pll-lock-mc` re-qualification, itself behind #629. Update #98's cold-start
+   `pll-lock-mc` re-qualification, itself behind #897. Update #98's cold-start
    evidence with the December 7 band-edge results. The full 10 MHz
    `sim/pll-lock` baseline that #98 needs is still outstanding under #218.
 
 ## Next
 
 - **Full-grid closed-loop re-run and first `loop-ripple` record (#218).**
-  Unblocked by #629. Its record is the baseline #98 needs, and it releases
+  Depends on #897. Its record is the baseline #98 needs, and it releases
   #127, #166, #159 and the negative-control campaign #215 (then #182, item 6).
 - **Closed-loop post-layout comparison (#21, item 7).** Lock time, in-lock
   jitter and duty cycle on the schematic and extracted netlists over the same
@@ -140,8 +145,8 @@ start is filing what the record already asks for.
 - **500 MHz Stage A screening (#584, #595, parent #333).** Authorized on
   2026-11-26 up to 300 Spot job-hours. Parked since 2026-11-27 on recovering
   the job ledger, which needs a worker that can read the fleet's job receipts.
-- **Upstream:** the batch profile for #629, the deck-list runner fix for #625,
-  and a Repo Skills release carrying the guard fix for #239.
+- **Upstream** work includes the deck-list runner fix for #625 and a Repo
+  Skills release carrying the guard fix for #239.
 
 ## Not planned
 
@@ -152,12 +157,10 @@ start is filing what the record already asks for.
 
 ## Open direction questions
 
-1. #629: where should the four-hour batch profile be filed so that #629 can
-   name it as its blocker, and is the 2026-12-01 ruling still the plan?
-2. #584 / #595: is the 300 Spot job-hour authorization still in force while the
+1. #584 / #595: is the 300 Spot job-hour authorization still in force while the
    ledger from the 2026-11-27 session is unreconciled, or should Stage A wait
    for a fresh authorization?
-3. DR-010: should CLK / CLK90 implementation start now, or only after
+2. DR-010: should CLK / CLK90 implementation start now, or only after
    cold-start lock (#98) is fixed on the single-CLK loop?
-4. Item 5: which DRAFT rows should be argued for ratification first, given
+3. Item 5: which DRAFT rows should be argued for ratification first, given
    rows 2, 4, 5, 6 and 7 have PASS records and no decision record is drafted?

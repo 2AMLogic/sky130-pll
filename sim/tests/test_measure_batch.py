@@ -28,6 +28,7 @@ sys.path.insert(0, str(SIM_DIR))
 sys.path.insert(0, str(SIM_DIR / "tests"))
 
 from harness import checkpoint as checkpoint_mod  # noqa: E402
+from harness import cli  # noqa: E402
 from harness import cp_klt as K  # noqa: E402
 from harness import corners as corners_mod  # noqa: E402
 from harness import evidence_store  # noqa: E402
@@ -205,6 +206,41 @@ class AttachTests(unittest.TestCase):
     must not wrap that in the capacity wait a submit carries."""
 
     JOB = "klt-sim-952967ff58a8"
+
+    def test_recovery_uses_the_staged_receipt_and_json_job_status(self):
+        guide = (SIM_DIR / "harness" / "README.md").read_text()
+        receipt = f"{K.BATCH_DIR}/out/batch-receipt.json"
+        example = next((block for block in guide.split("```") if receipt in block), "")
+        self.assertIn(".job_id", example)
+        self.assertIn(f'klt sim {K.BATCH_DIR}/{K.REQUEST_NAME} --backend batch '
+                      '--job-status "$job_id" --format json', example)
+        self.assertNotIn("--find-completed", example)  # unsupported for decks[] even with one point
+
+    def test_attach_preserves_the_file_warning_in_the_documented_report(self):
+        man = manifest("pll-lock")
+        klt = MeasureFakeKlt(measure_mod.MeasureSpec.from_manifest(man))
+        warning = {"severity": "warning", "code": "attach_files_not_compared"}
+
+        def with_warning(cmd, **kwargs):
+            proc = klt(cmd, **kwargs)
+            if "--attach" in cmd:
+                report = json.loads(proc.stdout)
+                report["units"][0]["diagnostics"].append(warning)
+                proc.stdout = json.dumps(report)
+            return proc
+
+        path = f"{K.BATCH_DIR}/report.json"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            backend(root, man, with_warning, attach=self.JOB).stage(units(root))
+            saved = json.loads((root / path).read_text())
+            self.assertIn(warning, saved["units"][0]["diagnostics"])
+        # Inspect the option before argparse wraps paths to the terminal width.
+        attach = next(a for a in cli.build_parser()._actions if "--attach" in a.option_strings)
+        guide = (SIM_DIR / "harness" / "README.md").read_text()
+        for token in (path, warning["code"], "attach_request_mismatch"):
+            self.assertIn(token, attach.help)
+            self.assertIn(token, guide)
 
     def test_attach_collects_the_named_job_once_and_submits_nothing(self):
         man = manifest("pll-lock")
