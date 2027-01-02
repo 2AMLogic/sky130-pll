@@ -242,8 +242,9 @@ python3 sim/run_corners.py pll-lock --jobs 8 --resume 20260911-071500-730c24b
   it is available before the run finishes.
 
   A resume is **refused** — loudly, with no record written — if the testbench
-  manifest, the netlisted DUT, the resolved PDK build, the run mode or the
-  requested point list differ from what the checkpoint was written against.
+  manifest, the netlisted DUT, the resolved PDK build, the run mode, the
+  executor or the requested point list (exact values, not the rounded ids)
+  differ from what the checkpoint was written against.
   Splicing two different campaigns into one record is exactly what the
   append-only rule below exists to prevent, so the harness will not do it
   even when asked.

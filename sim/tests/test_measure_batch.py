@@ -39,7 +39,7 @@ from harness import executor as executor_mod  # noqa: E402
 from harness import measure as measure_mod  # noqa: E402
 from harness import runner as runner_mod  # noqa: E402
 from test_cp_klt import ENV, PDK, TB, FakeKlt, netlist  # noqa: E402
-from test_execution import RECORD_ID, _Harness, _ok_run_point  # noqa: E402
+from test_execution import RECORD_ID, _Harness, _ok_run_point, record_table_rows  # noqa: E402
 from test_measure import square_wave  # noqa: E402
 
 # The smoke manifest (sim/pll-lock-smoke, the one-deck fleet smoke of the
@@ -236,13 +236,21 @@ class AttachTests(unittest.TestCase):
             return proc
 
         path = f"{K.BATCH_DIR}/report.json"
-        for attached, saved_at in ((gridable("pll-lock"), path),
-                                   (man, f"{K.BATCH_DIR}/tt_27C_1.80V/report.json")):
-            with tempfile.TemporaryDirectory() as d:
-                root = Path(d)
-                backend(root, attached, with_warning, attach=self.JOB).stage(units(root))
-                saved = json.loads((root / saved_at).read_text())
-                self.assertIn(warning, saved["units"][0]["diagnostics"])
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            backend(root, gridable("pll-lock"), with_warning, attach=self.JOB).stage(units(root))
+            saved = json.loads((root / path).read_text())
+            self.assertIn(warning, saved["units"][0]["diagnostics"])
+        # A point's own job is attributed to it, so there the warning is fatal
+        # unless the attempt was staged by the submit (PointJobTests).
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            be = backend(root, man, with_warning, attach=self.JOB)
+            with self.assertRaisesRegex(K.CpBatchError, warning["code"]):
+                be.stage(units(root))
+            self.assertIsNone(be.job_for("tt_27C_1.80V"))
+            saved = json.loads((root / K.BATCH_DIR / "tt_27C_1.80V" / "report.json").read_text())
+            self.assertIn(warning, saved["units"][0]["diagnostics"])
         # Inspect the option before argparse wraps paths to the terminal width.
         attach = next(a for a in cli.build_parser()._actions if "--attach" in a.option_strings)
         guide = (SIM_DIR / "harness" / "README.md").read_text()
@@ -473,13 +481,19 @@ class PointFleet(MeasureFakeKlt):
     the real client it writes `batch-receipt.json` before the launch, and
     `--attach` compares the local decks with the submitted ones. `plan` maps a
     corner id to what happens to its next submits, in order: `timeout`,
-    `capacity`, `poll_timeout` or `driver_dies`; otherwise a job succeeds."""
+    `capacity`, `poll_timeout`, `cancelled` or `driver_dies`; otherwise a job
+    succeeds. `reported_id` maps a job to the id its report carries (`None`
+    omits it), `receipts` is whether klt leaves one, and `uncompared` adds
+    klt's warning that an attach's files were not compared."""
 
     def __init__(self, spec, plan=None, **kwargs):
         super().__init__(spec, **kwargs)
         self.plan = {corner: list(events) for corner, events in (plan or {}).items()}
         self.jobs = {}  # job id -> (corner id, submitted request, submitted deck)
         self.attached = []
+        self.reported_id = lambda job: job
+        self.receipts = True
+        self.uncompared = False
 
     def _dump(self, name):
         return name  # tells the reducer's caller whose dump it read
@@ -490,7 +504,12 @@ class PointFleet(MeasureFakeKlt):
     def _report(self, cmd, job, **kwargs):
         proc = super().__call__(cmd, **kwargs)
         report = json.loads(proc.stdout)
-        report["environment"]["remote"]["job_id"] = job
+        report["environment"]["remote"]["job_id"] = self.reported_id(job)
+        if self.reported_id(job) is None:
+            del report["environment"]["remote"]["job_id"]
+        if self.uncompared and "--attach" in cmd:
+            report["units"][0]["diagnostics"].append(
+                {"severity": "warning", "code": "attach_files_not_compared"})
         proc.stdout = json.dumps(report)
         return proc
 
@@ -522,7 +541,8 @@ class PointFleet(MeasureFakeKlt):
         job = f"job-{len(self.jobs) + 1}"
         receipt = request.parent / "out" / "batch-receipt.json"
         receipt.parent.mkdir(exist_ok=True)
-        receipt.write_text(json.dumps({"job_id": job, "launch_state": "launched"}))
+        if self.receipts:
+            receipt.write_text(json.dumps({"job_id": job, "launch_state": "launched"}))
         if event == "capacity":
             receipt.write_text(json.dumps({"job_id": "job-refused", "launch_state": "submitted"}))
             return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="batch_no_capacity: no capacity in any")
@@ -533,16 +553,23 @@ class PointFleet(MeasureFakeKlt):
             return self._no_result(cmd, job, "batch_job_timeout", "timeout")
         if event == "poll_timeout":
             return self._no_result(cmd, job, "batch_poll_timeout", "running")
+        if event == "cancelled":
+            proc = self._no_result(cmd, job, "batch_job_cancelled", "cancelled")
+            # The submit had waited for capacity first, as in #892's seventh attempt.
+            proc.stderr = "klt: waiting for capacity (last refusal: batch_no_capacity)\n"
+            return proc
         return self._report(cmd, job, **kwargs)
 
 
 class PointJobTests(unittest.TestCase):
     """`simxlong` campaigns through the normal CLI: one fleet job per PVT point
     and one resumable record (issue #897). The manifests are the committed ones.
-    Only the 5,000,001-sample dump parser is replaced, by a short trace; the
-    judge and the measurement reducer are the harness's own."""
+    Only the 5,000,001-sample dump parser is replaced, by a sparse trace over the
+    whole 100 us window; the judge and the measurement reducer are the harness's
+    own, and every point is measured."""
 
     PAIR = ("--corners", "tt,ss", "--temps", "27", "--supply-tol", "0", "--subset-reason", "test")
+    ONE = ("--corners", "tt", "--temps", "27", "--supply-tol", "0", "--subset-reason", "test")
     TT, SS = "tt_27c_1.80v", "ss_27c_1.80v"
 
     def campaign(self, name="pll-lock", plan=None, **fleet):
@@ -556,27 +583,42 @@ class PointJobTests(unittest.TestCase):
         self.reduced = []
         self.stage_dir = self.harness.checkpoint_path.parent / K.BATCH_DIR
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, executor=("--executor", "batch")):
         batch = functools.partial(K.CpBatchBackend, klt="klt", runner=self.fleet, capacity_retries=0,
                                   environ={"KLT_BATCH_PROVISION_SCRIPT": __file__})
-        times, clk = square_wave(freq_hz=250e6, duration_s=200e-9, step_s=0.5e-9)
+        # The 250 MHz clock starts 1 us before the end: a full-span trace of 250
+        # cycles and not 25,000, which the reducer takes seconds over.
+        times = [0.0] + [99e-6 + i * 0.5e-9 for i in range(2001)]
+        clk = [(0.0, 0.0, 0.9, 1.8, 1.8, 1.8, 0.9, 0.0)[i % 8] for i in range(2001)]
 
         def parse(text, n_columns, **_kwargs):
             self.reduced.append(text)
-            return times, [clk] + [[1.8] * len(times)] * (n_columns - 1)
+            # A ripple of its own per dump, so a restored value is that point's.
+            pp = 1e-3 * (1 + sum(text.encode()) % 97)
+            other = [1.8 + pp * (i % 2) for i in range(len(times))]
+            return times, [[0.0, *clk]] + [other] * (n_columns - 1)
 
         pdk = functools.partial(test_execution.make_resolved_pdk,
                                 process_corners=("tt", "ff", "ss", "sf", "fs"))
         with mock.patch.object(K, "CpBatchBackend", batch), \
              mock.patch.object(test_execution, "make_resolved_pdk", pdk), \
              mock.patch.object(measure_mod, "parse_linearized_wrdata", parse):
-            return self.harness.run(["--executor", "batch", "--no-stage", *args],
+            return self.harness.run([*executor, "--no-stage", *args],
                                     runner_mod.run_point, netlist=self.netlist)
 
     def saved_jobs(self):
         header, results = checkpoint_mod.load(self.harness.checkpoint_path)
         self.assertEqual(header["jobs"].keys(), results.keys())
         return {corner: job["job_id"] for corner, job in header["jobs"].items()}
+
+    def rows(self):
+        return record_table_rows(self.harness.record_path.read_text())
+
+    def edit_checkpoint(self, edit):
+        """Rewrite the checkpoint, e.g. to what an earlier revision wrote."""
+        doc = json.loads(self.harness.checkpoint_path.read_text())
+        edit(doc)
+        self.harness.checkpoint_path.write_text(json.dumps(doc))
 
     def noted_jobs(self):
         """{corner id: job id} as the record's Execution bullet states it."""
@@ -593,8 +635,14 @@ class PointJobTests(unittest.TestCase):
                 points = [p.corner_id for p in corners_mod.build_matrix(
                     manifest(name), ("tt", "ff", "ss", "sf", "fs"))]
                 self.assertEqual(len(points), 45)
-                _rc, out = self.run_cli("--jobs", "8")
-                self.assertTrue(self.harness.record_path.is_file(), out)
+                rc, out = self.run_cli("--jobs", "8")
+                self.assertEqual(rc, 0, out)
+                self.assertIn("45/45 points passed", out)
+                rows = self.rows()
+                self.assertEqual(len(rows), 45)
+                for row in rows:
+                    self.assertIn("post-lock f_out 250 MHz", row)
+                    self.assertEqual("v(VDD) ripple" in row, name == "loop-ripple")
                 self.assertEqual(self.fleet.launched(), points)
                 for corner, req, deck in self.fleet.jobs.values():
                     self.assertEqual(req["batch"]["image_profile"], "simxlong")
@@ -636,7 +684,7 @@ class PointJobTests(unittest.TestCase):
         self.assertEqual(K._staged_job_id(self.stage_dir / self.SS), "job-3")
 
     def test_an_outstanding_job_blocks_a_resume_until_it_is_attached(self):
-        for event in ("driver_dies", "poll_timeout"):
+        for event in ("driver_dies", "poll_timeout", "cancelled"):
             with self.subTest(event=event):
                 self.campaign(plan={self.TT: [event]})
                 if event == "driver_dies":
@@ -719,6 +767,11 @@ class PointJobTests(unittest.TestCase):
             ({"job_id": "j"}, report("interrupted", "batch_job_interrupted"), False),
             (None, report(None, "batch_job_timeout"), True),
             (None, report("failed"), True),
+            # A cancelled job may still be running, whatever else the files say.
+            ({"job_id": "j", "state": "cancelled"}, None, False),
+            (None, report("cancelled", "batch_job_cancelled"), False),
+            ({"job_id": "j", "state": "cancelled"}, report("failed", "batch_job_failed"), False),
+            ({"job_id": "j", "state": "cancelled", "launch_refusal": refusal}, None, True),
         )
         for receipt, saved, over in cases:
             with self.subTest(receipt=receipt, report=saved), tempfile.TemporaryDirectory() as d:
@@ -757,6 +810,181 @@ class PointJobTests(unittest.TestCase):
                 if corners == "ss":
                     self.assertIn("attach_request_mismatch", out)
                     self.assertFalse((self.stage_dir / self.SS).exists())
+
+    def test_a_resume_restores_each_points_measured_values(self):
+        for name in ("pll-lock", "loop-ripple"):
+            with self.subTest(campaign=name):
+                self.campaign(name)
+                self.assertEqual(self.run_cli(*self.PAIR)[0], 0)
+                uninterrupted = self.rows()
+
+                self.campaign(name, plan={self.SS: ["timeout"]})
+                self.assertEqual(self.run_cli(*self.PAIR)[0], 1)
+                _header, results = checkpoint_mod.load(self.harness.checkpoint_path)
+                (measured,) = results[self.TT].measurements
+                self.assertTrue(measured.locked)
+                ripple = {r.node: r.pp for r in measured.ripple}
+                self.assertEqual(set(ripple), {"VDD", "xxxtop.vctrl"} if name == "loop-ripple" else set())
+                self.assertTrue(all(pp > 0 for pp in ripple.values()))
+
+                rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.reduced, [f"{c}-point000.raw" for c in (self.TT, self.SS)])
+                self.assertEqual(self.rows(), uninterrupted)
+
+    def test_a_blank_attach_is_refused_and_launches_nothing(self):
+        for blank in ("", "  "):
+            with self.subTest(attach=blank):
+                self.campaign()
+                rc, out = self.run_cli("--attach", blank)
+                self.assertEqual(rc, 1)
+                self.assertIn("--attach needs a job id", out)
+                self.assertEqual(self.fleet.calls, [])
+                self.assertFalse(self.harness.checkpoint_path.exists())
+
+    def test_an_attempt_staged_before_points_had_directories_is_not_resubmitted(self):
+        """Before #897 the one point was staged in `batch-cp/` itself, and its
+        request stated `--jobs`."""
+        for interrupted_move in (False, True):
+            with self.subTest(interrupted_move=interrupted_move):
+                self.campaign(plan={self.TT: ["driver_dies"]})
+                with self.assertRaises(KeyboardInterrupt):
+                    self.run_cli(*self.ONE)
+                moving = self.stage_dir.with_name(f"{K.BATCH_DIR}.moving")
+                (self.stage_dir / self.TT).rename(moving)
+                self.stage_dir.rmdir()
+                request = json.loads((moving / K.REQUEST_NAME).read_text())
+                request["options"]["max_workers"] = 8
+                (moving / K.REQUEST_NAME).write_text(json.dumps(request, indent=1, sort_keys=True) + "\n")
+                self.fleet.jobs["job-1"] = (self.TT, request, self.fleet.jobs["job-1"][2])
+                if not interrupted_move:
+                    moving.rename(self.stage_dir)
+                self.edit_checkpoint(lambda doc: (
+                    doc["fingerprint"].pop("unit_values"), doc["segments"][0].pop("executor")))
+
+                rc, out = self.run_cli(*self.ONE, "--resume", RECORD_ID)
+                self.assertEqual(rc, 1)
+                self.assertIn("--attach job-1", out)
+                self.assertEqual(self.fleet.launched(), [self.TT])
+                rc, out = self.run_cli(*self.ONE, "--resume", RECORD_ID, "--attach", "job-1")
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.fleet.launched(), [self.TT])
+                self.assertIn("job_id: `job-1`", self.harness.record_path.read_text())
+
+    def test_an_old_request_for_several_points_is_left_for_reconciliation(self):
+        self.campaign(plan={self.TT: ["driver_dies"]})
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_cli(*self.ONE)
+        (self.stage_dir / K.REQUEST_NAME).write_text(json.dumps({"decks": [{"id": "a"}, {"id": "b"}]}))
+        rc, out = self.run_cli(*self.ONE, "--resume", RECORD_ID)
+        self.assertEqual(rc, 1)
+        self.assertIn("not one point's alone", out)
+        self.assertEqual(self.fleet.launched(), [self.TT])
+
+    def test_points_that_share_an_id_are_refused_before_a_launch(self):
+        self.campaign()
+        rc, out = self.run_cli("--corners", "tt", "--temps", "27", "--supply-tol", "0.001",
+                               "--subset-reason", "test")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"share the id {self.TT}", out)
+        self.assertEqual(self.fleet.calls, [])
+
+    def test_a_resume_at_another_tolerance_with_the_same_ids_is_refused(self):
+        grid = ("--corners", "tt", "--temps", "27", "--subset-reason", "test")
+        for recorded in (True, False):  # False: a checkpoint from before the values were kept
+            with self.subTest(recorded=recorded):
+                self.campaign(plan={self.TT: ["timeout"]})
+                self.assertEqual(self.run_cli(*grid, "--supply-tol", "0.1")[0], 1)
+                launched = self.fleet.launched()
+                self.assertEqual(launched, ["tt_27c_1.62v", self.TT])
+                if not recorded:
+                    self.edit_checkpoint(lambda doc: doc["fingerprint"].pop("unit_values"))
+                rc, out = self.run_cli(*grid, "--supply-tol", "0.101", "--resume", RECORD_ID)
+                self.assertEqual(rc, 1)
+                self.assertIn("exact values", out)
+                self.assertEqual(self.fleet.launched(), launched)
+                rc, out = self.run_cli(*grid, "--supply-tol", "0.1", "--resume", RECORD_ID)
+                self.assertEqual(rc, 0, out)
+
+    def test_a_receipt_names_the_job_when_the_report_does_not(self):
+        self.campaign()
+        self.fleet.reported_id = lambda job: None
+        rc, out = self.run_cli(*self.PAIR)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-2"})
+        for corner, job in ((self.TT, "job-1"), (self.SS, "job-2")):
+            out_dir = self.stage_dir / corner / "out"
+            self.assertEqual([p.name for p in out_dir.iterdir()], [K.RECEIPT_NAME])
+            self.assertEqual(K._staged_job_id(out_dir.parent), job)
+
+    def test_a_point_without_one_unambiguous_job_is_not_checkpointed(self):
+        cases = (  # report id, receipts kept, the point that stops, why
+            (lambda job: "job-1", True, self.SS, "names job job-1 and the submit receipt job-2"),
+            (lambda job: "job-1", False, self.SS, f"job job-1 already supplied {self.TT}"),
+            (lambda job: None, False, self.TT, "neither the report nor a submit receipt names"),
+        )
+        for reported_id, receipts, stopped, why in cases:
+            with self.subTest(why=why):
+                self.campaign()
+                self.fleet.reported_id, self.fleet.receipts = reported_id, receipts
+                rc, out = self.run_cli(*self.PAIR)
+                self.assertEqual(rc, 1)
+                self.assertIn(why, out)
+                self.assertFalse(self.harness.record_path.exists())
+                self.assertEqual(self.saved_jobs(), {self.TT: "job-1"} if stopped == self.SS else {})
+                bdir = self.stage_dir / stopped
+                self.assertTrue((bdir / "report.json").is_file())
+                self.assertEqual((bdir / "out" / K.RECEIPT_NAME).exists(), receipts)
+                launched = self.fleet.launched()
+                self.assertEqual(self.run_cli(*self.PAIR, "--resume", RECORD_ID)[0], 1)
+                self.assertEqual(self.fleet.launched(), launched)
+
+    def test_an_uncompared_attach_needs_the_submits_own_receipt(self):
+        self.campaign(plan={self.TT: ["driver_dies"]})
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_cli(*self.ONE)
+        jobs = dict(self.fleet.jobs)
+        self.fleet.uncompared = True
+        rc, out = self.run_cli(*self.ONE, "--resume", RECORD_ID, "--attach", "job-1")
+        self.assertEqual(rc, 0, out)  # the staged receipt ties these files to the job
+
+        self.campaign(plan={self.TT: ["driver_dies"]})  # staged here, but no receipt was left
+        self.fleet.receipts, self.fleet.uncompared = False, True
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_cli(*self.ONE)
+        rc, out = self.run_cli(*self.ONE, "--resume", RECORD_ID, "--attach", "job-1")
+        self.assertEqual(rc, 1)
+        self.assertIn("attach_files_not_compared", out)
+        self.assertEqual(self.saved_jobs(), {})
+
+        self.campaign()  # a new record, with no receipt
+        self.fleet.jobs, self.fleet.uncompared = jobs, True
+        for args in (("--attach", "job-1"), ("--resume", RECORD_ID, "--attach", "job-1"),
+                     ("--resume", RECORD_ID)):
+            with self.subTest(args=args):
+                rc, out = self.run_cli(*self.ONE, *args)
+                self.assertEqual(rc, 1)
+                self.assertIn("attach_files_not_compared", out)
+                self.assertFalse(self.harness.record_path.exists())
+                self.assertEqual(self.saved_jobs(), {})
+                self.assertEqual(self.fleet.launched(), [self.TT])
+
+    def test_a_resume_on_another_executor_is_refused_before_a_point_runs(self):
+        for recorded in (True, False):  # False: a checkpoint from before segments named theirs
+            with self.subTest(recorded=recorded):
+                self.campaign(plan={self.SS: ["timeout"]})
+                self.assertEqual(self.run_cli(*self.PAIR)[0], 1)
+                if not recorded:
+                    self.edit_checkpoint(lambda doc: doc["segments"][0].pop("executor"))
+                before = self.harness.checkpoint_path.read_bytes()
+                with mock.patch.object(runner_mod, "run_point", side_effect=AssertionError("ran locally")):
+                    rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID, executor=())
+                self.assertEqual(rc, 1)
+                self.assertIn("Resume it with --executor batch", out)
+                self.assertEqual(self.harness.checkpoint_path.read_bytes(), before)
+                rc, out = self.run_cli(*self.PAIR, "--resume", RECORD_ID)
+                self.assertEqual(rc, 0, out)
+                self.assertEqual(self.noted_jobs(), {self.TT: "job-1", self.SS: "job-3"})
 
     def test_attach_ships_the_submitted_bytes_after_the_checkout_moved(self):
         man = manifest("pll-lock")

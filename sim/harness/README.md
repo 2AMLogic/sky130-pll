@@ -133,8 +133,11 @@ copy of the netlist. `--resume <record-id>` finishes an interrupted run of
 that record id: each point is checkpointed to `checkpoint.json` in the run's
 working directory the instant it completes (see the next section for where
 that is), and a resume re-runs only what is missing, refusing outright if the
-manifest, the netlisted DUT, the resolved PDK build, the run mode or the
-requested point list have changed since the checkpoint was written.
+manifest, the netlisted DUT, the resolved PDK build, the run mode, the
+executor or the requested point list have changed since the checkpoint was
+written. Points are compared by their exact corner, temperature and supply, not
+by `<corner-id>`, which rounds the supply to two decimals. A selection in which
+two points share an id is refused before anything runs.
 
 Each recording driver takes an exclusive lock on the campaign's working
 directory before netlisting or reading the checkpoint. A second driver
@@ -1275,10 +1278,19 @@ shards at eight workers, and the separate 2026-12-26 job
     |---|---|
     | complete collection that was not checkpointed yet | verified and ingested, nothing submitted |
     | the fleet ended the job without a result, or refused to launch it | kept as `<corner-id>.attempt-N`, then submitted again |
-    | anything else (driver died, `batch_poll_timeout`, incomplete files) | refused, naming the job id to `--attach` |
+    | anything else (driver died, `batch_poll_timeout`, cancelled, incomplete files) | refused, naming the job id to `--attach` |
 
-    If the directory holds no job id, check the fleet for the job first. Then
-    move the directory away and resume.
+    A cancelled job is not known to be over: two that the fleet cancelled ran on
+    to a collectable result (`sim/pll-iq-25mhz/README.md`). Attach it. If the
+    fleet shows the job and its instance over without a result, or the
+    directory holds no job id and the fleet has no job for the point, rename the
+    directory to `<corner-id>.attempt-N` and resume. An attempt staged in
+    `batch-cp/` itself, as a single point was before #897, is moved to its
+    `<corner-id>/` and treated the same way.
+  - **Each point needs one job of its own.** The report and the receipt may not
+    name different jobs, one of them must name a job, and that job may not have
+    supplied another point. Otherwise the run stops before the checkpoint and
+    keeps the files for reconciliation.
   - **Recover an outstanding job with `--resume <record-id> --attach <job-id>`.**
     Repeat the run's own corner selection. The harness finds the point whose
     staged receipt names that job, checks that this run would stage the same
@@ -1375,7 +1387,10 @@ shards at eight workers, and the separate 2026-12-26 job
     `attach_files_not_compared`. Check `units[].diagnostics` in the attach
     run's `batch-cp/report.json` (`batch-cp/<corner-id>/report.json` under
     `simxlong`) for that warning. If present, verify the
-    local files against the original submission before using the result.
+    local files against the original submission before using the result. Under
+    `simxlong` the harness stops on it, without a result, when the attach staged
+    the files itself: attach with `--resume` from the run that submitted the
+    job, whose staged receipt ties the files to it.
 
   Size any other `measure` deck to its ceiling, as `sim/pll-lock-smoke/` does.
 

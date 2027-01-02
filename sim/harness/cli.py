@@ -414,7 +414,15 @@ def _run_experiment(
             file=sys.stderr,
         )
         return 1
-    attach_job_id = (getattr(args, "attach", None) or "").strip() or None
+    attach_job_id = getattr(args, "attach", None)
+    if attach_job_id is not None:
+        attach_job_id = attach_job_id.strip()
+        if not attach_job_id:
+            # An empty shell variable, say. Read as "no --attach" it would
+            # launch the selection it was meant to collect.
+            print("run_corners.py: --attach needs a job id, got a blank one; nothing was "
+                  "submitted", file=sys.stderr)
+            return 1
     if attach_job_id and executor_name != "batch":
         print(
             "run_corners.py: --attach needs --executor batch: it collects a fleet job "
@@ -581,6 +589,9 @@ def _run_experiment(
                         slug=slug,
                         fp=fingerprint,
                     )
+                    ckpt.require_executor(
+                        executor_name, batch_staged=(corners_dir / cp_klt_mod.BATCH_DIR).exists()
+                    )
                 else:
                     ckpt = checkpoint_mod.start(
                         ckpt_path, record_id=record_id, slug=slug, fp=fingerprint
@@ -588,7 +599,11 @@ def _run_experiment(
             except checkpoint_mod.CheckpointError as e:
                 print(f"run_corners.py: {e}", file=sys.stderr)
                 return 1
-            ckpt.begin_segment(jobs=jobs, repo_commit=report_mod.git_info(REPO_ROOT)["sha"])
+            ckpt.begin_segment(
+                jobs=jobs,
+                repo_commit=report_mod.git_info(REPO_ROOT)["sha"],
+                executor=executor_name,
+            )
             print(
                 f"run_corners.py: record id {record_id} -- an interrupted run can be "
                 f"resumed with --resume {record_id}"
@@ -1068,8 +1083,8 @@ def build_parser() -> argparse.ArgumentParser:
             "starting a new one: points already recorded in "
             "sim/<slug>/corners/<RECORD_ID>/checkpoint.json are reloaded, the rest "
             "are run, and the record is written once the grid is complete. Refused "
-            "if the manifest, DUT netlist, PDK build or requested point list have "
-            "changed since the checkpoint was written. For batch runs that submit one "
+            "if the manifest, DUT netlist, PDK build, executor or requested point list "
+            "have changed since the checkpoint was written. For batch runs that submit one "
             "job per point (cp, simxlong), preserve and reconcile any staged, "
             "uncheckpointed job before resuming (for simxlong: --attach)"
         ),
@@ -1086,7 +1101,8 @@ def build_parser() -> argparse.ArgumentParser:
             "in deck IDs or staged files. The comparison excludes PDK files "
             "resolved on the worker. Even on success, check `batch-cp/report.json` "
             "for `attach_files_not_compared`. If present, verify the files against "
-            "the original submission before using the result. A simxlong run submits "
+            "the original submission before using the result (a simxlong point attached "
+            "without its submit receipt is refused on it). A simxlong run submits "
             "one job per point and keeps each under `batch-cp/<corner-id>/`: with "
             "--resume, the point whose staged receipt names JOB_ID is collected and "
             "checkpointed, and no other point is submitted. The harness refuses "
